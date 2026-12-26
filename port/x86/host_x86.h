@@ -12,7 +12,7 @@ void host_menu(int on);                                  /* a menu to tap in is 
 void host_typing(int on);                                /* the game waits for something to be written */
 void host_hold(int on);                                  /* the game hides the pointer and turns the camera with it */
 void host_warp(int x, int y);                            /* the game puts the pointer there */
-void host_level(int on);                                 /* the picture is a level's: a finger may turn the camera */
+void host_level(int on);                                 /* somebody is in a level: a finger may turn the camera */
 void host_rest(void);                                    /* waits while the app is in the background, unless host_stay */
 void host_show(u32 src, u32 w, u32 h, i32 stride, const i32 dst[4]);
 /* port_host.h's imports, as android/native/picture.c has them: addresses in the program's memory */

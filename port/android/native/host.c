@@ -55,15 +55,16 @@ static u32 xy(void) { return ((u32)g_x & 0xFFFF) | (u32)g_y << 16; }
 static void post(u32 m, u32 w, u32 l) { if (g_in - g_out < 512) { g_q[g_in & 511].m = m; g_q[g_in & 511].w = w; g_q[g_in++ & 511].l = l; } }
 /* The game looks 30 times a second: what was only touched stays down for two looks. g_since: when each key, mouse button (1, 2, 4) and pad button (256 on) went down, in ms */
 enum { TOUCHED = 70 };
-static uint32_t g_since[256 + 16];
+static uint32_t g_since[256 + 16], g_look, g_look_then[256 + 16];
 static uint32_t ms(void) { return (uint32_t)(host_clock_ns(0) / 1000000) | 1; }
-static int touched(u32 what) { return g_since[what] && ms() - g_since[what] < TOUCHED; }
+static int touched(u32 what) { return g_since[what] && (ms() - g_since[what] < TOUCHED || g_look - g_look_then[what] < 2); }      /* or two looks, on a phone that is too slow for 30 */
+static void touch(u32 what) { g_since[what] = ms(); g_look_then[what] = g_look; }
 static void flag(int bit, int on) { if (on) __atomic_or_fetch(&g_state, bit, __ATOMIC_RELAXED); else __atomic_and_fetch(&g_state, ~bit, __ATOMIC_RELAXED); }
 
 void host_post(uint32_t m, uint32_t w, uint32_t l) { pthread_mutex_lock(&g_lock); post(m, w, l); pthread_mutex_unlock(&g_lock); }
 void host_pad(int from, const HostPad *p) { 
     pthread_mutex_lock(&g_lock);
-    for (int b = 0; b < 16; ++b) if (p->buttons & ~g_pad[from != 0].buttons & 1u << b) g_since[256 + b] = ms();
+    for (int b = 0; b < 16; ++b) if (p->buttons & ~g_pad[from != 0].buttons & 1u << b) touch(256 + b);
     g_pad[from != 0] = *p;
     pthread_mutex_unlock(&g_lock);
 }
@@ -73,7 +74,7 @@ void host_press(int vk, int down)
     pthread_mutex_lock(&g_lock);
     const int was = g_key[vk], alt = g_key[0xA4] || g_key[0xA5] || vk == 0xA4 || vk == 0xA5, say = aid_vk_msg(vk);
     if (down || was) {                                      /* a key let go that was never down is not the game's */
-        if (down && !was) g_since[vk] = g_since[say] = ms();
+        if (down && !was) { touch((u32)vk); touch((u32)say); }
         g_key[vk] = down != 0;
         g_key[say] = (u8)(down || (vk != say && (g_key[0xA0 + (say - 0x10) * 2] || g_key[0xA1 + (say - 0x10) * 2])));      /* Shift is down while either is */
         post(down ? alt ? 0x104 : 0x100 : alt ? 0x105 : 0x101, (u32)say, 1u | (alt ? 1u << 29 : 0) | (!down || was ? 1u << 30 : 0) | (down ? 0 : 1u << 31));
@@ -90,7 +91,7 @@ void host_mouse(int x, int y, int button, int down)
     if (!bit) post(0x200, g_buttons, xy());
     else if (!(g_buttons & bit) != !down) {
         g_buttons ^= bit;
-        if (down) g_since[button] = ms();
+        if (down) touch((u32)button);
         post((button == 1 ? 0x201 : button == 2 ? 0x204 : 0x207) + !down, g_buttons, xy());
     }
     pthread_mutex_unlock(&g_lock);
@@ -156,6 +157,7 @@ int host_event(u32 *m, u32 *w, u32 *l)
     int any = g_in != g_out;
     if (any) { const u32 e = g_q[g_out & 511].m, k = g_q[g_out & 511].w; if (e == 0x202 ? touched(1) : e == 0x205 ? touched(2) : (e == 0x101 || e == 0x105) && touched(k & 255)) any = 0; }
     if (any) { *m = g_q[g_out & 511].m; *w = g_q[g_out & 511].w; *l = g_q[g_out++ & 511].l; }
+    else ++g_look;
     pthread_mutex_unlock(&g_lock);
     return any;
 }
@@ -183,7 +185,6 @@ static void rest(void)
 /* rows of 0xXXRRGGBB from src on, stride bytes to the next one, may be negative */
 void host_show(u32 src, u32 w, u32 h, i32 stride, const i32 dst[4])
 {
-    host_level(0);
     win_leave();
     w2c_port_present(NULL, src, w, h, (u32)stride, (u32)dst[0], (u32)dst[1], (u32)dst[2], (u32)dst[3]);
     rest();

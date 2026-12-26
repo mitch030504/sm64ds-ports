@@ -65,7 +65,8 @@ final class Controls extends View {
     // the finger that turns the camera, or taps
     private int look = -1; private float lookX, lookY; private long lookSince; private boolean drags;
     // the stylus
-    private int pen = -1;
+    private static final float ROLL = 36;                        // so many dp are one step of the PC's mouse wheel
+    private int pen = -1; private float penX, penY; private boolean pressed, rolls;
 
     Controls(Game g) {
         super(g);
@@ -111,7 +112,7 @@ final class Controls extends View {
     private boolean there(Knob k) {
         if (edit) return true;
         if (k.bit == MORE) return true;
-        if (padUsed || !k.on) return false;
+        if (padUsed || !k.on && ((k.bit & 15) == 0 || level() || !shownInMenus)) return false;        // the debug menu wants a d-pad
         if (k.bit == CHAT || k.bit == PARTY) return online();
         return level() || shownInMenus;
     }
@@ -137,7 +138,7 @@ final class Controls extends View {
         thumbX = thumbY = 0;
         if (drags) App.mouse(-1, -1, 2, false);
         look = -1; drags = false;
-        if (pen >= 0) App.mouse(-1, -1, 1, false);
+        if (pen >= 0 && pressed) App.mouse(-1, -1, 1, false);
         pen = -1;
         tell();
         invalidate();
@@ -173,11 +174,21 @@ final class Controls extends View {
         } else if (level()) {
             if (look >= 0) return;
             look = id; lookX = x; lookY = y; lookSince = System.currentTimeMillis();
-        } else if (pen < 0) { pen = id; App.mouse((int) x, (int) y, 0, false); App.mouse((int) x, (int) y, 1, true); }
+        } else if (pen < 0) {
+            pen = id; penX = x; penY = y; rolls = false;
+            App.mouse((int) x, (int) y, 0, false);
+            if (pressed = (state & 2) == 0) App.mouse((int) x, (int) y, 1, true);        // a menu waits: a tap, a slider, or a list to roll
+        }
     }
     private void moved(int id, float x, float y) {
-        if (id == pen) App.mouse((int) x, (int) y, 0, false);
-        else if (id == look) {
+        if (id == pen) {
+            if (!pressed && !rolls && Math.hypot(x - penX, y - penY) > 10 * d) {
+                if (rolls = Math.abs(y - penY) > Math.abs(x - penX)) penY = y;
+                else { pressed = true; App.mouse((int) penX, (int) penY, 1, true); }
+            }
+            if (pressed) App.mouse((int) x, (int) y, 0, false);
+            else if (rolls) { int n = (int) ((y - penY) / (ROLL * d)); if (n != 0) { penY += n * ROLL * d; App.wheel(n); } }
+        } else if (id == look) {
             if (!drags && Math.hypot(x - lookX, y - lookY) > 8 * d) { drags = true; lookX = x; lookY = y; App.mouse(-1, -1, 2, true); }
             else if (drags) {                                             // the PC's right mouse button. The game puts the pointer back after every look, so it wants to know how far, not where
                 float step = d / 2.5f;                                    // half a phone's width turns round: a mouse's own scale is made for a desk
@@ -197,7 +208,11 @@ final class Controls extends View {
         }
     }
     private void up(int id, float x, float y, long time) {
-        if (id == pen) { pen = -1; App.mouse((int) x, (int) y, 1, false); }
+        if (id == pen) {
+            pen = -1;
+            if (!pressed && !rolls) App.mouse((int) penX, (int) penY, 1, true);
+            if (!rolls) App.mouse(-1, -1, 1, false);
+        }
         else if (id == look) {
             look = -1;
             if (drags) { drags = false; App.mouse(-1, -1, 2, false); }
@@ -239,8 +254,8 @@ final class Controls extends View {
     void back() {
         if (edit) done();
         else if (panel != null) panel.dismiss();
-        else if (level()) { App.pad(0, true, Keys.START, 0, 0, 0, 0, 0, 0); postDelayed(this::tell, 90); }
-        else Game.tap(0x1B);
+        else if ((state & 4) != 0) Game.tap(0x1B);                 // the chat is open
+        else { App.pad(0, true, level() ? Keys.START : Keys.B, 0, 0, 0, 0, 0, 0); postDelayed(this::tell, 90); }
     }
 
     // ---- the picture
@@ -280,14 +295,23 @@ final class Controls extends View {
         key(g, "Change the camera", 'V');
         key(g, "Photo mode", 'P');
         key(g, "Hide the display", 0x70);
-        key(g, "Bottom screen", 0x09);
-        if (!online()) { key(g, "Save state", 0x77); key(g, "Load state", 0x78); key(g, "Change character", 0x73); }
-        key(g, "Debug menu", 0x74);
+        key(g, "Map", 'M');
+        if (!debug()) add(g, "Save states, cheats", () -> game.say("Turn on Debug menu first: pause, the wrench, Game. Then save states, changing character and the debug menu are here."));
+        else {
+            key(g, "Bottom screen", 0x09);
+            if (!online()) { key(g, "Save state", 0x77); key(g, "Load state", 0x78); key(g, "Change character", 0x73); }
+            key(g, "Debug menu", 0x74);
+        }
         key(g, "Speed and place", 0x72);
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
         add(g, "Move the buttons", () -> { letGo(); edit = true; chosen = null; editor(); invalidate(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);
+    }
+    /** The game's own setting; without it the game does not hear these keys. It keeps settings.json up to date itself. */
+    private boolean debug() {
+        try { return new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(new java.io.File(getContext().getFilesDir(), "kit/settings.json").toPath()), java.nio.charset.StandardCharsets.UTF_8)).optBoolean("DebugMenu"); }
+        catch (java.io.IOException | org.json.JSONException e) { return false; }
     }
     private void key(GridLayout g, String name, int vk) { add(g, name, () -> Game.tap(vk)); }
     private void add(GridLayout g, String name, Runnable what) {

@@ -50,6 +50,7 @@ W(PeekMessageA, 5)
     if (!r && g_host) {
         const int lobby = CALL(c, AT_lobby_open) != 0;
         host_stay(lobby || CALL(c, AT_online_why));                                          /* others play along: the game goes on in the background */
+        host_level((L32(AT_players) | L32(AT_players + 4) | L32(AT_players + 8) | L32(AT_players + 12)) != 0);
         host_menu(lobby || L32(AT_menu_on) || CALL(c, AT_pause_on));
         host_typing((CALL(c, AT_chat_open) & 255) || (lobby && CALL(c, AT_lobby_typing)));     /* the phone's keyboard comes up */
     }

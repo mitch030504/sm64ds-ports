@@ -104,7 +104,6 @@ static u32 draw(Cpu *c, u32 f)
         .fog_on = F(F_FOG_ON), .fog_wscale = LF(f + F_FOG_ON + 4), .fog_shift = (i32)F(F_FOG_ON + 8), .fog_offset = F(F_FOG_ON + 12), .fog_tab = f + F_FOG_TAB, .retired = g_at + KEEP_RETIRED,
         .keep = F(F_KEEP) != 0};
     pic_look(g_soft, (int)CALL(c, AT_set_filter)); pic_rate((int)CALL(c, AT_set_rate));
-    host_level(g_level && g.keep);
     const i32 px = (i32)F(F_PX), py = (i32)F(F_PY), px1 = px + (i32)F(F_PW), py1 = py + (i32)F(F_PH), *k = (const i32 *)AT(f + F_CLIP);
     const int none = k[2] <= k[0] || k[3] <= k[1];
     g.clip[0] = none ? px : high(k[0], px); g.clip[1] = none ? py : high(k[1], py); g.clip[2] = none ? px1 : low(k[2], px1); g.clip[3] = none ? py1 : low(k[3], py1);

@@ -58,6 +58,7 @@ hook sheet_end ?hl_end_surface@@YAXABUOvlSurface@@@Z
 hook toast ?toast_draw@@YAXABUOvlSurface@@@Z
 hook menu ?menu_draw@@YAXABUOvlSurface@@@Z
 data pause_on _menu_pause_active
+data players _gPlayers
 data menu_on ?menu_on@@3HA
 data online_why _ss_online_why
 data lobby_open _lobby_page_open
