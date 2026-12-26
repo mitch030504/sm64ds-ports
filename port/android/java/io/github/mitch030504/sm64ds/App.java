@@ -34,6 +34,7 @@ final class App {
     /** 0 the launcher is not there yet, 1 as before, 2 a new picture is in the bitmap. */
     static native int picture(Bitmap b);
     /** Something is to be written in the launcher, so far down in its picture; 0 not. */
+    static native boolean home();
     static native int writing();
     static native void event(int message, int w, int l);
     /** from: 0 the controls on the screen, 1 a gamepad. Buttons as XInput has them, +y up. */

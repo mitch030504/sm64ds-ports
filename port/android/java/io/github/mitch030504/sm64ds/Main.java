@@ -239,12 +239,8 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return desk.getVisibility() == View.VISIBLE && Keys.pad(e) || super.dispatchGenericMotionEvent(e); }
     /** Out of a page or a question as Escape does it; from the first page the app goes to the background. */
     private void back() {
-        if (desk.getVisibility() != View.VISIBLE || System.currentTimeMillis() - backed < 1500) { moveTaskToBack(true); return; }
-        backed = System.currentTimeMillis();
-        desk.key(0x1B);
-        Toast.makeText(this, "Back once more leaves the app", Toast.LENGTH_SHORT).show();
+        if (desk.getVisibility() != View.VISIBLE || App.home()) moveTaskToBack(true); else desk.key(0x1B);
     }
-    private long backed;
 
     /** The launcher's picture: one finger is a finger for it, two make it larger and move it. */
     private static final class Desk extends View implements Keys.Typed {

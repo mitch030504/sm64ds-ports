@@ -87,6 +87,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
                 Input(all[^1], e[0], e[1], e[2]);
             }
             Volatile.Write(ref link[5], Writing(all[^1]));
+            Volatile.Write(ref link[7], all.Count == 1 && Home(all[0]) ? 1u : 0u);
             Draw(all);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { if (before != e.Message) Console.Error.WriteLine("screen: " + (before = e.Message) + "\n" + e); }
@@ -98,6 +99,20 @@ public static unsafe class AvaloniaX11PlatformExtensions
         if (link[6] == 0 || w.Screens.Primary is not { } s || s.Bounds.Width == (int)(link[6] & 0xFFFF)) return;
         foreach (var name in new[] { "Bounds", "WorkingArea" }) typeof(Screen).GetProperty(name, Any)!.SetValue(s, new PixelRect(0, 0, (int)(link[6] & 0xFFFF), (int)(link[6] >> 16)));
     }
+
+    static object? Of(object at, string name) => at.GetType().GetField(name, Any)?.GetValue(at);
+    static bool Home(Window w)
+    {
+        if (!phone && w.GetType().GetFields(Any).FirstOrDefault(f => f.FieldType.Name == "SettingsPage")?.GetValue(w) is { } page)
+        {
+            phone = true;                       // what a PC has and a phone doesn't
+            foreach (var name in new[] { "AddSteam", "MakeShortcuts" }) if (Of(page, name) is Control c) c.IsVisible = false;
+            if (Of(page, "SkipLauncherHint") is TextBlock t) t.Text = "Hold the app's icon to open it";
+            if (page.GetType().GetField("Hints", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) is IDictionary<string, string> hints) hints["SkipLauncherBox"] = "Starts the game straight away. Hold the app's icon to open the launcher.";
+        }
+        return Of(w, "Home") is Control { IsVisible: true } && Of(w, "AccountMenu") is not Control { IsVisible: true } && !(Of(w, "DialogHost") is { } d && d.GetType().GetProperty("IsOpen")?.GetValue(d) is true);
+    }
+    static bool phone;
 
     // a box that waits for letters: the row its lower edge stands in
     static uint Writing(Window w)

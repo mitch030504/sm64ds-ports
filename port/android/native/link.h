@@ -9,7 +9,8 @@ typedef struct {
     _Atomic uint32_t front, serial, taken;      /* which of the two pictures (R, G, B, 255) is whole, its number, the number the app has copied: only then the next is drawn */
     _Atomic uint32_t in, out;                   /* events ever written and read */
     _Atomic uint32_t text;                      /* 0, or something is to be written and stands so far down (at least 1) */
-    uint32_t screen, none;                      /* the phone's own: width | height << 16 */
+    uint32_t screen;                            /* the phone's own: width | height << 16 */
+    _Atomic uint32_t home;                      /* the first page is shown with nothing over it: back leaves the app */
     struct { uint32_t message, w, l, none; } event[LINK_EVENTS];
 } Link;
 #endif

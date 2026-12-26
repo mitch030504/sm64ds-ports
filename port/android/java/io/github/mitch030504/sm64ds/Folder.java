@@ -19,7 +19,7 @@ import java.util.List;
 public final class Folder extends DocumentsProvider {
     static final String AT = "io.github.mitch030504.sm64ds.files";
     /** What a player has business with. Not the programs: who writes there runs as this app. */
-    private static final List<String> SHOWN = Arrays.asList("mods", "save", "playlog", "music", "hd_ui", "settings.json");
+    private static final List<String> SHOWN = Arrays.asList("mods", "save", "playlog", "music", "hd_ui", "textures_hd", "settings.json");
     private static final String TOP = ".";
 
     private File kit() throws FileNotFoundException {
@@ -43,6 +43,7 @@ public final class Folder extends DocumentsProvider {
     @Override public boolean onCreate() { return true; }
     @Override public Cursor queryRoots(String[] want) throws FileNotFoundException {
         MatrixCursor c = new MatrixCursor(want != null ? want : new String[]{Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_ICON, Root.COLUMN_FLAGS, Root.COLUMN_SUMMARY});
+        if (kit().isDirectory()) new File(kit(), "textures_hd").mkdir();         // where a pack of HD textures goes; a PC's player makes it
         if (kit().isDirectory()) c.newRow().add(Root.COLUMN_ROOT_ID, TOP).add(Root.COLUMN_DOCUMENT_ID, TOP).add(Root.COLUMN_TITLE, "SM64 DS").add(Root.COLUMN_ICON, R.mipmap.icon)
             .add(Root.COLUMN_SUMMARY, "Mods, saves, play logs").add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_IS_CHILD);
         return c;

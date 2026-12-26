@@ -441,6 +441,7 @@ static jint picture(JNIEnv *e, jclass c, jobject bitmap)
     atomic_store(&l->taken, n);
     return 2;
 }
+static jboolean home(JNIEnv *e, jclass c) { (void)e; (void)c; return g_link && g_drawn && atomic_load(&g_link->home); }
 static jint writing(JNIEnv *e, jclass c) { (void)e; (void)c; return g_link && g_drawn ? (jint)atomic_load(&g_link->text) : 0; }
 static void event(JNIEnv *e, jclass c, jint m, jint w, jint l)      /* from one thread only */
 {
@@ -497,7 +498,7 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *none)
     if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6)) return -1;
     static const JNINativeMethod it[] = {
         {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "()Ljava/lang/String;", (void *)said}, {"far", "()I", (void *)far},
-        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
+        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"home", "()Z", (void *)home}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
         {"press", "(IZ)V", (void *)press}, {"letter", "(I)V", (void *)letter}, {"mouse", "(IIIZ)V", (void *)mouse}, {"mouseBy", "(II)V", (void *)mouse_by}, {"wheel", "(I)V", (void *)wheel}, {"away", "(Z)V", (void *)away}, {"quit", "()V", (void *)quit}, {"pasted", "(Ljava/lang/String;)V", (void *)pasted}, {"state", "()I", (void *)state}};
     const jclass c = (*e)->FindClass(e, "io/github/mitch030504/sm64ds/App");
     return c && !(*e)->RegisterNatives(e, c, it, sizeof it / sizeof *it) ? JNI_VERSION_1_6 : -1;
