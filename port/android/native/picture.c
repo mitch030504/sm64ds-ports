@@ -49,8 +49,8 @@ static const uint32_t compose_frag[] =
 typedef struct { GxBuffer buf; int w, h, name[4], chat[4], whole, masked, code; int holds; uint64_t last; } Over;
 typedef struct { GxScene *s; int holds; uint64_t last; } Scene;
 typedef struct { Scene *scene; Over *over; int dst[4], fade, white; } Picture;
-static Over g_over[10];
-static Scene g_scene[10], *g_new;                                   /* g_new: the one just loaded */
+static Over g_over[12];                                            /* the row, two kept, the one that is up, those being drawn, a new one: 11 */
+static Scene g_scene[12], *g_new;                                   /* g_new: the one just loaded */
 static Picture g_held[3], g_shown;                                  /* gpu_compose's targets; what is up */
 /* The game hands a tick's pictures over all at once; they go up in this order, one at every refresh. A tick has four at 120 Hz. */
 enum { ROW = 5 };
@@ -621,15 +621,17 @@ void w2c_port_gpu_read(P *p, u32 fb, u32 cover)
 
 static u32 show(const Picture *p)
 {
+    static int late;                                                /* graphics that can't keep up lose pictures: the game goes on at its own speed, or its sound breaks up */
     const uint64_t t0 = host_clock_ns(0);
     pthread_mutex_lock(&g_lock);
-    while (g_nrow == ROW && host_clock_ns(0) - t0 < 500000000ull) {     /* full: until the next refresh takes one */
+    while (g_nrow == ROW && !late && host_clock_ns(0) - t0 < (g_period ? (uint64_t)g_period * 3 / 2 : 40000000ull)) {     /* full: until the next refresh takes one */
         pthread_mutex_unlock(&g_lock);
         host_sleep_ns(300000);
         pthread_mutex_lock(&g_lock);
     }
     __atomic_add_fetch(&g_made, 1, __ATOMIC_RELAXED);
-    if (g_nrow < ROW) keep(&g_row[g_nrow++], p);
+    late = g_nrow == ROW;
+    keep(&g_row[late ? ROW - 1 : g_nrow++], p);
     pthread_mutex_unlock(&g_lock);
     return (u32)((host_clock_ns(0) - t0) / 1000);
 }

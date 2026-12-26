@@ -384,6 +384,7 @@ static void *launcher_run(void *x)
             /* the game: its activity takes the screen, and here this only waits. A file that stays: the game was started anew for another world, or Android was asked too early */
             snprintf(p, sizeof p, "%s/play", dir);
             const int wanted = !access(p, F_OK);
+            if (wanted && !begun && changed() != was) { unlink(p); kill(child, SIGTERM); waitpid(child, &st, 0); break; }      /* PLAY straight after an update: the new game has to be made first */
             if (wanted && begun++ % 100 == 0) order("play", "");
             if (!wanted) begun = 0;
             if (begun > 1000) { unlink(p); snprintf(p, sizeof p, "%s/out", dir); const int o = open(p, O_WRONLY | O_NONBLOCK); if (o >= 0) close(o); fprintf(stderr, "[app] the game did not start\n"); }

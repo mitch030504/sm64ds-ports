@@ -69,6 +69,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         controls.letGo();
         Keys.padGone();
         if (!isFinishing() && (App.state() & 8) != 0) Stay.on(this, Stay.InGame.class, "You are still in the game with others");
+        if (!isInMultiWindowMode()) App.away(true);         // onStop may come seconds later, when the home screen has settled: until then the music would go on in scraps
         super.onPause();
     }
     @Override protected void onStop() { App.away(true); super.onStop(); }
