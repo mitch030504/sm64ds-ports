@@ -132,13 +132,22 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         if (o.equals("play")) startActivity(new Intent(this, Game.class));
         else if (o.equals("end")) finish();
         else if (o.startsWith("pick")) pick(MOD);
-        else if (o.startsWith("open /")) Toast.makeText(this, "The files are in " + o.substring(5), Toast.LENGTH_LONG).show();          // no Android app opens a folder of this one
+        else if (o.equals("open home")) moveTaskToBack(true);
+        else if (o.startsWith("open /")) folder(o.substring(5));
         else if (o.startsWith("open ")) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(o.substring(5))));
                 Stay.on(this, Stay.class, "Waiting for the browser");                      // the sign-in comes back to the launcher here
             } catch (ActivityNotFoundException e) { Toast.makeText(this, "There is no browser", Toast.LENGTH_LONG).show(); }
         }
+    }
+
+    /** A folder of the launcher's, in the Files app (Folder.java). */
+    private void folder(String path) {
+        int at = path.indexOf("/kit/");
+        Uri u = DocumentsContract.buildDocumentUri(Folder.AT, at < 0 ? "." : path.substring(at + 5));
+        try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, DocumentsContract.Document.MIME_TYPE_DIR).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); }
+        catch (ActivityNotFoundException | SecurityException e) { Toast.makeText(this, "Android's Files app has these files: choose SM64 DS there", Toast.LENGTH_LONG).show(); }
     }
 
     // ---- files the player chooses

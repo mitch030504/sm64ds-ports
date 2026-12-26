@@ -70,7 +70,12 @@ public static unsafe class AvaloniaX11PlatformExtensions
             if (all.Count == 0) return;
             foreach (var w in all)
             {
-                if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;     // there is nothing here to bring it back with
+                if (w.WindowState == WindowState.Minimized)          // the app goes to the background, and its icon brings it back
+                {
+                    w.WindowState = WindowState.Normal;
+                    var ask = Environment.GetEnvironmentVariable("SM64DS_SCREEN") + "/open";
+                    File.WriteAllText(ask + ".part", "home"); File.Move(ask + ".part", ask, true);
+                }
                 Real(w);
                 var s = Place(w).scale;
                 if (Math.Abs(w.RenderScaling - s) > 0.001) Call(w, "SetRenderScaling", s);

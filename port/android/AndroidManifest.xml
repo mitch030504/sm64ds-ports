@@ -27,5 +27,9 @@
             android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode" android:windowSoftInputMode="adjustNothing" />
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="builds the game on the phone, waits for a sign-in" /></service>
         <service android:name=".Stay$InGame" android:process=":game" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="keeps an online game going" /></service>
+        <!-- mods, saves and play logs in Android's Files app -->
+        <provider android:name=".Folder" android:authorities="io.github.mitch030504.sm64ds.files" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
     </application>
 </manifest>
