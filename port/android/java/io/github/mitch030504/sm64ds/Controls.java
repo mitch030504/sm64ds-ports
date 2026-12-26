@@ -305,6 +305,7 @@ final class Controls extends View {
         if (!level()) add(g, shownInMenus ? "Hide the buttons" : "Show the buttons", () -> { shownInMenus = !shownInMenus; letGo(); });
         key(g, "Change the camera", 'V');
         key(g, "Photo mode", 'P');
+        key(g, "Take a picture", 0x71);
         key(g, "Hide the display", 0x70);
         key(g, "Map", 'M');
         if (!debug()) add(g, "Save states, cheats", () -> game.say("Turn on Debug menu first: pause, the wrench, Game. Then save states, changing character and the debug menu are here."));

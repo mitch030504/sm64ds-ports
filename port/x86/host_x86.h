@@ -16,6 +16,7 @@ void host_warp(int x, int y);                            /* the game puts the po
 void host_level(int on);                                 /* somebody is in a level: a finger may turn the camera */
 void host_rest(void);                                    /* waits while the app is in the background, unless host_stay */
 void host_show(u32 src, u32 w, u32 h, i32 stride, const i32 dst[4]);
+int host_take(void *to, int w, int h);                  /* the next picture shown, B8G8R8A8 from the top down; 0: none came */
 /* port_host.h's imports, as android/native/picture.c has them: addresses in the program's memory */
 typedef struct w2c_port *PortNone;
 u32 w2c_port_present(PortNone, u32 src, u32 sw, u32 sh, u32 stride, u32 dx, u32 dy, u32 dw, u32 dh);

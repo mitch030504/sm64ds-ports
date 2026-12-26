@@ -146,6 +146,25 @@ W(SetClipboardData, 2) { if (a[0] != 1 || !a[1]) return 0; clip_put(STR(a[1])); 
 W(GetClipboardData, 1) { static u32 at; char s[512]; if (a[0] != 1 || !clip_get(s, sizeof s)) return 0; if (!at) at = heap_get(sizeof s); to_guest(at, sizeof s, s); return at; }
 W(GetDC, 1) { return 0x60001; }
 W(ReleaseDC, 2) { return 1; }
+/* a screenshot (F2) is all that is drawn this way: one picture of its own, which BitBlt fills with what the screen shows next */
+static struct { u32 at; int w, h; } g_dib;
+W(CreateCompatibleDC, 1) { return 0x60002; }
+W(DeleteDC, 1) { return 1; }
+W(SelectObject, 2) { return 0x60003; }
+W(CreateDIBSection, 6)
+{
+    const int w = (int)L32(a[1] + 4), h = -(int)L32(a[1] + 8);
+    if (g_dib.at || w <= 0 || h <= 0 || w > 8192 || h > 8192 || L16(a[1] + 14) != 32 || !(g_dib.at = heap_get(4 * (u32)w * (u32)h))) return 0;
+    g_dib.w = w; g_dib.h = h; S32(a[3], g_dib.at);
+    return 0x60004;
+}
+W(DeleteObject, 1) { if (a[0] == 0x60004 && g_dib.at) { heap_put(g_dib.at); g_dib.at = 0; } return 1; }
+W(BitBlt, 9)
+{
+    if (!g_host || !g_dib.at || (int)a[3] != g_dib.w || (int)a[4] != g_dib.h) return 0;
+    win_leave(); const int got = host_take(AT(g_dib.at), g_dib.w, g_dib.h); win_enter();
+    return (u32)got;
+}
 W(PatBlt, 6) { return 1; }
 W(SetStretchBltMode, 2) { return 1; }
 W(SetBrushOrgEx, 4) { return 1; }

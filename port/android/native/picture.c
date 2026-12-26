@@ -381,7 +381,30 @@ static int next(Picture *out)
     return any || again;
 }
 
-static void shot(const Picture *p, int fly)                         /* testaid.c wants to save this one */
+static struct { pthread_mutex_t lock; pthread_cond_t came; uint32_t *to; int w, h, got; } g_take = {.lock = PTHREAD_MUTEX_INITIALIZER, .came = PTHREAD_COND_INITIALIZER};
+static int take_wanted(void) { pthread_mutex_lock(&g_take.lock); const int is = g_take.to != NULL; pthread_mutex_unlock(&g_take.lock); return is; }
+static void take(const uint32_t *px, int w, int h)
+{
+    pthread_mutex_lock(&g_take.lock);
+    if (g_take.to) {
+        if ((g_take.got = w == g_take.w && h == g_take.h)) memcpy(g_take.to, px, 4 * (size_t)w * (size_t)h);
+        g_take.to = NULL;
+        pthread_cond_signal(&g_take.came);
+    }
+    pthread_mutex_unlock(&g_take.lock);
+}
+int pic_take(uint32_t *to, int w, int h)
+{
+    struct timespec until; clock_gettime(CLOCK_REALTIME, &until); until.tv_sec += 2;
+    pthread_mutex_lock(&g_take.lock);
+    g_take.to = to; g_take.w = w; g_take.h = h; g_take.got = 0;
+    while (g_take.to && !pthread_cond_timedwait(&g_take.came, &g_take.lock, &until)) {}
+    g_take.to = NULL;
+    const int got = g_take.got;
+    pthread_mutex_unlock(&g_take.lock);
+    return got;
+}
+static void shot(const Picture *p, int fly)                         /* testaid.c or the player wants to save this one */
 {
     static GxImage img; static VkFramebuffer fb; static int w, h; static uint32_t *px;
     way_make(&g_way[1], VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -413,6 +436,7 @@ static void shot(const Picture *p, int fly)                         /* testaid.c
     VK(vkWaitForFences(g_vk.dev, 1, &done, VK_TRUE, 5000000000ull));
     VK(vkResetFences(g_vk.dev, 1, &done));
     memcpy(px, back.at, 4 * (size_t)w * (size_t)h);
+    take(px, w, h);
     aid_present(px, w, h, 4 * w);
 }
 
@@ -445,7 +469,7 @@ static void refresh(int64_t at)                                     /* once for 
     pthread_mutex_lock(&g_win_lock);
     if (!next(&p)) { ++g_n.idle; pthread_mutex_unlock(&g_win_lock); return; }
     ++g_n.shown;
-    const int win = g_win.s && (!g_win.bad || chain_make()) && g_win.chain, wants = aid_wants();
+    const int win = g_win.s && (!g_win.bad || chain_make()) && g_win.chain, wants = aid_wants() || take_wanted();
     uint32_t i = 0;
     int got = 0;
     if (win) {

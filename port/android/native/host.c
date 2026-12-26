@@ -147,6 +147,7 @@ void host_stay(int on) { flag(8, on); }
 void host_menu(int on) { flag(2, on); }
 void host_typing(int on) { flag(4, on); }
 void host_level(int on) { flag(1, on); }
+int host_take(void *to, int w, int h) { return pic_take(to, w, h); }
 void host_hold(int on) { flag(16, on); }
 
 /* for the tests' scripts (testaid.c) */
