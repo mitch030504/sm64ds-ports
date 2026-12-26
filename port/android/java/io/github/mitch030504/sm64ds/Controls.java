@@ -78,6 +78,7 @@ final class Controls extends View {
         alpha = kept.getInt("alpha", 55);
         for (Knob k : knobs) read(k);
         setContentDescription("The game");
+        setFocusable(true); setFocusableInTouchMode(true); setDefaultFocusHighlightEnabled(false);       // a held mouse is only told to the view with the focus
     }
     private void read(Knob k) {
         k.on = kept.getBoolean(k.id + ".on", k.usual); k.scale = kept.getFloat(k.id + ".scale", 1);
@@ -149,6 +150,8 @@ final class Controls extends View {
         thumbX = thumbY = 0;
         if (drags) App.mouse(-1, -1, 2, false);
         look = -1; drags = false;
+        for (int b : new int[]{1, 2, 4}) if ((held & b) != 0) App.mouse(-1, -1, b, false);
+        held = 0;
         if (pen >= 0 && pressed) App.mouse(-1, -1, 1, false);
         pen = -1;
         tell();
@@ -243,6 +246,7 @@ final class Controls extends View {
     }
     private int held;
     private boolean mouse(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && (state & 16) != 0) return true;         // only Android handing the pointer over: the button is still down, onCapturedPointerEvent goes on
         int now = e.getButtonState(), x = (int) e.getX(), y = (int) e.getY();
         if (e.getActionMasked() == MotionEvent.ACTION_CANCEL || e.getActionMasked() == MotionEvent.ACTION_UP) now = 0;
         else if (now == 0) now = MotionEvent.BUTTON_PRIMARY;

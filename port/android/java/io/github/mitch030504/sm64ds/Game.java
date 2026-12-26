@@ -95,7 +95,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         write((s & 4) != 0);
         ((View) controls.getParent()).setTranslationY(-controls.slide());
         boolean hold = (s & 16) != 0;
-        if (hold != held) { held = hold; if (hold && mouse()) controls.requestPointerCapture(); else if (!hold) controls.releasePointerCapture(); }
+        if (hold != held) { held = hold; if (hold && mouse()) { controls.requestFocus(); controls.requestPointerCapture(); } else if (!hold) controls.releasePointerCapture(); }
     }
     private static boolean mouse() { for (int i : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(i); if (d != null && !d.isVirtual() && (d.getSources() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return true; } return false; }
 
