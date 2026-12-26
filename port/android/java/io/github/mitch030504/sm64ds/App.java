@@ -38,6 +38,8 @@ final class App {
     static native void event(int message, int w, int l);
     /** from: 0 the controls on the screen, 1 a gamepad. Buttons as XInput has them, +y up. */
     static native void pad(int from, boolean on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry);
+    /** The launcher itself is waiting for a gamepad's button. */
+    static native boolean asked();
     static native void surface(Surface s, int width, int height);
     static native void press(int key, boolean down);
     static native void letter(int c);

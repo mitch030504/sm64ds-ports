@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 /* ---- the sign-in it remembers. Windows locks this with the user's password; here the file is readable by its owner only (start.sh sets umask 077). */
@@ -23,8 +24,13 @@ uint32_t XInputGetState(uint32_t i, XState *s)
     memset(s, 0, sizeof *s);
     if (i) return 1167;                                                      /* not connected */
     static int pads = -2;                                                    /* where the app shows its screen: what that says of the gamepad */
-    if (pads == -2) { char at[256]; const char *d = getenv("SM64DS_SCREEN"); snprintf(at, sizeof at, "%s/pad", d ? d : ""); pads = d && *d == '/' ? open(at, O_RDONLY) : -1; }
-    if (pads >= 0) return pread(pads, s, sizeof *s, 0) == sizeof *s ? 0 : 1167;
+    if (pads == -2) { char at[256]; const char *d = getenv("SM64DS_SCREEN"); snprintf(at, sizeof at, "%s/pad", d ? d : ""); pads = d && *d == '/' ? open(at, O_RDWR) : -1; }
+    if (pads >= 0) {
+        if (pread(pads, s, sizeof *s, 0) != sizeof *s) return 1167;
+        struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+        const uint32_t now = (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);  /* the app moves its pointer with the gamepad, but not while the launcher waits for a button */
+        return pwrite(pads, &now, sizeof now, 16) == sizeof now ? 0 : 1167;
+    }
 #ifdef __ANDROID__
     return 1167;                                                             /* there the app says it: native/app.c, pad */
 #else

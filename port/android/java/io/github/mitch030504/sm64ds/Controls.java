@@ -122,7 +122,7 @@ final class Controls extends View {
         if (now != state) {
             boolean was = level();
             state = now;
-            if (was != level()) letGo();
+            if (was != level()) { shownInMenus = false; letGo(); }
             invalidate();
         }
     }

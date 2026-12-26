@@ -114,6 +114,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         for (String o; (o = App.order()) != null;) obey(o);
         int p = App.picture(desk.picture);
         if (p == 2) desk.invalidate();
+        if (p != 0) desk.steer(t);
         show(desk, p != 0); show(words, p == 0);
         if (p == 0 && frames++ % 10 == 0) {
             int far = App.far();
@@ -218,7 +219,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
 
     // ---- keys and a gamepad
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (Keys.pad(e)) return true;
+        if (desk.getVisibility() == View.VISIBLE && Keys.pad(e)) return true;        // else Android moves between its own buttons with it
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) { if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) back(); return true; }
         int vk = Keys.vk(e.getKeyCode());
         if (vk == 0 || desk.getVisibility() != View.VISIBLE) return super.dispatchKeyEvent(e);
@@ -226,12 +227,12 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         if (e.getAction() != KeyEvent.ACTION_MULTIPLE) App.event(e.getAction() == KeyEvent.ACTION_DOWN ? 0x100 : 0x101, vk, 0);
         return true;
     }
-    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return Keys.pad(e) || super.dispatchGenericMotionEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return desk.getVisibility() == View.VISIBLE && Keys.pad(e) || super.dispatchGenericMotionEvent(e); }
     /** Out of a page or a question as Escape does it; from the first page the app goes to the background. */
     private void back() {
         if (desk.getVisibility() != View.VISIBLE || System.currentTimeMillis() - backed < 1500) { moveTaskToBack(true); return; }
         backed = System.currentTimeMillis();
-        App.event(0x100, 0x1B, 0); App.event(0x101, 0x1B, 0);
+        desk.key(0x1B);
         Toast.makeText(this, "Back once more leaves the app", Toast.LENGTH_SHORT).show();
     }
     private long backed;
@@ -239,7 +240,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     /** The launcher's picture: one finger is a finger for it, two make it larger and move it. */
     private static final class Desk extends View implements Keys.Typed {
         final Bitmap picture = Bitmap.createBitmap(App.WIDTH, App.HEIGHT, Bitmap.Config.ARGB_8888);
-        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix place = new Matrix(), from = new Matrix();
         private final ScaleGestureDetector pinch;
         private float zoom = 1, x, y, lastX, lastY;          // zoom 1: all of it; x, y: what stands in the middle, in its own pixels
@@ -249,6 +250,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
 
         Desk(Context c) {
             super(c);
+            ring.setStyle(Paint.Style.STROKE);
             setFocusable(true); setFocusableInTouchMode(true);
             x = App.WIDTH / 2f; y = App.HEIGHT / 2f;
             pinch = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -266,16 +268,55 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             place.postTranslate(getWidth() / 2f - cx * s, getHeight() / 2f - cy * s);
             place.invert(from);
         }
-        @Override protected void onDraw(Canvas c) { fit(); c.drawBitmap(picture, place, smooth); }
+        @Override protected void onDraw(Canvas c) {
+            fit(); c.drawBitmap(picture, place, smooth);
+            if (!aims) return;
+            float[] p = {aimX, aimY};
+            place.mapPoints(p);
+            float d = getResources().getDisplayMetrics().density, r = (held & Keys.A) != 0 ? 7 * d : 10 * d;
+            ring.setColor(Color.BLACK); ring.setStrokeWidth(4 * d); c.drawCircle(p[0], p[1], r, ring);
+            ring.setColor(Color.WHITE); ring.setStrokeWidth(2 * d); c.drawCircle(p[0], p[1], r, ring);
+        }
+        private static int at(float x, float y) { return Math.max(0, Math.min(App.WIDTH - 1, (int) x)) | Math.max(0, Math.min(App.HEIGHT - 1, (int) y)) << 16; }
         private void tell(int what, MotionEvent e) {
             float[] p = {e.getX(), e.getY()};
             from.mapPoints(p);
-            App.event(0x240, what << 8, Math.max(0, Math.min(App.WIDTH - 1, (int) p[0])) | Math.max(0, Math.min(App.HEIGHT - 1, (int) p[1])) << 16);
+            App.event(0x240, what << 8, at(p[0], p[1]));
         }
+
+        // ---- a gamepad: Tango's launcher wants a mouse, so it moves a pointer. A taps, B is Escape, the right stick rolls
+        private float aimX = App.WIDTH / 2f, aimY = App.HEIGHT / 2f, roll;
+        private boolean aims, pressed;
+        private int held;
+        private long before;
+        void steer(long now) {
+            float s = Math.min(.05f, (now - before) / 1e9f);
+            before = now;
+            int b = Keys.held(), fresh = b & ~held;
+            boolean change = b != held;
+            held = b;
+            if (App.asked()) { if (pressed) App.event(0x240, 3 << 8, at(aimX, aimY)); pressed = false; return; }        // the launcher itself waits for a button
+            float dx = Keys.lx * Math.abs(Keys.lx) * 1100, dy = -Keys.ly * Math.abs(Keys.ly) * 1100;
+            if ((b & (Keys.LEFT | Keys.RIGHT)) != 0) dx = (b & Keys.LEFT) != 0 ? -500 : 500;
+            if ((b & (Keys.UP | Keys.DOWN)) != 0) dy = (b & Keys.UP) != 0 ? -500 : 500;
+            if (dx != 0 || dy != 0) {
+                aims = change = true;
+                x = aimX = Math.max(0, Math.min(App.WIDTH - 1, aimX + dx * s)); y = aimY = Math.max(0, Math.min(App.HEIGHT - 1, aimY + dy * s));
+                if (pressed) App.event(0x240, 1 << 8, at(aimX, aimY)); else App.event(0x200, 0, at(aimX, aimY));
+            }
+            if ((fresh & Keys.A) != 0) { aims = pressed = true; App.event(0x240, 0, at(aimX, aimY)); }
+            if (pressed && (b & Keys.A) == 0) { pressed = false; App.event(0x240, 2 << 8, at(aimX, aimY)); lifted(aimY, SystemClock.uptimeMillis()); }
+            if ((fresh & Keys.B) != 0) key(0x1B);
+            roll = Keys.ry == 0 ? 0 : roll + Keys.ry * 12 * s;
+            for (; Math.abs(roll) >= 1; roll -= Math.signum(roll)) App.event(0x20A, roll > 0 ? 1 : -1, at(aimX, aimY));
+            if (change && aims) invalidate();
+        }
+        /** The same field tapped once more, after the keyboard was put away. */
+        private void lifted(float y, long t) { tapped = t; if (writing > 0 && Math.abs(y - writing) < 40) show(); }
         @Override public boolean onTouchEvent(MotionEvent e) {
             pinch.onTouchEvent(e);
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: two = false; down = true; tell(0, e); break;
+                case MotionEvent.ACTION_DOWN: two = aims = false; down = true; Keys.here(); tell(0, e); break;
                 case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_POINTER_UP:
                     if (down) { tell(3, e); down = false; }
                     two = true; lastX = Float.NaN;
@@ -290,9 +331,9 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
                     break;
                 case MotionEvent.ACTION_UP:
                     if (!down) break;
-                    tell(2, e); down = false; tapped = e.getEventTime();
+                    tell(2, e); down = false;
                     float[] p = {e.getX(), e.getY()}; from.mapPoints(p);
-                    if (writing > 0 && Math.abs(p[1] - writing) < 40) show();                       // the same field once more, after the keyboard was put away
+                    lifted(p[1], e.getEventTime());
                     break;
                 case MotionEvent.ACTION_CANCEL: if (down) tell(3, e); down = false; break;
             }

@@ -59,7 +59,9 @@ final class Keys {
     // ---- a gamepad
     static final int UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, START = 0x10, BACK = 0x20, L3 = 0x40, R3 = 0x80, LB = 0x100, RB = 0x200, A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000;
     private static int buttons, hat;
-    private static float lt, rt, lx, ly, rx, ry;
+    private static float lt, rt, rx;
+    static float lx, ly, ry;
+    static int held() { return buttons | hat; }
 
     static boolean fromPad(int source) { return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK; }
     private static int bit(int k) {
@@ -109,6 +111,11 @@ final class Keys {
         hat = (x < -.5f ? LEFT : x > .5f ? RIGHT : 0) | (y < -.5f ? UP : y > .5f ? DOWN : 0);
         say();
         return true;
+    }
+    /** What there is before its first button: the launcher asks whether there is a gamepad. */
+    static void here() {
+        for (int i : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(i); if (d != null && !d.isVirtual() && fromPad(d.getSources())) { say(); return; } }
+        padGone();
     }
     static void padGone() { buttons = hat = triggers = 0; lt = rt = lx = ly = rx = ry = 0; App.pad(1, false, 0, 0, 0, 0, 0, 0, 0); }
 

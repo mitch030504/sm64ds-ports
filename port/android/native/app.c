@@ -463,6 +463,12 @@ static void pad(JNIEnv *e, jclass c, jint from, jboolean on, jint buttons, jfloa
     ++x.packet; x.buttons = (uint16_t)p.buttons; x.lt = p.lt; x.rt = p.rt; x.lx = p.lx; x.ly = p.ly; x.rx = p.rx; x.ry = p.ry;
     if (!on ? ftruncate(g_pads, 0) : pwrite(g_pads, &x, sizeof x, 0) < 0) {}
 }
+static jboolean pad_asked(JNIEnv *e, jclass c)                         /* winlibs.c writes behind the gamepad when it was asked, in ms */
+{
+    (void)e; (void)c;
+    uint32_t then; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return g_pads >= 0 && pread(g_pads, &then, sizeof then, 16) == sizeof then && (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000) - then < 250;
+}
 static void surface(JNIEnv *e, jclass c, jobject s, jint w, jint h)
 {
     (void)c;
@@ -491,7 +497,7 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *none)
     if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6)) return -1;
     static const JNINativeMethod it[] = {
         {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "()Ljava/lang/String;", (void *)said}, {"far", "()I", (void *)far},
-        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
+        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
         {"press", "(IZ)V", (void *)press}, {"letter", "(I)V", (void *)letter}, {"mouse", "(IIIZ)V", (void *)mouse}, {"mouseBy", "(II)V", (void *)mouse_by}, {"wheel", "(I)V", (void *)wheel}, {"away", "(Z)V", (void *)away}, {"quit", "()V", (void *)quit}, {"pasted", "(Ljava/lang/String;)V", (void *)pasted}, {"state", "()I", (void *)state}};
     const jclass c = (*e)->FindClass(e, "io/github/mitch030504/sm64ds/App");
     return c && !(*e)->RegisterNatives(e, c, it, sizeof it / sizeof *it) ? JNI_VERSION_1_6 : -1;
