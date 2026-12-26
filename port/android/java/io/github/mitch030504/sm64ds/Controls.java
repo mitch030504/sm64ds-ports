@@ -308,9 +308,9 @@ final class Controls extends View {
         key(g, "Take a picture", 0x71);
         key(g, "Hide the display", 0x70);
         key(g, "Map", 'M');
+        if (online()) key(g, "Players list", 0x09);
         if (!debug()) add(g, "Save states, cheats", () -> game.say("Turn on Debug menu first: pause, the wrench, Game. Then save states, changing character and the debug menu are here."));
         else {
-            key(g, "Bottom screen", 0x09);
             if (!online()) { key(g, "Save state", 0x77); key(g, "Load state", 0x78); key(g, "Change character", 0x73); }
             key(g, "Debug menu", 0x74);
         }
