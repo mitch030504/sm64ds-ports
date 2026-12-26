@@ -63,7 +63,7 @@ final class Controls extends View {
     // the stick
     private float stickX, stickY, thumbX, thumbY;
     // the finger that turns the camera, or taps
-    private int look = -1; private float lookX, lookY, lookAtX, lookAtY, turnX, turnY; private long lookSince, before; private boolean looked;
+    private int look = -1; private float lookX, lookY; private long lookSince; private boolean drags;
     // the stylus
     private int pen = -1;
 
@@ -117,37 +117,26 @@ final class Controls extends View {
     }
     void pad(boolean on) { if (padUsed != on) { padUsed = on; letGo(); invalidate(); } }
 
-    void step(int now, long time) {
+    void step(int now) {
         if (now != state) {
             boolean was = level();
             state = now;
             if (was != level()) letGo();
             invalidate();
         }
-        float dt = Math.min(.1f, Math.max(.001f, (time - before) * 1e-9f));
-        before = time;
-        if (look >= 0 || turnX != 0 || turnY != 0) {              // how fast the finger goes is how far the right stick is pushed
-            float vx = look >= 0 ? (lookAtX - lookX) / d / dt : 0, vy = look >= 0 ? (lookAtY - lookY) / d / dt : 0;
-            lookX = lookAtX; lookY = lookAtY;
-            if (!looked) vx = vy = 0;
-            turnX = near0(turnX * .5f + vx * .5f); turnY = near0(turnY * .5f + vy * .5f);
-            tell();
-        }
     }
-    private static float near0(float v) { return Math.abs(v) < 4 ? 0 : v; }
-    /** shortcut: the same for every screen and camera; 700 dp a second is all of the stick. A setting when somebody finds it too slow; the game has its own, Camera speed. */
-    private static float push(float v) { return v == 0 ? 0 : Math.signum(v) * Math.min(1, .22f + Math.abs(v) / 700 * .78f); }
 
     private void tell() {
         int bits = 0;
         for (Knob k : knobs) if (k.finger >= 0) bits |= k.bit;
         float r = Math.max(1, knobs[0].r);
-        App.pad(0, !padUsed, bits & 0xFFFF, (bits & LT) != 0 ? 1 : 0, (bits & RT) != 0 ? 1 : 0, thumbX / r, -thumbY / r, push(turnX), -push(turnY));
+        App.pad(0, !padUsed, bits & 0xFFFF, (bits & LT) != 0 ? 1 : 0, (bits & RT) != 0 ? 1 : 0, thumbX / r, -thumbY / r, 0, 0);
     }
     void letGo() {
         for (Knob k : knobs) k.finger = -1;
-        thumbX = thumbY = turnX = turnY = 0;
-        look = -1;
+        thumbX = thumbY = 0;
+        if (drags) App.mouse(-1, -1, 2, false);
+        look = -1; drags = false;
         if (pen >= 0) App.mouse(-1, -1, 1, false);
         pen = -1;
         tell();
@@ -183,15 +172,19 @@ final class Controls extends View {
             moved(id, x, y);
         } else if (level()) {
             if (look >= 0) return;
-            look = id; lookX = lookAtX = x; lookY = lookAtY = y; turnX = turnY = 0; lookSince = System.currentTimeMillis(); looked = false;
+            look = id; lookX = x; lookY = y; lookSince = System.currentTimeMillis();
         } else if (pen < 0) { pen = id; App.mouse((int) x, (int) y, 0, false); App.mouse((int) x, (int) y, 1, true); }
     }
     private void moved(int id, float x, float y) {
         if (id == pen) App.mouse((int) x, (int) y, 0, false);
         else if (id == look) {
-            if (!looked && Math.hypot(x - lookX, y - lookY) > 8 * d) { looked = true; lookX = x; lookY = y; }
-            lookAtX = x; lookAtY = y;
-            if (!looked) { lookAtX = lookX; lookAtY = lookY; }
+            if (!drags && Math.hypot(x - lookX, y - lookY) > 8 * d) { drags = true; lookX = x; lookY = y; App.mouse(-1, -1, 2, true); }
+            else if (drags) {                                             // the PC's right mouse button. The game puts the pointer back after every look, so it wants to know how far, not where
+                float step = d / 2.5f;                                    // half a phone's width turns round: a mouse's own scale is made for a desk
+                int dx = Math.round((x - lookX) / step), dy = Math.round((y - lookY) / step);
+                lookX += dx * step; lookY += dy * step;
+                if (dx != 0 || dy != 0) App.mouseBy(dx, dy);
+            }
         } else if (id == knobs[0].finger) {
             float r = knobs[0].r, n;
             thumbX = x - stickX; thumbY = y - stickY;
@@ -207,7 +200,8 @@ final class Controls extends View {
         if (id == pen) { pen = -1; App.mouse((int) x, (int) y, 1, false); }
         else if (id == look) {
             look = -1;
-            if (!looked && System.currentTimeMillis() - lookSince < 300) {      // a tap: the DS's touch screen
+            if (drags) { drags = false; App.mouse(-1, -1, 2, false); }
+            else if (System.currentTimeMillis() - lookSince < 300) {      // a tap: the DS's touch screen
                 App.mouse((int) x, (int) y, 0, false); App.mouse((int) x, (int) y, 1, true);
                 postDelayed(() -> { if (pen < 0) App.mouse((int) x, (int) y, 1, false); }, 80);
             }

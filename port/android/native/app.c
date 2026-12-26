@@ -316,7 +316,7 @@ static pid_t launcher_start(void)
     const int o = open(env[11], O_WRONLY | O_CREAT | O_TRUNC, 0600);
     dup2(o, 1); dup2(o, 2);
     if (chdir(g_out)) _exit(126);
-    execv("/system/bin/env", (char *[]){"/system/bin/env", env[0], env[1], env[2], env[3], env[4], env[5], env[6], env[7], env[8], env[12], env[13], env[9], env[10], dll, NULL});
+    execv("/system/bin/env", (char *[]){"/system/bin/env", env[0], env[1], env[2], env[3], env[4], env[5], env[6], env[7], env[8], env[12], env[13], env[9], env[10], dll, getenv("SM64DS_LAUNCHER") ? "--launcher" : NULL, NULL});
     _exit(127);
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a long press on the app's icon: what holding Shift does on a PC, when "Skip launcher" is on -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="launcher" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/open_launcher">
+        <intent android:action="launcher" android:targetPackage="io.github.mitch030504.sm64ds" android:targetClass="io.github.mitch030504.sm64ds.Main" />
+    </shortcut>
+</shortcuts>

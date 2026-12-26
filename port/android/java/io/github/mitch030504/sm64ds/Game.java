@@ -91,7 +91,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
             if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
         }
         int s = App.state();
-        controls.step(s, t);
+        controls.step(s);
         write((s & 4) != 0);
         boolean hold = (s & 16) != 0;
         if (hold != held) { held = hold; if (hold && mouse()) controls.requestPointerCapture(); else if (!hold) controls.releasePointerCapture(); }

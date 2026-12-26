@@ -196,7 +196,7 @@ static i16 far(i16 a, i16 b) { return abs(a) > abs(b) ? a : b; }
 static int pad_now(HostPad *p)
 {
     memset(p, 0, sizeof *p);
-    if (aid_pad(0, &p->buttons, &p->lx, &p->ly)) return 1;
+    if (aid_pad(0, &p->buttons, &p->lx, &p->ly, &p->rx, &p->ry)) return 1;
     pthread_mutex_lock(&g_lock);
     HostPad a = g_pad[0];
     const HostPad b = g_pad[1];

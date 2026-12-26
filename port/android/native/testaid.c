@@ -28,6 +28,7 @@
  *         300:@240,600            touch (left button) at that client position for 6 pictures
  *         300-420:@240,600        hold the touch
  *         300-420:stick=0.5,1     left analog stick (+y is up); this plugs in a virtual pad
+ *         300-420:look=0.5,1      right analog stick
  *         300:pad=A               pad button: A B X Y START BACK LB RB UP DOWN LEFT RIGHT
  *         300:pad2=A, stick2=0,1    the same on a second controller
  *   SM64_HOST_CLOCK=1             the script and the pictures count hundredths of a second since the start instead of pictures
@@ -52,7 +53,7 @@
 
 #define TAP 6
 
-enum Kind { K_KEY, K_TOUCH, K_STICK, K_PAD, K_WIN };
+enum Kind { K_KEY, K_TOUCH, K_STICK, K_LOOK, K_PAD, K_WIN };
 typedef struct {
     uint32_t from, to;
     enum Kind kind;
@@ -122,6 +123,11 @@ static void parse(const char *script)
             if (sscanf(what + 1, "%d,%d", &e.x, &e.y) != 2) host_fatal("SM64_HOST_SCRIPT: bad position \"%s\"", what);
         } else if (sscanf(what, "stick=%lf,%lf", &fx, &fy) == 2) {
             e.kind = K_STICK;
+            e.x = (int)(fx * 32767);
+            e.y = (int)(fy * 32767);
+            g_has_pad |= 1;
+        } else if (sscanf(what, "look=%lf,%lf", &fx, &fy) == 2) {
+            e.kind = K_LOOK;
             e.x = (int)(fx * 32767);
             e.y = (int)(fy * 32767);
             g_has_pad |= 1;
@@ -367,17 +373,21 @@ int aid_key(int vk)
     return 0;
 }
 
-int aid_pad(int pad, uint32_t *buttons, int16_t *lx, int16_t *ly)
+int aid_pad(int pad, uint32_t *buttons, int16_t *lx, int16_t *ly, int16_t *rx, int16_t *ry)
 {
     if (!(g_has_pad & (1 << pad))) return 0;
     *buttons = 0;
-    *lx = *ly = 0;
+    *lx = *ly = *rx = *ry = 0;
     for (int i = 0; i < g_n; ++i) {
         if (!g_e[i].on || g_e[i].pad != pad) continue;
         if (g_e[i].kind == K_PAD) *buttons |= g_e[i].button;
         if (g_e[i].kind == K_STICK) {
             *lx = (int16_t)g_e[i].x;
             *ly = (int16_t)g_e[i].y;
+        }
+        if (g_e[i].kind == K_LOOK) {
+            *rx = (int16_t)g_e[i].x;
+            *ry = (int16_t)g_e[i].y;
         }
     }
     return 1;

@@ -17,6 +17,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.provider.OpenableColumns;
 import android.view.Choreographer;
 import android.view.Gravity;
@@ -60,6 +62,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private FileObserver downloads;                          // Android stops one that nobody holds
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if ("launcher".equals(getIntent().getAction())) try { Os.setenv("SM64DS_LAUNCHER", "1", true); } catch (ErrnoException e) { }        // res/xml/shortcuts.xml
         App.start(this, false);
         downloads = App.downloads(this, "reports", "application/zip");
         float d = getResources().getDisplayMetrics().density;
