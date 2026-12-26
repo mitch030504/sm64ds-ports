@@ -1,0 +1,14 @@
+/* port/android/native/picture.h -- the screen: made by the game's thread, drawn by picture.c's own at the screen's refreshes. */
+#ifndef PICTURE_H
+#define PICTURE_H
+#include <stdint.h>
+void pic_window(int *w, int *h);                    /* the screen's size in pixels */
+void pic_surface(void *window, int w, int h);       /* Android: an ANativeWindow, or NULL: it goes, and nothing uses it when this is back */
+void pic_rate(int hz);                              /* the player's FrameRate: the screen is asked for as much */
+void pic_look(int soft, int filter);                /* AntiAliasing on; PresentFilter 0 points, 1 smooth, 2 sharp */
+int pic_refresh(int64_t *last, int64_t *period, int *waiting);      /* the last refresh (host_clock_ns), how often they come, pictures that wait; 0: not known yet */
+int pic_there(void);                                /* a screen is there to be seen */
+void pic_stop(void);
+void pic_text(int which, uint32_t at, int stride, const int rect[4]);        /* a sheet of text over the pictures from now on: 0 names, under the 2D, 1 chat, over it; at 0: none */
+void pic_mask(uint32_t at, int stride, int shown3d, int clear_opaque);       /* the brightness mask of the picture that comes; at 0: none */
+#endif
