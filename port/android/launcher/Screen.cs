@@ -163,6 +163,9 @@ public static unsafe class AvaloniaX11PlatformExtensions
             case 0x20A: Call(w, "MouseWheel", last, new Vector(0, (int)a > 0 ? 1 : -1), held); break;
             case 0x100: case 0x101: Key(w, a, message == 0x100); break;
             case 0x102: Call(w, "TextInput", char.ConvertFromUtf32((int)a)); break;
+            case 0x240 when w.GetType().Name == "ModInstallerWindow":        // its buttons (GlossButton) hear only a pointer that was over them before, which a finger never is
+                if (a >> 8 < 2) Input(w, a >> 8 == 0 ? 0x201u : 0x200u, 0, l); else Input(w, 0x202, 0, a >> 8 == 2 ? l : 0);
+                break;
             case 0x240: Call(w, "Touch", at, (long)(a & 0xFF) + 1, (a >> 8) switch { 0 => RawPointerEventType.TouchBegin, 1 => RawPointerEventType.TouchUpdate, 2 => RawPointerEventType.TouchEnd, _ => RawPointerEventType.TouchCancel }, held); break;
         }
         if (message is >= 0x200 and <= 0x202) last = at;
