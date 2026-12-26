@@ -68,10 +68,35 @@ void host_pad(int from, const HostPad *p) {
     g_pad[from != 0] = *p;
     pthread_mutex_unlock(&g_lock);
 }
+/* What is written. The game's text fields ask once a tick which keys are down: letters that come quicker would melt together or change places, and a phone's keyboard writes whole
+   words at once. So each one is a key pressed for long enough, in turn; the same key twice is let go in between. */
+static struct { u8 vk, shift; } g_type[256];
+static u32 g_type_in, g_type_out, g_type_ms, g_type_look, g_type_now, g_type_last, g_type_shift;
+static int writing(void) { return g_state & 4 || (g_state & 10) == 10; }        /* touch.h: in a menu with others the first letter opens the chat */
+static void type(u32 vk, u32 shift) { if (g_type_in - g_type_out < 256) { g_type[g_type_in & 255].vk = (u8)vk; g_type[g_type_in++ & 255].shift = (u8)shift; } }
+static void type_step(void)
+{
+    int early = ms() - g_type_ms < 40 || g_look - g_type_look < 2;
+    if (g_type_now) {
+        if (early) return;
+        post(0x101, g_type_now, 0xC0000001u);
+        if (g_type_shift) post(0x101, 0x10, 0xC0000001u);
+        g_type_last = g_type_now; g_type_now = g_type_shift = 0; g_type_ms = ms(); g_type_look = g_look; early = 1;
+    }
+    if (g_type_in == g_type_out || (early && g_type[g_type_out & 255].vk == g_type_last)) return;
+    g_type_now = g_type[g_type_out & 255].vk; g_type_shift = g_type[g_type_out++ & 255].shift; g_type_ms = ms(); g_type_look = g_look;
+    if (g_type_shift) post(0x100, 0x10, 1);
+    post(0x100, g_type_now, 1);
+}
 void host_press(int vk, int down)
 {
     if (vk < 1 || vk > 255) return;
     pthread_mutex_lock(&g_lock);
+    if (writing() && !g_key[0x11] && !g_key[0x12] && host_vk_letter((u32)vk, 0) && (down || !g_key[vk])) {
+        if (down) type((u32)vk, g_key[0x10]);
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
     const int was = g_key[vk], alt = g_key[0xA4] || g_key[0xA5] || vk == 0xA4 || vk == 0xA5, say = aid_vk_msg(vk);
     if (down || was) {                                      /* a key let go that was never down is not the game's */
         if (down && !was) { touch((u32)vk); touch((u32)say); }
@@ -82,7 +107,11 @@ void host_press(int vk, int down)
     pthread_mutex_unlock(&g_lock);
 }
 /* Windows sends letters by the byte in the machine's own code page: what that has not got (above FF) is left out */
-void host_letter(uint32_t c) { if (c >= 32 && c < 256) host_post(0x102, c, 1); }
+void host_letter(uint32_t c)
+{
+    for (u32 k = 0x20 * 2; c >= 32 && c < 127 && k < 256 * 2; ++k) if (host_vk_letter(k / 2, k & 1) == c) { pthread_mutex_lock(&g_lock); type(k / 2, k & 1); pthread_mutex_unlock(&g_lock); return; }
+    if (c > 127 && c < 256) host_post(0x102, c, 1);            /* no key has it */
+}
 void host_mouse(int x, int y, int button, int down)
 {
     pthread_mutex_lock(&g_lock);
@@ -154,8 +183,9 @@ int host_event(u32 *m, u32 *w, u32 *l)
     pic_window(&x, &y);
     if (x != ww || y != wh) { const int first = !ww; ww = x; wh = y; if (!first) { *m = 5; *w = 0; *l = (u32)x | (u32)y << 16; return 1; } }       /* WM_SIZE: turned, folded, split */
     pthread_mutex_lock(&g_lock);
+    type_step();
     int any = g_in != g_out;
-    if (any) { const u32 e = g_q[g_out & 511].m, k = g_q[g_out & 511].w; if (e == 0x202 ? touched(1) : e == 0x205 ? touched(2) : (e == 0x101 || e == 0x105) && touched(k & 255)) any = 0; }
+    if (any) { const u32 e = g_q[g_out & 511].m, k = g_q[g_out & 511].w; if (e == 0x202 ? touched(1) : e == 0x205 ? touched(2) : !writing() && (e == 0x101 || e == 0x105) && touched(k & 255)) any = 0; }
     if (any) { *m = g_q[g_out & 511].m; *w = g_q[g_out & 511].w; *l = g_q[g_out++ & 511].l; }
     else ++g_look;
     pthread_mutex_unlock(&g_lock);
@@ -166,7 +196,8 @@ u32 host_key(u32 vk)
     if (!g_open || vk > 255) return 0;
     if (aid_key((int)vk)) return 0x8000;
     pthread_mutex_lock(&g_lock);
-    const int down = vk == 1 ? g_buttons & 1 : vk == 2 ? g_buttons & 2 : vk == 4 ? g_buttons & 16 : g_key[vk], just = touched(vk);
+    if (g_type_now && (vk == 0x10 || vk == 0xA0 || vk == 0xA1)) { const int s = g_type_shift && vk != 0xA1; pthread_mutex_unlock(&g_lock); return s ? 0x8000 : 0; }     /* the letter's own */
+    const int down = vk == 1 ? g_buttons & 1 : vk == 2 ? g_buttons & 2 : vk == 4 ? g_buttons & 16 : g_key[vk] || (g_type_now && vk == g_type_now), just = touched(vk);
     pthread_mutex_unlock(&g_lock);
     return down || just ? 0x8000 : 0;
 }

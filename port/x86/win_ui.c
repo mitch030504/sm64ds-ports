@@ -52,12 +52,12 @@ W(PeekMessageA, 5)
         host_stay(lobby || CALL(c, AT_online_why));                                          /* others play along: the game goes on in the background */
         host_level((L32(AT_players) | L32(AT_players + 4) | L32(AT_players + 8) | L32(AT_players + 12)) != 0);
         host_menu(lobby || L32(AT_menu_on) || CALL(c, AT_pause_on));
-        host_typing((CALL(c, AT_chat_open) & 255) || (lobby && CALL(c, AT_lobby_typing)));     /* the phone's keyboard comes up */
+        host_typing((CALL(c, AT_chat_typing) & 255) || (lobby && CALL(c, AT_lobby_typing)));     /* the phone's keyboard comes up */
     }
     return r;
 }
 /* a key's letter, as Windows makes it of a US keyboard. shortcut: other layouts write the letter that a US one has there */
-static u32 letter(u32 vk, int shift)
+u32 host_vk_letter(u32 vk, int shift)
 {
     static const char digits[] = ")!@#$%^&*(", plain[] = ";=,-./`[\\]'", high[] = ":+<_>?~{|}\"";
     if (vk >= 'A' && vk <= 'Z') return shift ? vk : vk + 32;
@@ -71,7 +71,7 @@ W(TranslateMessage, 1)
 {
     const u32 m = L32(a[0] + 4), vk = L32(a[0] + 8) & 255;
     if (m != 0x100) return 0;
-    const u32 ch = g_keys[0x11] ? 0 : letter(vk, g_keys[0x10]);
+    const u32 ch = g_keys[0x11] ? 0 : host_vk_letter(vk, g_keys[0x10]);
     if (ch) post(0x102, ch, L32(a[0] + 12));
     return 1;
 }

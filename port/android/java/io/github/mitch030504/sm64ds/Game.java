@@ -93,6 +93,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         int s = App.state();
         controls.step(s);
         write((s & 4) != 0);
+        ((View) controls.getParent()).setTranslationY(-controls.slide());
         boolean hold = (s & 16) != 0;
         if (hold != held) { held = hold; if (hold && mouse()) controls.requestPointerCapture(); else if (!hold) controls.releasePointerCapture(); }
     }

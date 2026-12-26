@@ -89,6 +89,7 @@ final class Controls extends View {
     @Override public WindowInsets onApplyWindowInsets(WindowInsets i) {
         if (Build.VERSION.SDK_INT >= 30) { Insets c = i.getInsets(WindowInsets.Type.displayCutout()); left = c.left; top = c.top; right = c.right; bottom = c.bottom; }
         else if (i.getDisplayCutout() != null) { left = i.getDisplayCutout().getSafeInsetLeft(); top = i.getDisplayCutout().getSafeInsetTop(); right = i.getDisplayCutout().getSafeInsetRight(); bottom = i.getDisplayCutout().getSafeInsetBottom(); }
+        board = Build.VERSION.SDK_INT >= 30 ? i.getInsets(WindowInsets.Type.ime()).bottom : 0;
         place();
         return super.onApplyWindowInsets(i);
     }
@@ -102,9 +103,19 @@ final class Controls extends View {
             k.r = k.size * s * k.scale;
             k.x = k.ownX != null ? k.ownX * w : k.sideX == 0 ? left + k.dx * s : w - right - k.dx * s;
             k.y = k.ownY != null ? k.ownY * h : k.sideY == 0 ? top + k.dy * s : h - bottom - k.dy * s;
+            if (k.bit == MORE && k.ownX == null && !edit && !level()) k.x = w * .43f;        // where the game's pages have no button of their own
         }
         invalidate();
     }
+
+    private int board;                                           // how much of the screen the phone's keyboard takes
+    /** So far the picture goes up, for the keyboard not to hide what is written: where the finger last was, in a level the chat at the bottom. */
+    float slide() {
+        low = (state & 4) == 0 ? 0 : level() ? getHeight() : Math.max(low, android.os.SystemClock.uptimeMillis() - penSince < 1500 || low > 0 ? penY + 40 * d : getHeight());        // another field may be written in at once, and nobody says which
+        return low == 0 ? 0 : Math.max(0, Math.min(board, low - (getHeight() - board)));
+    }
+    private float low;
+    private long penSince;
 
     // ---- what is there now
     private boolean level() { return (state & 3) == 1; }
@@ -113,7 +124,7 @@ final class Controls extends View {
         if (edit) return true;
         if (k.bit == MORE) return true;
         if (padUsed || !k.on && ((k.bit & 15) == 0 || level() || !shownInMenus)) return false;        // the debug menu wants a d-pad
-        if (k.bit == CHAT || k.bit == PARTY) return online();
+        if (k.bit == CHAT || k.bit == PARTY) return online() && level();
         return level() || shownInMenus;
     }
     void pad(boolean on) { if (padUsed != on) { padUsed = on; letGo(); invalidate(); } }
@@ -122,7 +133,7 @@ final class Controls extends View {
         if (now != state) {
             boolean was = level();
             state = now;
-            if (was != level()) { shownInMenus = false; letGo(); }
+            if (was != level()) { shownInMenus = false; letGo(); place(); }
             invalidate();
         }
     }
@@ -175,7 +186,7 @@ final class Controls extends View {
             if (look >= 0) return;
             look = id; lookX = x; lookY = y; lookSince = System.currentTimeMillis();
         } else if (pen < 0) {
-            pen = id; penX = x; penY = y; rolls = false;
+            pen = id; penX = x; penY = y; rolls = false; penSince = android.os.SystemClock.uptimeMillis();
             App.mouse((int) x, (int) y, 0, false);
             if (pressed = (state & 2) == 0) App.mouse((int) x, (int) y, 1, true);        // a menu waits: a tap, a slider, or a list to roll
         }
@@ -304,7 +315,7 @@ final class Controls extends View {
         }
         key(g, "Speed and place", 0x72);
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
-        add(g, "Move the buttons", () -> { letGo(); edit = true; chosen = null; editor(); invalidate(); });
+        add(g, "Move the buttons", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);
     }
@@ -348,7 +359,7 @@ final class Controls extends View {
         open(g, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     }
     private void size(float by) { if (chosen != null) { chosen.scale = Math.max(.6f, Math.min(2.2f, chosen.scale * by)); keep(chosen); place(); } }
-    private void done() { edit = false; chosen = null; if (panel != null) panel.dismiss(); invalidate(); }
+    private void done() { edit = false; chosen = null; if (panel != null) panel.dismiss(); place(); }
     private float offX, offY;
     private boolean editing(MotionEvent e, int a) {
         float x = e.getX(), y = e.getY();

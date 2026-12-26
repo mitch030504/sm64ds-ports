@@ -89,5 +89,5 @@ data tick_shown ?g_ip_tick_shown@@3HA
 data tick_cost ?g_ip_cost_ms@@3NA
 data set_rate _host_setting_frame_rate
 data set_filter _host_setting_present_filter
-data chat_open ?chat_open@port@@YA_NXZ
-data lobby_typing _lobby_page_chat_typing
+data chat_typing ?chat_typing@port@@YA_NXZ
+data lobby_typing ?lobby_page_typing@@YAHXZ

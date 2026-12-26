@@ -9,6 +9,7 @@ int host_event(u32 *m, u32 *w, u32 *l);                  /* the next window mess
 u32 host_key(u32 vk);
 void host_stay(int on);                                  /* on: others play along, the game goes on when nobody looks */
 void host_menu(int on);                                  /* a menu to tap in is open */
+uint32_t host_vk_letter(uint32_t vk, int shift);         /* win_ui.c: a key's letter on a US keyboard, 0: none */
 void host_typing(int on);                                /* the game waits for something to be written */
 void host_hold(int on);                                  /* the game hides the pointer and turns the camera with it */
 void host_warp(int x, int y);                            /* the game puts the pointer there */
