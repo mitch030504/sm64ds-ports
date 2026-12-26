@@ -15,6 +15,7 @@ def edit(path, change):
 
 w, h = (int(n) for n in sys.argv[2].split("x"))
 # the pointer is a finger: it is not held by the game, and a tap is the DS's stylus, no punch
-fresh_ones = {"FrameRate": 60, "SmoothMotion": 1, "RenderScale": 3, "MinigameHiRes": 1, "MouseCapture": False, "MouseAttack": 0, "MovingBackground": False, "StartFullscreen": True, "Aspect": round(min(max(w / h, 4 / 3), 4), 7)}
+# what Settings.RecommendedForNewPlayers gives on a PC, because the launcher does that only when there is no file yet
+fresh_ones = {"FrameRate": "display", "AntiAliasing": 1, "VSync": 1, "DrawDistance": 10000, "AutoUpdate": True, "KeepLives": True, "GraphicsCardOnce": True, "SmoothMotion": 1, "RenderScale": 3, "MinigameHiRes": 1, "MouseCapture": False, "MouseAttack": 0, "MovingBackground": False, "StartFullscreen": True, "Aspect": round(min(max(w / h, 4 / 3), 4), 7)}
 edit(os.path.join(sys.argv[1], "launcher_config.json"), lambda j, fresh: {**j, "GameExeRelativePath": "sm64ds"})
 edit(os.path.join(sys.argv[1], "settings.json"), lambda j, fresh: {**j, **(fresh_ones if fresh else {}), "LauncherWidth": 4000})          # the width: more than any screen has, so it takes all there is

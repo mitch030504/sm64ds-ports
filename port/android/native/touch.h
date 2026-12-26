@@ -14,7 +14,7 @@ void host_wheel(int steps);
 void host_away(int on);                                      /* the app is in the background */
 int host_state(void);                                        /* 1 a level  2 a menu to tap in  4 something is to be written  8 others play along  16 the game holds the pointer */
 extern void (*host_leave)(void);                             /* called when the game ends by itself, just before the process does */
-extern void (*host_ask)(const char *what, const char *text); /* clip.c wants the clipboard: "copy " with a text, or "paste", which host_pasted() answers */
+extern void (*host_ask)(const char *what, const char *text); /* clip.c wants the clipboard: "copy " with a text, or "paste", which host_pasted() answers; mods.c "say " with a line for the player, "" when it can go */
 void host_pasted(const char *text);
 void host_quit(void);                                        /* closes the game's window as a player would */
 #endif

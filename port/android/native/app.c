@@ -208,6 +208,7 @@ static void start(const char *game, const char *kit, char **more, int n)
     snprintf(p, sizeof p, "%s/dev/bin/mod", g_in); setenv("X86_MOD_SH", p, 1);
     snprintf(p, sizeof p, "Z:%s", kit); setenv("SM64DS_ASSET_ROOT", p, 1);
     setenv("X86_DIR", game, 1);
+    snprintf(p, sizeof p, "%d", g_hz); setenv("SM64DS_SCREEN_HZ", p, 1);
     snprintf(p, sizeof p, "Z:%s/screenshots", g_out); setenv("SM64DS_SHOT_DIR", p, 1);        /* App.java, downloads() */
     if (chdir(kit)) {}
     argv[0] = so; argv[1] = (char *)game; argv[2] = (char *)kit;

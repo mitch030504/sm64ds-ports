@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.IBinder;
 import android.view.Choreographer;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -23,12 +24,14 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 /** The game, in a process of its own that ends with it. */
 public final class Game extends Activity implements Choreographer.FrameCallback, SurfaceHolder.Callback2, InputManager.InputDeviceListener, Keys.Typed {
     private Controls controls;
     private Typing typing;
+    private TextView line;                                   // while the game makes the player wait
     private boolean shown, wrote, held, quit;
     private final ServiceConnection launcher = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) { }
@@ -48,6 +51,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         FrameLayout all = new FrameLayout(this);
         all.addView(screen);
         all.addView(typing, new FrameLayout.LayoutParams(1, 1));
+        all.addView(line = new TextView(this), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         all.addView(controls);
         setContentView(all);
         getSystemService(InputManager.class).registerInputDeviceListener(this, null);
@@ -83,6 +87,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
             if (o.equals("end")) { finish(); return; }
             ClipboardManager c = getSystemService(ClipboardManager.class);
             if (o.startsWith("copy ")) c.setPrimaryClip(ClipData.newPlainText("SM64DS", o.substring(5)));
+            if (o.startsWith("say ")) line.setText(o.substring(4));
             if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
         }
         int s = App.state();

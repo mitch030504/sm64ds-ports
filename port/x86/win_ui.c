@@ -116,7 +116,8 @@ W(SetWindowPlacement, 2) { return 1; }
 W(MonitorFromWindow, 2) { return 0x70001; }
 W(MonitorFromPoint, 3) { return 0x70001; }
 W(GetMonitorInfoA, 2) { rect(a[1] + 4, 0, 0, g_w, g_h); rect(a[1] + 20, 0, 0, g_w, g_h); S32(a[1] + 36, 1); if (L32(a[1]) >= 72) to_guest(a[1] + 40, 32, "\\\\.\\DISPLAY1"); return 1; }
-W(EnumDisplaySettingsA, 3) { memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, g_w); S32(a[2] + 112, g_h); S32(a[2] + 120, 120); return a[1] == ~0u || a[1] == 0; }
+static u32 screen_hz(void) { const char *v = getenv("SM64DS_SCREEN_HZ"); const int hz = v ? atoi(v) : 0; return hz > 1 ? (u32)hz : 60; }       /* app.c */
+W(EnumDisplaySettingsA, 3) { memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, g_w); S32(a[2] + 112, g_h); S32(a[2] + 120, screen_hz()); return a[1] == ~0u || a[1] == 0; }
 W(GetSystemMetrics, 1) { switch (a[0]) { case 0: case 16: case 78: return g_w; case 1: case 17: case 79: return g_h; case 80: return 1; default: return 0; } }
 W(SetProcessDPIAware, 0) { return 1; }
 W(GetDpiForWindow, 1) { return 96; }
@@ -147,7 +148,7 @@ W(ReleaseDC, 2) { return 1; }
 W(PatBlt, 6) { return 1; }
 W(SetStretchBltMode, 2) { return 1; }
 W(SetBrushOrgEx, 4) { return 1; }
-W(GetDeviceCaps, 2) { return a[1] == 116 ? 120 : a[1] == 88 || a[1] == 90 ? 96 : a[1] == 12 ? 32 : 0; }
+W(GetDeviceCaps, 2) { return a[1] == 116 ? screen_hz() : a[1] == 88 || a[1] == 90 ? 96 : a[1] == 12 ? 32 : 0; }
 W(StretchDIBits, 13)
 {
     const char *const to = getenv("X86_SHOT"); const u32 bi = a[10], w = L32(bi + 4), h = L32(bi + 8), n = (u32)abs((int)h), bpp = L16(bi + 14);
