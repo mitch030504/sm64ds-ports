@@ -123,7 +123,7 @@ final class Controls extends View {
     private boolean there(Knob k) {
         if (edit) return true;
         if (k.bit == MORE) return true;
-        if (padUsed || !k.on && ((k.bit & 15) == 0 || level() || !shownInMenus)) return false;        // the debug menu wants a d-pad
+        if (padUsed || !k.on && ((k.bit & 15) == 0 || (level() ? !online() || (k.bit & (Keys.UP | Keys.DOWN)) == 0 : !shownInMenus))) return false;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
         if (k.bit == CHAT || k.bit == PARTY) return online() && level();
         return level() || shownInMenus;
     }

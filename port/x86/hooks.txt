@@ -91,3 +91,4 @@ data set_rate _host_setting_frame_rate
 data set_filter _host_setting_present_filter
 data chat_typing ?chat_typing@port@@YA_NXZ
 data lobby_typing ?lobby_page_typing@@YAHXZ
+data score_open ?scoreboard_open@@YAHXZ
