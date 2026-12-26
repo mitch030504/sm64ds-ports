@@ -104,6 +104,10 @@ final class Controls extends View {
             k.r = k.size * s * k.scale;
             k.x = k.ownX != null ? k.ownX * w : k.sideX == 0 ? left + k.dx * s : w - right - k.dx * s;
             k.y = k.ownY != null ? k.ownY * h : k.sideY == 0 ? top + k.dy * s : h - bottom - k.dy * s;
+            if (k.ownX == null && k.sideY == 0) {                    // beside the game's counters in both corners, which grow with the height: on a tablet they reach further in
+                float over = h * .25f + 24 * s - 150 * s;
+                if (over > 0) k.x += k.sideX == 0 ? Math.max(0, over - 20 * s) : -over;
+            }
             if (k.bit == MORE && k.ownX == null && !edit && !level()) k.x = w * .43f;        // where the game's pages have no button of their own
         }
         invalidate();
