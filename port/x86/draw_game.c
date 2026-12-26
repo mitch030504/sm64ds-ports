@@ -42,8 +42,8 @@ void HOOK_smooth_try(Cpu *c)                                 /* rounds one trian
 }
 void HOOK_smooth_grid(Cpu *c) { if (g_at) S32(AT_smooth_defer, 0); ORIG_smooth_grid(c); }        /* never kept whole for the program's own graphics card */
 /* AntiAliasing works on a finished picture on the PC; here the chip draws with soft edges to begin with */
-static int g_soft = 1;
-void HOOK_edges(Cpu *c) { if (g_at) { g_soft = (i32)A(0) != 0; S32(c->esp + 4, 0); } ORIG_edges(c); }
+static int g_soft;
+void HOOK_edges(Cpu *c) { g_soft = (i32)A(0) != 0; if (g_at) S32(c->esp + 4, 0); ORIG_edges(c); }
 /* the level loop calls this when everything of the tick is drawn, before the picture is made */
 void HOOK_wipe_render(Cpu *c) { ORIG_wipe_render(c); g_level = 1; }
 void HOOK_scene_tick(Cpu *c) { const int was = g_flat; g_flat = 1; ORIG_scene_tick(c); g_flat = was; }
@@ -127,6 +127,7 @@ void HOOK_gpu_configure(Cpu *c)
     S32(AT_gpu_on, 1); S32(AT_gpu_started, 1);
     const u32 f = win_function("port_draw");
     own(c, ORIG_gx_set_gpu, 1, &f);
+    const u32 none = 0; own(c, ORIG_edges, 1, &none);        /* the settings were read before this */
     BACKTO(0);
 }
 
