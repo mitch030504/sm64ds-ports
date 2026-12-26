@@ -34,7 +34,7 @@ The levels are all around you. It has been tested on a real headset, but by scri
 
 ### Install
 
-1. In desktop mode on the headset, download `SM64DS-VR-aarch64.AppImage` from the [releases](https://github.com/mitch030504/sm64ds-frame-vr/releases).
+1. In desktop mode on the headset, download `SM64DS-VR-aarch64.AppImage` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases).
 2. Right-click it, Properties, Permissions, and allow it to be executed. Then open it.
 3. Say where your `.nds` file is. It then installs everything in `~/sm64ds-vr`: 800 MB, and about five minutes plus the download from tangos.dev (100 MB).
 4. Let it put the game in your Steam library, and start it there: **SM64DS_PORT_VR**, or **Super Mario 64 DS VR** if developer mode is off.
@@ -45,8 +45,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-frame-vr/archive/refs/tags/v0.3.0.tar.gz | tar xz
-cd sm64ds-frame-vr-0.3.0
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.3.0.tar.gz | tar xz
+cd sm64ds-ports-0.3.0
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -63,9 +63,9 @@ To remove it, run `~/sm64ds-vr/src/port/x86/launcher/add-to-menu.sh remove` if y
 
 ## Meta Quest 3 and 3S: not tried on one yet
 
-There is an app for the Quest too, `SM64DS-VR-quest.apk` in the [releases](https://github.com/mitch030504/sm64ds-frame-vr/releases). **Nobody has run it on a
+There is an app for the Quest too, `SM64DS-VR-quest.apk` in the [releases](https://github.com/mitch030504/sm64ds-ports/releases). **Nobody has run it on a
 real Quest.** It was made and tested in the Android that is built into the Steam Frame, set to behave like a Quest where that is possible. It may not start,
-or run too slowly. If you have a Quest 3, please say in an [issue](https://github.com/mitch030504/sm64ds-frame-vr/issues) what happens, with the `.log` files from the folder below.
+or run too slowly. If you have a Quest 3, please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with the `.log` files from the folder below.
 
 It is the same game with the same launcher, online play and mods, and it also makes everything on the headset itself.
 
@@ -126,7 +126,7 @@ of the Steam entry to `SM64DS_VR_FLAT=1 %command%`.
 - In very full places the roundest shapes far away are drawn with fewer triangles for a moment, to stay at 120 pictures a second
 - When a level closes, a few pictures are shown twice
 - F6 (**Report** on the keyboard in the headset) saves its report in `~/sm64ds-vr/reports` and does not send it to Tango. Add the file to an
-  [issue](https://github.com/mitch030504/sm64ds-frame-vr/issues) here if you like
+  [issue](https://github.com/mitch030504/sm64ds-ports/issues) here if you like
 - Mods that are Windows programs are translated too. The six tried so far load and run; one made for another version of the game does not, just as on Windows
 
 ## How it works
