@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 /* ---- the sign-in it remembers. Windows locks this with the user's password; here the file is readable by its owner only (start.sh sets umask 077). */
@@ -20,16 +21,21 @@ void *LocalFree(void *p) { free(p); return NULL; }
 typedef struct { uint32_t packet; uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; } XState;
 uint32_t XInputGetState(uint32_t i, XState *s)
 {
-    static SDL_GameController *c;
-    static int up;
     memset(s, 0, sizeof *s);
     if (i) return 1167;                                                      /* not connected */
-    static int pads = -2;                                                    /* on its screen in the headset: what screen.c says of the two controllers */
-    if (pads == -2) { char at[256]; const char *d = getenv("SM64DS_SCREEN"); snprintf(at, sizeof at, "%s/pad", d ? d : ""); pads = d && *d == '/' ? open(at, O_RDONLY) : -1; }
-    if (pads >= 0) return pread(pads, s, sizeof *s, 0) == sizeof *s ? 0 : 1167;
+    static int pads = -2;                                                    /* where our own app or screen.c shows it: what that says of the gamepad or the two controllers */
+    if (pads == -2) { char at[256]; const char *d = getenv("SM64DS_SCREEN"); snprintf(at, sizeof at, "%s/pad", d ? d : ""); pads = d && *d == '/' ? open(at, O_RDWR) : -1; }
+    if (pads >= 0) {
+        if (pread(pads, s, sizeof *s, 0) != sizeof *s) return 1167;
+        struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+        const uint32_t now = (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);  /* the app moves its pointer with the gamepad, but not while the launcher waits for a button */
+        return pwrite(pads, &now, sizeof now, 16) < 0 ? 1167 : 0;
+    }
 #ifdef __ANDROID__
-    return 1167;                                                             /* SDL's gamepads want its Java there */
-#endif
+    return 1167;                                                             /* there the app says it: android/native/app.c, quest/panel.c */
+#else
+    static SDL_GameController *c;
+    static int up;
     if (!up) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0"); SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"); up = SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) ? -1 : 1; }
     if (up < 0) return 1167;
     SDL_GameControllerUpdate();
@@ -47,6 +53,7 @@ uint32_t XInputGetState(uint32_t i, XState *s)
     s->lx = AXIS(LEFTX); s->ly = (int16_t)~AXIS(LEFTY); s->rx = AXIS(RIGHTX); s->ry = (int16_t)~AXIS(RIGHTY);
     s->packet = SDL_GetTicks();
     return 0;
+#endif
 }
 
 /* ---- its music: one buffer at a time, looped as often as the header says */

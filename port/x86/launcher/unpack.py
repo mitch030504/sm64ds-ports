@@ -32,6 +32,7 @@ def entries(d):
 
 
 def arm(b):
+    if os.uname().machine == "x86_64" and "ANDROID_ROOT" in os.environ: return b
     e = struct.unpack_from("<I", b, 60)[0]
     return b[:e + 4] + struct.pack("<H", 0xAA64) + b[e + 6:] if struct.unpack_from("<H", b, e + 4)[0] == 0x8664 else b
 

@@ -1,0 +1,77 @@
+"""port/android/tools/translate.py DEV KIT OUT: on Android: the game for the walk_window.exe in the folder KIT, translated and built in OUT.part; OUT appears when all of it worked.
+DEV is what build/dev.sh packed: usr (clang, lld, Python, capstone), inc, lib, src, spv. DEV/base.id says what the translation is made with: another one, or another walk_window.exe, and the game is made anew.
+DEV/game.id is for our own files: when only those are new, they are built and linked with OUT/base.o, the translated game, in seconds. Goes on where it was stopped. A line "at N of M" for each file done."""
+import os, shutil, sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from cc import BASE, clang, dev, jobs, lib, link, native, run, src, x86
+
+kit, out = (os.path.abspath(p) for p in sys.argv[2:4])
+part = out + ".part"
+OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STATICLIB"] + ["-I" + d for d in (
+    x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")]
+
+
+def build(job):
+    path, flags, into = job
+    o = into + "/obj/" + os.path.basename(path)[:-2] + ".o"
+    if not os.path.exists(o) or os.path.getmtime(o) < os.path.getmtime(path):
+        run(clang + flags + ["-c", path, "-o", o + ".new"])
+        os.replace(o + ".new", o)
+    return o
+
+
+def made(d):
+    try: return open(d + "/made").read()
+    except OSError: return None
+
+
+def build_all(todo):
+    with ThreadPoolExecutor(jobs) as pool:
+        of = [pool.submit(build, t) for t in todo]
+        for n, _ in enumerate(as_completed(of), 1): print("at %d of %d" % (n, len(todo)), flush=True)
+    return [o.result() for o in of]
+
+
+def ours(d):
+    flags = OURS + ["-I" + d]
+    return [(p, flags, d) for p in ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host picture gx_vk moves sound clip testaid".split()]]
+
+
+def finish(d, objs):
+    link([d + "/base.o"] + objs, d + "/game.so.new", ["-Wl,-z,defs", "-Wl,-soname,game.so"] + [lib + n for n in "libcurl.a libssl.a libcrypto.a libc++_static.a libc++abi.a libunwind.a".split()] +
+         "-L{} -lvulkan -landroid -llog -laaudio -lz".format(lib).split())
+    os.replace(d + "/game.so.new", d + "/game.so")
+    shutil.rmtree(d + "/obj")
+
+
+def write(d, what):
+    with open(d + "/made.new", "w") as f: f.write(what)
+    os.replace(d + "/made.new", d + "/made")
+
+
+exe = os.stat(kit + "/walk_window.exe")
+base = "%s %d %d" % (open(dev + "/base.id").read().strip(), exe.st_size, exe.st_mtime_ns)
+stamp = base + "\n" + open(dev + "/game.id").read().strip()
+if made(out) == stamp: sys.exit()
+if (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
+    shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
+    finish(out, build_all(ours(out)))
+    write(out, stamp)
+else:
+    if made(part) != base: shutil.rmtree(part, ignore_errors=True)
+    os.makedirs(part + "/obj", exist_ok=True)
+    write(part, base)
+    if not os.path.exists(part + "/translated"):
+        run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
+        open(part + "/translated", "w").close()
+    game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
+    objs = build_all(game + ours(part))
+    run([dev + "/usr/bin/ld.lld", "-r", "-o", part + "/base.o"] + objs[:len(game)])
+    finish(part, objs[len(game):])
+    os.remove(part + "/translated")
+    for j in game: os.remove(j[0])
+    write(part, stamp)
+    shutil.rmtree(out, ignore_errors=True)
+    os.replace(part, out)
+shutil.rmtree(os.path.dirname(out) + "/mods", ignore_errors=True)          # mods that are programs: this translator makes them anew (mod.py)
+print("done", flush=True)

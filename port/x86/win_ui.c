@@ -1,5 +1,5 @@
 /* port/x86/win_ui.c -- USER32 and GDI32 without a screen: one window that has the focus, is X86_SIZE large (1280x720), and
-   whose picture is what StretchDIBits brings; X86_SHOT=FILE.bmp keeps the last one. Without X86_SIZE the window is the headset's (host.c). */
+   whose picture is what StretchDIBits brings; X86_SHOT=FILE.bmp keeps the last one. Without X86_SIZE the window is the platform's (host_x86.h). */
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,7 +7,7 @@
 #include "host_x86.h"
 #include "hooks.h"
 #include "clip.h"
-static int g_host; static u32 g_mouse;
+static int g_host;
 static u32 g_proc, g_quit, g_style = 0x10CF0000u, g_w = 1280, g_h = 720, g_shots;
 static struct { u32 msg, w, l; } g_q[256]; static u32 g_in, g_out;
 #define HWND 0x00050001u
@@ -38,7 +38,7 @@ static void report_key(u32 l)
 static u32 peek(u32 at, int take)
 {
     u32 m, w, l;
-    while (g_host && g_in - g_out < 200 && host_event(&m, &w, &l)) { if (m >= 0x200 && m <= 0x209) g_mouse = l; if (m == 5 && l) { g_w = l & 0xFFFF; g_h = l >> 16; } if ((m == 0x100 || m == 0x101) && w < 256) g_keys[w] = m == 0x100; if ((m == 0x100 || m == 0x101) && w == 0x75) { if (m == 0x100) report_key(l); continue; } post(m, w, l); }
+    while (g_host && g_in - g_out < 200 && host_event(&m, &w, &l)) { if (m == 5 && l) { g_w = l & 0xFFFF; g_h = l >> 16; } if ((m == 0x100 || m == 0x101) && w < 256) g_keys[w] = m == 0x100; if ((m == 0x100 || m == 0x101) && w == 0x75) { if (m == 0x100) report_key(l); continue; } post(m, w, l); }
     if (g_in == g_out) { if (!g_quit) return 0; S32(at, 0); S32(at + 4, 0x12); S32(at + 8, 0); return 1; }
     const u32 k = g_out & 255; S32(at, HWND); S32(at + 4, g_q[k].msg); S32(at + 8, g_q[k].w); S32(at + 12, g_q[k].l); S32(at + 16, (u32)(win_now() / 10000)); S64(at + 20, 0);
     if (take) ++g_out;
@@ -47,12 +47,17 @@ static u32 peek(u32 at, int take)
 W(PeekMessageA, 5)
 {
     const u32 r = peek(a[0], (int)a[4] & 1);
-    if (!r && g_host) host_stay(CALL(c, AT_online_why) || CALL(c, AT_lobby_open));      /* others play along: the game goes on without the headset */
-    if (!r && g_host) host_menu(L32(AT_menu_on) || CALL(c, AT_pause_on) || CALL(c, AT_lobby_open));
+    if (!r && g_host) {
+        const int lobby = CALL(c, AT_lobby_open) != 0;
+        host_stay(lobby || CALL(c, AT_online_why));                                          /* others play along: the game goes on in the background */
+        host_level((L32(AT_players) | L32(AT_players + 4) | L32(AT_players + 8) | L32(AT_players + 12)) != 0);
+        host_menu(lobby || L32(AT_menu_on) || CALL(c, AT_pause_on) || CALL(c, AT_score_open));       /* the last: the Party panel, also clicked in */
+        host_typing((CALL(c, AT_chat_typing) & 255) || (lobby && CALL(c, AT_lobby_typing)));     /* the phone's keyboard comes up */
+    }
     return r;
 }
 /* a key's letter, as Windows makes it of a US keyboard. shortcut: other layouts write the letter that a US one has there */
-static u32 letter(u32 vk, int shift)
+u32 host_vk_letter(u32 vk, int shift)
 {
     static const char digits[] = ")!@#$%^&*(", plain[] = ";=,-./`[\\]'", high[] = ":+<_>?~{|}\"";
     if (vk >= 'A' && vk <= 'Z') return shift ? vk : vk + 32;
@@ -66,7 +71,7 @@ W(TranslateMessage, 1)
 {
     const u32 m = L32(a[0] + 4), vk = L32(a[0] + 8) & 255;
     if (m != 0x100) return 0;
-    const u32 ch = g_keys[0x11] ? 0 : letter(vk, g_keys[0x10]);
+    const u32 ch = g_keys[0x11] ? 0 : host_vk_letter(vk, g_keys[0x10]);
     if (ch) post(0x102, ch, L32(a[0] + 12));
     return 1;
 }
@@ -112,7 +117,8 @@ W(SetWindowPlacement, 2) { return 1; }
 W(MonitorFromWindow, 2) { return 0x70001; }
 W(MonitorFromPoint, 3) { return 0x70001; }
 W(GetMonitorInfoA, 2) { rect(a[1] + 4, 0, 0, g_w, g_h); rect(a[1] + 20, 0, 0, g_w, g_h); S32(a[1] + 36, 1); if (L32(a[1]) >= 72) to_guest(a[1] + 40, 32, "\\\\.\\DISPLAY1"); return 1; }
-W(EnumDisplaySettingsA, 3) { memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, g_w); S32(a[2] + 112, g_h); S32(a[2] + 120, 120); return a[1] == ~0u || a[1] == 0; }
+static u32 screen_hz(void) { const char *v = getenv("SM64DS_SCREEN_HZ"); const int hz = v ? atoi(v) : 0; return hz > 1 ? (u32)hz : 60; }       /* app.c */
+W(EnumDisplaySettingsA, 3) { memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, g_w); S32(a[2] + 112, g_h); S32(a[2] + 120, screen_hz()); return a[1] == ~0u || a[1] == 0; }
 W(GetSystemMetrics, 1) { switch (a[0]) { case 0: case 16: case 78: return g_w; case 1: case 17: case 79: return g_h; case 80: return 1; default: return 0; } }
 W(SetProcessDPIAware, 0) { return 1; }
 W(GetDpiForWindow, 1) { return 96; }
@@ -120,12 +126,12 @@ W(GetSystemPowerStatus, 1) { S64(a[0], 0); S8(a[0], 1); S8(a[0] + 1, 128); S32(a
 W(LoadCursorA, 2) { return 0x80001; }
 W(LoadIconA, 2) { return 0x80002; }
 W(SetCursor, 1) { return 0x80001; }
-W(ShowCursor, 1) { return a[0] ? 0 : ~0u; }
+W(ShowCursor, 1) { if (g_host) host_hold(!a[0]); return a[0] ? 0 : ~0u; }
 W(ClipCursor, 1) { return 1; }
 W(SetCapture, 1) { return 0; }
 W(ReleaseCapture, 0) { return 1; }
-W(GetCursorPos, 1) { S32(a[0], (i16)g_mouse); S32(a[0] + 4, (i32)g_mouse >> 16); return 1; }
-W(SetCursorPos, 2) { return 1; }
+W(GetCursorPos, 1) { const u32 at = g_host ? host_pointer() : 0; S32(a[0], (i16)at); S32(a[0] + 4, (i32)at >> 16); return 1; }        /* as it is now, like GetAsyncKeyState: a finger comes down and moves the pointer at once */
+W(SetCursorPos, 2) { if (g_host) host_warp((int)a[0], (int)a[1]); return 1; }
 static u32 key(u32 vk) { return !g_host ? 0 : vk < 256 && g_keys[vk] ? 0x8000 : host_key(vk); }
 W(GetAsyncKeyState, 1) { return key(a[0]); }
 W(GetKeyState, 1) { return key(a[0]); }
@@ -140,10 +146,29 @@ W(SetClipboardData, 2) { if (a[0] != 1 || !a[1]) return 0; clip_put(STR(a[1])); 
 W(GetClipboardData, 1) { static u32 at; char s[512]; if (a[0] != 1 || !clip_get(s, sizeof s)) return 0; if (!at) at = heap_get(sizeof s); to_guest(at, sizeof s, s); return at; }
 W(GetDC, 1) { return 0x60001; }
 W(ReleaseDC, 2) { return 1; }
+/* a screenshot (F2) is all that is drawn this way: one picture of its own, which BitBlt fills with what the screen shows next */
+static struct { u32 at; int w, h; } g_dib;
+W(CreateCompatibleDC, 1) { return 0x60002; }
+W(DeleteDC, 1) { return 1; }
+W(SelectObject, 2) { return 0x60003; }
+W(CreateDIBSection, 6)
+{
+    const int w = (int)L32(a[1] + 4), h = -(int)L32(a[1] + 8);
+    if (g_dib.at || w <= 0 || h <= 0 || w > 8192 || h > 8192 || L16(a[1] + 14) != 32 || !(g_dib.at = heap_get(4 * (u32)w * (u32)h))) return 0;
+    g_dib.w = w; g_dib.h = h; S32(a[3], g_dib.at);
+    return 0x60004;
+}
+W(DeleteObject, 1) { if (a[0] == 0x60004 && g_dib.at) { heap_put(g_dib.at); g_dib.at = 0; } return 1; }
+W(BitBlt, 9)
+{
+    if (!g_host || !g_dib.at || (int)a[3] != g_dib.w || (int)a[4] != g_dib.h) return 0;
+    win_leave(); const int got = host_take(AT(g_dib.at), g_dib.w, g_dib.h); win_enter();
+    return (u32)got;
+}
 W(PatBlt, 6) { return 1; }
 W(SetStretchBltMode, 2) { return 1; }
 W(SetBrushOrgEx, 4) { return 1; }
-W(GetDeviceCaps, 2) { return a[1] == 116 ? 120 : a[1] == 88 || a[1] == 90 ? 96 : a[1] == 12 ? 32 : 0; }
+W(GetDeviceCaps, 2) { return a[1] == 116 ? screen_hz() : a[1] == 88 || a[1] == 90 ? 96 : a[1] == 12 ? 32 : 0; }
 W(StretchDIBits, 13)
 {
     const char *const to = getenv("X86_SHOT"); const u32 bi = a[10], w = L32(bi + 4), h = L32(bi + 8), n = (u32)abs((int)h), bpp = L16(bi + 14);

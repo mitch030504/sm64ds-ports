@@ -824,9 +824,14 @@ void xr_shake(float strength, float seconds)
     pthread_mutex_unlock(&g_lock);
 }
 
+/* where the hand points now, while the event of it may still wait: the game asks for the trigger the same way, and the two have to fit */
+static uint32_t g_hand_at; static int g_hand_was;
+void xr_pointer(uint32_t *at) { pthread_mutex_lock(&g_lock); if (g_hand_was) *at = g_hand_at; pthread_mutex_unlock(&g_lock); }
+
 /* with g_lock held; a movement replaces the one that still waits */
 static void event_put(uint32_t m, uint32_t w, uint32_t l)
 {
+    if (m >= 0x200 && m <= 0x202) { g_hand_at = l; g_hand_was = 1; }
     const unsigned n = sizeof g_ev / sizeof *g_ev;
     if (m == 0x200 && g_ev_in != g_ev_out && g_ev[(g_ev_in - 1) % n].m == m) --g_ev_in;
     else if (g_ev_in - g_ev_out == n) return;

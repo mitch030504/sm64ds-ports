@@ -1,7 +1,7 @@
 // Three things for Tango's launcher on Linux.
 //  * Loaded by .NET before it (DOTNET_STARTUP_HOOKS): the launcher works on the folder it stands in; here its own files stand apart from the
 //    game's, so SM64DS_KIT says which folder is the game's.
-//  * Loaded like that it also does what the launcher leaves to Windows: "add to Steam", and F6 for a report, which stays on the headset.
+//  * Loaded like that it also does what the launcher leaves to Windows: "add to Steam", and F6 for a report, which stays on this device.
 //  * As a program, hook.dll LAUNCHER.dll: the few places that ask for Windows, and work here through winlibs.c, no longer ask, and the names
 //    build\assets\... and the updater's paths get the slashes of Linux. Every change keeps its length.
 using System;
@@ -22,10 +22,13 @@ internal static class StartupHook
         var kit = Environment.GetEnvironmentVariable("SM64DS_KIT");
         if (!string.IsNullOrEmpty(kit)) AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", kit.TrimEnd('/') + "/");
         if (Environment.GetEnvironmentVariable("LIBGL_KOPPER_DRI2") != null) DrawOnChip();
-        if (Root == null) return;
+        // the picture rates it offers go up to the fastest the screen can do, which it asks Windows for
+        if (int.TryParse(Environment.GetEnvironmentVariable("SM64DS_SCREEN_HZ"), out var hz) && Assembly.GetEntryAssembly()?.GetType("SM64DSLauncher.Ava.MonitorInfo")?.GetField("FastestOverride") is { } fastest)
+            fastest.SetValue(null, (Func<int?>)(() => hz));
+        if (Reports == null) return;
         Environment.SetEnvironmentVariable("SM64DS_F6_PID", Environment.ProcessId.ToString());       // win_ui.c, report_key
         f6 = PosixSignalRegistration.Create((PosixSignal)10, c => { c.Cancel = true; OnScreen(() => _ = Report()); });
-        if (!File.Exists(Root + Adds)) return;                                                       // the Quest: no Steam
+        if (Root == null || !File.Exists(Root + Adds)) return;                                       // Android: no Steam
         Environment.SetEnvironmentVariable("SM64DS_STEAM_DIR", Root + "/cache/steam");
         Directory.CreateDirectory(Root + "/cache/steam/userdata/1");
         if (System.Reflection.Assembly.GetEntryAssembly()?.GetType("SM64DSLauncher.Ava.SteamShortcut")?.GetProperty("IsSteamRunning") is { } asks) asks.SetValue(null, (Func<bool>)AddToSteam);
@@ -54,6 +57,7 @@ internal static class StartupHook
 
     const string Adds = "/src/port/x86/launcher/add-to-steam.sh";
     static readonly string? Root = Environment.GetEnvironmentVariable("SM64DS_VR_ROOT");
+    static readonly string? Phone = Environment.GetEnvironmentVariable("SM64DS_REPORTS"), Reports = Phone ?? (Root == null ? null : Root + "/reports");      // a phone shows that folder as Downloads
     static PosixSignalRegistration? f6;
     static bool open;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -93,7 +97,7 @@ internal static class StartupHook
             var state = (string)home.GetType().GetMethod("DescribeGameState", Any)!.Invoke(home, null)!;
             var ask = Of("SM64DSLauncher.Ava.Home.HomeDialogs").GetMethod("ReportNote")!.Invoke(null, null)!;
             void Say(string what, object words) => ask.GetType().GetProperty(what)!.SetValue(ask, words);
-            Say("Message", "What happened? (optional)\n\nThe report is a file on this headset. Nothing is sent.");
+            Say("Message", "What happened? (optional)\n\nThe report is a file " + (Phone == null ? "on this headset" : "in Downloads") + ". Nothing is sent.");
             Say("AutoText", (Func<int, string>)(s => $"Saves itself in {s}s. Type to pause."));
             Say("AutoPausedText", "Waits while you type. Press Save when ready.");
             foreach (var b in (Array)Get(ask, "Buttons")!) if ((string)Get(b, "Id")! == "send") b.GetType().GetProperty("Label")!.SetValue(b, "Save");
@@ -103,10 +107,10 @@ internal static class StartupHook
             if ((string)Get(note, "Button")! != "send") return;
             object crash = Get(Get(home, "_l")!, "Crash")!;
             var zip = (string)crash.GetType().GetMethod("WriteManualReport")!.Invoke(crash, new object[] { ((string?)Get(note, "Text") ?? "").Trim(), state })!;
-            Directory.CreateDirectory(Root + "/reports");
-            var kept = Root + "/reports/" + Path.GetFileName(zip);
+            Directory.CreateDirectory(Reports!);
+            var kept = Reports + "/" + Path.GetFileName(zip);
             File.Move(zip, kept, true);                                                              // away from where the launcher sends them from
-            window.GetType().GetInterface("SM64DSLauncher.Ava.Home.IHomeView")!.GetMethod("SetStatus")!.Invoke(window, new object[] { "Report saved, not sent: " + kept });
+            window.GetType().GetInterface("SM64DSLauncher.Ava.Home.IHomeView")!.GetMethod("SetStatus")!.Invoke(window, new object[] { Phone == null ? "Report saved, not sent: " + kept : "Report saved in Downloads, not sent." });
         }
         catch (Exception e) { Console.Error.WriteLine("report: " + e); }
         finally { open = false; }

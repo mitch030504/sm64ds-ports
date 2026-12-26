@@ -1,19 +1,27 @@
-# Super Mario 64 DS in VR on the Steam Frame
+# Super Mario 64 DS beyond Windows: Steam Frame VR, Android, and Quest
 
-Play [Tango's PC port of Super Mario 64 DS](https://tangos.dev/port) inside the Steam Frame, with the levels all around you. It runs on the headset
-itself: no PC and no streaming.
+[Tango's PC port of Super Mario 64 DS](https://tangos.dev/port) on devices it was not made for, with Tango's launcher, settings, mods and online play together with PC players.
+Everything runs on the device itself: no PC, no streaming, no emulator.
 
-This is an early version. It has been tested on a real headset, but by scripts: hardly anyone has worn it while playing. Please report what feels wrong.
+| | State | |
+|---|---|---|
+| **Steam Frame, in VR** | early version, tested on a real headset | [install](#install) |
+| **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
+| **Android phones and tablets** | in development, no download yet | [what works](#android-phones-and-tablets-in-development) |
 
-**Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The installer does the rest:
+**Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
 1. It fetches Tango's official PC release from tangos.dev and checks its checksum.
-2. The headset translates the **game** in it, `walk_window.exe`, from a Windows program into one for its own ARM processor. The VR drawing is built in.
-3. Tango's launcher is not translated. It runs on the headset as it is, with small stand-ins for the parts of Windows it asks for, and starts the VR game.
+2. The device translates the **game** in it, `walk_window.exe`, from a Windows program into one for its own processor. The drawing for VR or the phone is built in.
+3. Tango's launcher is not translated. It runs as it is, with small stand-ins for the parts of Windows it asks for.
 
-This is not a project of Tango's or Nintendo's. Please report problems with the VR version here and not to Tango.
+This is not a project of Tango's or Nintendo's. Please report problems here and not to Tango.
 
-## What works
+## On the Steam Frame
+
+The levels are all around you. It has been tested on a real headset, but by scripts: hardly anyone has worn it while playing. Please report what feels wrong.
+
+### What works
 
 - Every level in 3D around you, cutscenes on a big screen with depth, menus and minigames on a screen in front of you
 - Everything the PC version has: its launcher with settings and mods, co-op, VS and Adventure Online together with PC players, voice and text chat,
@@ -24,7 +32,7 @@ This is not a project of Tango's or Nintendo's. Please report problems with the 
 - The controllers shake with ground pounds, hard landings, big enemies and blows
 - Views: with the game's camera, as a small level on a table in your own room, or out of Mario's eyes
 
-## Install
+### Install
 
 1. In desktop mode on the headset, download `SM64DS-VR-aarch64.AppImage` from the [releases](https://github.com/mitch030504/sm64ds-frame-vr/releases).
 2. Right-click it, Properties, Permissions, and allow it to be executed. Then open it.
@@ -72,7 +80,19 @@ Reports (F6) end up in that folder too. For your own mods: copy the file there, 
 the middle. It cannot be in Meta's store: the store asks for an Android level at which an app may not run programs it made itself. Removing the app removes your saves with it.
 It does not run in Venture, which cannot start other programs for an app. On a Steam Frame use the AppImage.
 
-## Controls
+## Android phones and tablets: in development
+
+There is no app to download yet. So far it has only run on a virtual phone (Android 16) and not on a real one. This is the flat game, not VR. On that phone work:
+
+- The launcher: settings, mods from the catalogue and from a file, videos, changelog
+- Every control by touch, with buttons that can be moved, resized and hidden; gamepad, keyboard and mouse
+- Photo mode, map, save states, custom characters, speedrun files, HD textures, screenshots
+- VS and co-op with PC players on Tango's server. Adventure Online and parties have only been tried on a private server
+
+Still to be done or checked: real phones and Android 10 to 15, tablets and split screen, sound settings, the dressing room, the launcher's update of the game, and signing in
+with a Tango account. `port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
+
+## Controls in VR
 
 **Menus, the launcher and flat screens** are worked by pointing. A beam comes out of your hand; the other hand takes over when you pull its trigger.
 
@@ -99,7 +119,7 @@ The launcher stands on a screen of its own in the headset. A real keyboard and m
 the Frame's own browser with its own keyboard; close it to be back in the launcher. For a window as on a PC instead, set the launch options
 of the Steam entry to `SM64DS_VR_FLAT=1 %command%`.
 
-## Known limits
+## Known limits in VR
 
 - Not tried yet: voice chat with the headset's own microphone. Signing in was tried with a made-up account server, not with a real Tango account
 - The launcher's **Render scale** counts for the flat 2D parts only, and in VR nothing above 4 is used, because more only costs pictures
@@ -111,13 +131,21 @@ of the Steam entry to `SM64DS_VR_FLAT=1 %command%`.
 
 ## How it works
 
-This is a fork of [tangosdev/sm64ds-pc-port](https://github.com/tangosdev/sm64ds-pc-port). The VR version is in `port/x86` and `port/wasm`; everything else
-is Tango's source, unchanged ([its README](README-PC.md)). The VR version does not build from that source, because the public source has no online play or
-launcher. It starts from the finished PC release instead.
+This is a fork of [tangosdev/sm64ds-pc-port](https://github.com/tangosdev/sm64ds-pc-port). What is new is in the folders below; everything else
+is Tango's source, unchanged ([its README](README-PC.md)). These versions do not build from that source, because the public source has no online play or
+launcher. They start from the finished PC release instead.
 
-`port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes an ARM64 program of that on the headset.
-`win*.c` answers the Windows functions it calls. `hooks.txt` names the few functions that are replaced to get the 3D scene, and `vr_game.c` and
-`port/wasm/host_frame/` draw that scene for both eyes with Vulkan and OpenXR. `port/x86/launcher/` runs Tango's launcher, a .NET program, on ARM Linux.
+| | |
+|---|---|
+| `port/x86/` | for all: the translator, and what answers the game in place of Windows. Also the headset's side (`host.c`, `vr_game.c`) |
+| `port/x86/launcher/` | Tango's launcher on Linux, and the installer and AppImage for the Steam Frame |
+| `port/x86/quest/` | the Quest app |
+| `port/wasm/host_*/` | drawing for both eyes, the headset, its controllers |
+| `port/android/` | the phone app: screen, touch, sound, and what builds the game on the phone |
+
+`port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes a program of that on the device.
+`win*.c` answers the Windows functions it calls. `hooks.txt` names the few functions that are replaced to get the 3D scene. For VR, `vr_game.c` and
+`port/wasm/host_frame/` draw that scene for both eyes with Vulkan and OpenXR; for phones, `draw_game.c` and `port/android/native/` draw it once.
 
 Tests: `port/x86/difftest.py` compares the translation with the original machine code in an emulator. `port/wasm/host_frame/vr_test.c`,
 `bleed.h`, `keys.c` and `port/x86/clip.c` have small tests of their own; the first line of each says how to run them.

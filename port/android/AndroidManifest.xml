@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mitch030504.sm64ds" android:installLocation="auto">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- only while the game is being built, somebody signs in, or others play along: Stay.java -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- extractNativeLibs: the package's programs (clang, Python, .NET's starter) are run as files -->
+    <application android:label="SM64 DS" android:icon="@mipmap/icon" android:theme="@style/Whole" android:extractNativeLibs="true" android:appCategory="game" android:largeHeap="true" android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false" android:usesCleartextTraffic="false">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTop" android:screenOrientation="sensorLandscape"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode" android:windowSoftInputMode="adjustNothing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+        <!-- the game, in a process of its own: it ends with it -->
+        <activity android:name=".Game" android:process=":game" android:exported="false" android:launchMode="singleTop" android:screenOrientation="sensorLandscape"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode" android:windowSoftInputMode="adjustNothing" />
+        <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="builds the game on the phone, waits for a sign-in" /></service>
+        <service android:name=".Stay$InGame" android:process=":game" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="keeps an online game going" /></service>
+        <!-- mods, saves and play logs in Android's Files app -->
+        <provider android:name=".Folder" android:authorities="io.github.mitch030504.sm64ds.files" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+    </application>
+</manifest>

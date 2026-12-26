@@ -53,6 +53,7 @@ void host_start(void)
     setenv("SM64DS_PAD_BACKEND", "xinput", 0);        /* the SDL inside the program wants a real Windows */
     setenv("SM64DS_IP_MT", "0", 0);                   /* the pictures between two ticks come through vr_game.c's hooks */
     setenv("SM64DS_PRESENTER", "0", 0);
+    setenv("SM64DS_SCREEN_HZ", "120", 0);             /* what win_ui.c says the display does */
     setenv("SM64DS_WIPE_EDGE", "0", 0);               /* 70 ms for a finer edge of a wipe's sheet, which two eyes never get to see (HOOK_wipe_render) */
     char root[4200]; snprintf(root, sizeof root, "Z:%s", win_dir); setenv("SM64DS_ASSET_ROOT", root, 0);
     if (access("settings.json", F_OK)) {              /* the first start; from then on the settings page has the word. The pointer is the stylus and stays free */
@@ -64,6 +65,7 @@ void host_start(void)
 /* ---------------------------------------------------------------- the window (win_ui.c asks) */
 static int g_open; static u32 g_ev;
 int host_on(void) { static int on = -1; if (on < 0) on = !getenv("X86_SIZE"); return on; }
+static void host_size(u32 *w, u32 *h) { w2c_port_window_size(NULL, g_ev + 32, g_ev + 36); *w = L32(g_ev + 32); *h = L32(g_ev + 36); }
 int host_open(u32 title, u32 *w, u32 *h)
 {
     if (!host_on() || !w2c_port_window_open(NULL, *w, *h, title)) return 0;
@@ -71,8 +73,14 @@ int host_open(u32 title, u32 *w, u32 *h)
     host_size(w, h);
     return 1;
 }
-void host_size(u32 *w, u32 *h) { w2c_port_window_size(NULL, g_ev + 32, g_ev + 36); *w = L32(g_ev + 32); *h = L32(g_ev + 36); }
-int host_event(u32 *m, u32 *w, u32 *l) { if (!g_open || !w2c_port_poll_event(NULL, g_ev)) return 0; *m = L32(g_ev); *w = L32(g_ev + 4); *l = L32(g_ev + 8); return 1; }
+static u32 g_at;                                         /* the pointer, when no headset says it */
+int host_event(u32 *m, u32 *w, u32 *l) { if (!g_open || !w2c_port_poll_event(NULL, g_ev)) return 0; *m = L32(g_ev); *w = L32(g_ev + 4); *l = L32(g_ev + 8); if (*m >= 0x200 && *m <= 0x209) g_at = *l; return 1; }
+u32 host_pointer(void) { u32 at = g_at; xr_pointer(&at); return at; }
+void host_warp(int x, int y) { (void)x; (void)y; }        /* the hand is where it is */
+void host_hold(int on) { (void)on; }
+void host_level(int on) { (void)on; }
+void host_typing(int on) { (void)on; }                   /* the player opens the keyboard with the left grip: keys.c */
+int host_take(void *to, int w, int h) { (void)to; (void)w; (void)h; return 0; }                 /* shortcut: F2 takes no picture here, the headset has its own button for that */
 void host_stay(int on) { xr_stay = on; }
 void host_menu(int on) { if (!on != !xr_menu) host_log("[xr] menu %s\n", on ? "open" : "closed"); xr_menu = on; }
 u32 host_key(u32 vk) { return g_open ? w2c_port_key_state(NULL, vk) : 0; }

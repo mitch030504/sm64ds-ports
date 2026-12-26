@@ -491,8 +491,8 @@ static void thread_end(u32 code)
 /* The headset gives a game its cores 5 to 7 (xr.c); 7 is a quarter faster: for the game's own thread alone, from its first level on. What it starts goes where there is room. */
 void win_core(int first)
 {
-#ifdef __ANDROID__
-    (void)first; return;                                                     /* Android places an app's threads itself, and another headset has other cores */
+#if !defined __aarch64__ || defined __ANDROID__
+    (void)first; return;                                                     /* a PC, and Android, place the threads themselves. shortcut: any other ARM Linux is taken for the headset */
 #endif
     cpu_set_t s; CPU_ZERO(&s);
     for (int k = first; k < 8; ++k) CPU_SET(k, &s);

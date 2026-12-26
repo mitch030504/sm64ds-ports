@@ -17,7 +17,8 @@ hook strlen _strlen
 # ---- three cores at once (win.c)
 hook parallel_rows ?gx_parallel_rows@ntr@@YAXHHP6AXPAXHH@Z0H@Z
 data par_serial ?g_par_serial@ntr@@3HA
-# ---- the headset (vr_game.c): the seam of ntr/gx.h and hal/gpu_raster.h, gpu_present.h
+# A hook that a platform does not write is the game's own function, as if it were not listed: the phone (draw_game.c) has fewer of them than the headset (vr_game.c).
+# ---- the picture: the seam of ntr/gx.h and hal/gpu_raster.h, gpu_present.h
 hook gpu_configure _port_gpu_raster_configure
 hook present_enabled _port_gpu_present_enabled
 hook scale _host_setting_render_scale
@@ -120,3 +121,8 @@ data tick_len ?g_ip_tick_len@@3_JA
 data tick_waits ?g_ip_deferred@@3HA
 data tick_shown ?g_ip_tick_shown@@3HA
 data tick_cost ?g_ip_cost_ms@@3NA
+data set_rate _host_setting_frame_rate
+data set_filter _host_setting_present_filter
+data chat_typing ?chat_typing@port@@YA_NXZ
+data lobby_typing ?lobby_page_typing@@YAHXZ
+data score_open ?scoreboard_open@@YAHXZ

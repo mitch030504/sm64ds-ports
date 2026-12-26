@@ -1,0 +1,5 @@
+<resources>
+    <string name="open_launcher">Open the launcher</string>
+    <color name="night">#FF1B2340</color>
+    <style name="Whole" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">@color/night</item><item name="android:windowFullscreen">true</item></style>
+</resources>

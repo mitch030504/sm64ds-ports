@@ -1,0 +1,154 @@
+package io.github.mitch030504.sm64ds;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.hardware.input.InputManager;
+import android.os.Bundle;
+import android.os.FileObserver;
+import android.os.IBinder;
+import android.view.Choreographer;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** The game, in a process of its own that ends with it. */
+public final class Game extends Activity implements Choreographer.FrameCallback, SurfaceHolder.Callback2, InputManager.InputDeviceListener, Keys.Typed {
+    private Controls controls;
+    private Typing typing;
+    private TextView line;                                   // while the game makes the player wait
+    private boolean shown, wrote, held, quit;
+    private final ServiceConnection launcher = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, IBinder b) { }
+        @Override public void onServiceDisconnected(ComponentName n) { }
+    };
+
+    private FileObserver downloads;                          // Android stops one that nobody holds
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        App.start(this, true);
+        downloads = App.downloads(this, "screenshots", "image/png");
+        bindService(new Intent(this, Stay.class), launcher, BIND_AUTO_CREATE | BIND_IMPORTANT);            // the launcher waits below: without it the game ends
+        SurfaceView screen = new SurfaceView(this);
+        screen.getHolder().addCallback(this);
+        controls = new Controls(this);
+        typing = new Typing(this);
+        FrameLayout all = new FrameLayout(this);
+        all.addView(screen);
+        all.addView(typing, new FrameLayout.LayoutParams(1, 1));
+        all.addView(line = new TextView(this), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        all.addView(controls);
+        setContentView(all);
+        getSystemService(InputManager.class).registerInputDeviceListener(this, null);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        App.whole(this);
+        shown = true;
+        App.away(false);
+        Stay.off(this, Stay.InGame.class);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+    @Override protected void onPause() {
+        shown = false;
+        controls.letGo();
+        Keys.padGone();
+        if (!isFinishing() && (App.state() & 8) != 0) Stay.on(this, Stay.InGame.class, "You are still in the game with others");
+        super.onPause();
+    }
+    @Override protected void onStop() { App.away(true); super.onStop(); }
+    @Override protected void onDestroy() { super.onDestroy(); unbindService(launcher); Stay.off(this, Stay.InGame.class); System.exit(0); }
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) App.whole(this); }
+
+    @Override public void surfaceCreated(SurfaceHolder h) { }
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int he) { App.surface(h.getSurface(), w, he); }
+    @Override public void surfaceDestroyed(SurfaceHolder h) { App.surface(null, 0, 0); }
+    @Override public void surfaceRedrawNeeded(SurfaceHolder h) { }
+
+    @Override public void doFrame(long t) {
+        if (!shown) return;
+        Choreographer.getInstance().postFrameCallback(this);
+        for (String o; (o = App.order()) != null;) {
+            if (o.equals("end")) { finish(); return; }
+            ClipboardManager c = getSystemService(ClipboardManager.class);
+            if (o.startsWith("copy ")) c.setPrimaryClip(ClipData.newPlainText("SM64DS", o.substring(5)));
+            if (o.startsWith("say ")) line.setText(o.substring(4));
+            if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
+        }
+        int s = App.state();
+        controls.step(s);
+        write((s & 4) != 0);
+        ((View) controls.getParent()).setTranslationY(-controls.slide());
+        boolean hold = (s & 16) != 0;
+        if (hold != held) { held = hold; if (hold && mouse()) { controls.requestFocus(); controls.requestPointerCapture(); } else if (!hold) controls.releasePointerCapture(); }
+    }
+    private static boolean mouse() { for (int i : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(i); if (d != null && !d.isVirtual() && (d.getSources() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return true; } return false; }
+
+    // ---- writing: the phone's keyboard, when the game waits for it (chat, a room's code) or the player asks
+    void write(boolean on) {
+        if (on == wrote) return;
+        wrote = on;
+        InputMethodManager m = getSystemService(InputMethodManager.class);
+        if (on) { typing.requestFocus(); m.showSoftInput(typing, 0); } else m.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+    }
+    void keyboard() { typing.requestFocus(); getSystemService(InputMethodManager.class).showSoftInput(typing, 0); }
+    @Override public void letter(int c) { App.letter(c); }
+    @Override public void key(int vk) { tap(vk); }
+    static void tap(int vk) { App.press(vk, true); App.press(vk, false); }
+    private static final class Typing extends View {
+        Typing(Context c) { super(c); setFocusable(true); setFocusableInTouchMode(true); }
+        @Override public boolean onCheckIsTextEditor() { return true; }
+        @Override public InputConnection onCreateInputConnection(EditorInfo i) { return Keys.typing(this, i, (Game) getContext()); }
+    }
+
+    // ---- keys, a gamepad, a mouse
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (Keys.pad(e)) { controls.pad(true); return true; }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) { if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) controls.back(); return true; }
+        int vk = Keys.vk(e.getKeyCode());
+        if (vk == 0) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP) App.press(vk, e.getAction() == KeyEvent.ACTION_DOWN);
+        return true;
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (Keys.pad(e)) { controls.pad(true); return true; }
+        if (!e.isFromSource(InputDevice.SOURCE_MOUSE)) return super.dispatchGenericMotionEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_HOVER_MOVE: App.mouse((int) e.getX(), (int) e.getY(), 0, false); return true;
+            case MotionEvent.ACTION_SCROLL: App.wheel(e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0 ? 1 : -1); return true;
+            default: return super.dispatchGenericMotionEvent(e);
+        }
+    }
+    @Override public void onInputDeviceAdded(int i) { }
+    @Override public void onInputDeviceChanged(int i) { }
+    @Override public void onInputDeviceRemoved(int i) {
+        for (int k : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(k); if (d != null && Keys.fromPad(d.getSources())) return; }
+        Keys.padGone();
+        controls.pad(false);
+    }
+
+    void leave() {
+        new AlertDialog.Builder(this).setMessage("Quit to the launcher?").setNegativeButton("Go on", null).setPositiveButton("Quit", (d, w) -> {
+            if (quit) return;
+            quit = true;
+            App.quit();
+            controls.postDelayed(this::finish, 4000);                    // a game that does not answer
+        }).show();
+    }
+    void say(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+}

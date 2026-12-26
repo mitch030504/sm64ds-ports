@@ -24,6 +24,7 @@ void xr_shake(float strength, float seconds);         /* both controllers, 0 to 
 int xr_away(void);                                  /* the player can't see the game: headset off, dashboard open */
 
 int xr_event(uint32_t *msg, uint32_t *wp, uint32_t *lp);   /* window messages: the pen, closing */
+void xr_pointer(uint32_t *at);                      /* where the hand points now, x and y << 16; left alone as long as it never did */
 int xr_pen(void);                                   /* the pen is down */
 int xr_pad(CoopPad *out);                           /* the two controllers as one pad; 0 if they are not on */
 #endif

@@ -439,7 +439,17 @@ void win_next(void)                                            /* the last thing
     for (int i = 0; i < n; ++i) if (!ITS(environ[i])) e[k++] = environ[i];
     for (int i = 0; i < g_envs; ++i) if (ITS(g_env[i])) e[k++] = g_env[i];
     #undef ITS
+#ifdef __ANDROID__                                             /* there it lives in the app, which has to start the new one: android/native/play.c, app.c. shortcut: the Quest app (quest/main.c) does not look for it yet, there the launcher comes back instead */
+    char p[700], q[700];
+    const char *const d = getenv("SM64DS_SCREEN"); if (!d) return;
+    snprintf(p, sizeof p, "%s/again.part", d); snprintf(q, sizeof q, "%s/again", d);
+    FILE *const f = fopen(p, "w"); if (!f) return;
+    for (int i = 0; i < k; ++i) if (!strncmp(e[i], "SM64", 4) || !strncmp(e[i], "X86_", 4) || !strncmp(e[i], "PORT_", 5)) { fputs(e[i], f); fputc(0, f); }
+    for (int i = 3; g_next[i]; ++i) { fputc(1, f); fputs(g_next[i], f); fputc(0, f); }
+    if (fclose(f) || rename(p, q)) perror("[win] starting again");
+#else
     syscall(SYS_close_range, 3, ~0u, 4u /* CLOEXEC */);
     execve(g_self, g_next, e);
     perror("[win] starting again");
+#endif
 }

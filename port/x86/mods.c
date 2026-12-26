@@ -29,16 +29,20 @@ void mods_init(const char *app, const char *kit)
     void *m = mmap(NULL, g_was_n, PROT_READ, MAP_PRIVATE, fileno(f), 0); fclose(f);
     if (m != MAP_FAILED) g_was = m;
 }
+__attribute__((weak)) extern void (*host_ask)(const char *what, const char *text);          /* android/native/touch.h */
 static int tool(const char *what, const char *a, const char *b)       /* mod.sh; the game's other threads go on */
 {
     const char *sh = getenv("X86_MOD_SH"); int st = -1; pid_t p;
     if (!sh) { fprintf(stderr, "[mods] X86_MOD_SH is not set: %s can't be made\n", a); return 0; }
     char *const v[] = {(char *)sh, (char *)what, g_kit, g_app, (char *)a, (char *)b, NULL};
+    const int say = &host_ask && host_ask && *what == 'd';
+    if (say) host_ask("say ", "Preparing a mod for this device. This is only the first time.");
     win_leave();
     /* not posix_spawn: on Android its child shares our memory and there takes our handler for watched pages out of the runtime's list (win.c, on_fault) */
     if (!(p = fork())) { execve(sh, v, environ); _exit(127); }
     if (p > 0) while (waitpid(p, &st, 0) < 0 && errno == EINTR) { }
     win_enter();
+    if (say) host_ask("say ", "");
     return WIFEXITED(st) && !WEXITSTATUS(st);
 }
 static void hex(char o[17], const void *p, size_t n) { u8 h[32]; SHA256(p, n, h); for (int k = 0; k < 8; ++k) sprintf(o + 2 * k, "%02x", h[k]); }
