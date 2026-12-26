@@ -251,10 +251,10 @@ static int have(const char *dir, const char *name) { char p[700]; snprintf(p, si
 static int percent(void)
 {
     char p[600], b[200] = "";
-    int at, of, r = 0;
+    int at, of, r = -1;                                    /* nothing to count yet: the bar just moves */
     snprintf(p, sizeof p, "%s/translate.log", g_out);
     const int f = open(p, O_RDONLY);
-    if (f < 0) return 0;
+    if (f < 0) return -1;
     const off_t n = lseek(f, 0, SEEK_END);
     if (pread(f, b, sizeof b - 1, n > 199 ? n - 199 : 0) > 0) for (char *s = b; (s = strstr(s, "at ")); s += 3) if (sscanf(s, "at %d of %d", &at, &of) == 2 && of > 0) r = 100 * at / of;
     close(f);

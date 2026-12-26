@@ -7,7 +7,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 |---|---|---|
 | **Steam Frame, in VR** | early version, tested on a real headset | [install](#install) |
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
-| **Android phones and tablets** | in development, no download yet | [what works](#android-phones-and-tablets-in-development) |
+| **Android phones and tablets** | first test version, never tried on a real one | [install](#android-phones-and-tablets-not-tried-on-a-real-one-yet) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -80,17 +80,28 @@ Reports (F6) end up in that folder too. For your own mods: copy the file there, 
 the middle. It cannot be in Meta's store: the store asks for an Android level at which an app may not run programs it made itself. Removing the app removes your saves with it.
 It does not run in Venture, which cannot start other programs for an app. On a Steam Frame use the AppImage.
 
-## Android phones and tablets: in development
+## Android phones and tablets: not tried on a real one yet
 
-There is no app to download yet. So far it has only run on a virtual phone (Android 16) and not on a real one. This is the flat game, not VR. On that phone work:
+This is the flat game, not VR, with Tango's launcher and everything on the phone itself. **It has only run on virtual phones**: Android 16, and the build
+for real phones (ARM) on Android 15 through a slow translation, where the launcher, a level, touch and sound work. How fast a real phone is, nobody knows yet. Please say in an
+[issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
 
-- The launcher: settings, mods from the catalogue and from a file, videos, changelog
-- Every control by touch, with buttons that can be moved, resized and hidden; gamepad, keyboard and mouse
-- Photo mode, map, save states, custom characters, speedrun files, HD textures, screenshots
+You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every one since 2019), about 2.5 GB of free space, and your `.nds` file on the phone.
+
+1. Download `SM64DS-android.apk` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases) on the phone, open it and allow the installation.
+2. The app fetches Tango's release (100 MB) and asks for your `.nds` file.
+3. It builds the game for your phone. That takes a while, perhaps ten minutes or more, once per version of the game. You can leave the app; it goes on.
+4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
+
+What works on the virtual phone:
+
+- The launcher: settings, mods from the catalogue and from a file, videos, changelog, updates of the game
+- Every control by touch. The **≡** button at the top has the rest: photo mode, map, save states, keyboard, and moving, resizing and hiding the buttons. Gamepad, keyboard and mouse work too
+- Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
 - VS and co-op with PC players on Tango's server. Adventure Online and parties have only been tried on a private server
 
-Still to be done or checked: real phones and Android 10 to 15, tablets and split screen, sound settings, the dressing room, the launcher's update of the game, and signing in
-with a Tango account. `port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
+Not tried: signing in with a real Tango account, Android 10 to 14. Tango has switched voice chat off in the game. It cannot be in the Play Store, and removing the app removes your saves with it.
+`port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
 
 ## Controls in VR
 
@@ -155,6 +166,7 @@ Tests: `port/x86/difftest.py` compares the translation with the original machine
 MIT, see [LICENSE](LICENSE). The game's port is by [Tango](https://github.com/tangosdev/sm64ds-pc-port) and everyone in its credits. Parts of the Linux
 host come from [h2ug's PS3 version](https://github.com/h2ug/sm64ds-ps3). [stb_image](https://github.com/nothings/stb) is by Sean Barrett (public domain
 or MIT), the [OpenXR headers](https://github.com/KhronosGroup/OpenXR-SDK) are by the Khronos Group (Apache 2.0 or MIT). Written with Claude, Anthropic's
-coding assistant. What the Quest app brings along, and its licences, is listed in `assets/LICENSES.txt` inside it; `port/x86/quest/build/all.sh` makes it.
+coding assistant. What the Quest and Android apps bring along, and its licences, is listed in `assets/LICENSES.txt` inside each of them; `port/x86/quest/build/all.sh` and
+`port/android/build/all.sh` make them.
 
 Super Mario 64 DS belongs to Nintendo. This project is not connected with Nintendo.
