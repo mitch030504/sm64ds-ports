@@ -44,6 +44,15 @@ static u32 peek(u32 at, int take)
     if (take) ++g_out;
     return 1;
 }
+/* The title's room code and the account's name and colours read the keys themselves, each through a function only they use. Their fields ask for F (also a colour's last digit) in every picture. */
+static u64 g_field;
+static void field_key(Cpu *c) { if (L32(c->esp + 4) == 'F') g_field = win_now(); }
+#ifdef HOOK_code_key
+void HOOK_code_key(Cpu *c) { field_key(c); ORIG_code_key(c); }
+#endif
+#ifdef HOOK_name_key
+void HOOK_name_key(Cpu *c) { field_key(c); ORIG_name_key(c); }
+#endif
 W(PeekMessageA, 5)
 {
     const u32 r = peek(a[0], (int)a[4] & 1);
@@ -52,7 +61,7 @@ W(PeekMessageA, 5)
         host_stay(lobby || CALL(c, AT_online_why));                                          /* others play along: the game goes on in the background */
         host_level((L32(AT_players) | L32(AT_players + 4) | L32(AT_players + 8) | L32(AT_players + 12)) != 0);
         host_menu(lobby || L32(AT_menu_on) || CALL(c, AT_pause_on) || CALL(c, AT_score_open));       /* the last: the Party panel, also clicked in */
-        host_typing((CALL(c, AT_chat_typing) & 255) || (lobby && CALL(c, AT_lobby_typing)));     /* the phone's keyboard comes up */
+        host_typing((CALL(c, AT_chat_typing) & 255) || (lobby && CALL(c, AT_lobby_typing)) || (g_field && win_now() - g_field < 3000000));     /* the phone's keyboard comes up */
     }
     return r;
 }

@@ -126,3 +126,6 @@ data set_filter _host_setting_present_filter
 data chat_typing ?chat_typing@port@@YA_NXZ
 data lobby_typing ?lobby_page_typing@@YAHXZ
 data score_open ?scoreboard_open@@YAHXZ
+# a text field that reads the keys itself (win_ui.c): a phone's keyboard comes up
+hook code_key ?key_down@?A0x24fb0ac1@@YAHH@Z
+hook name_key ?key_down@?A0x131ba2b8@@YAHH@Z

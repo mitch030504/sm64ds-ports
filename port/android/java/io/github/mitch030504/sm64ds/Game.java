@@ -104,9 +104,9 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         if (on == wrote) return;
         wrote = on;
         InputMethodManager m = getSystemService(InputMethodManager.class);
-        if (on) { typing.requestFocus(); m.showSoftInput(typing, 0); } else m.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+        if (on) keyboard(); else m.hideSoftInputFromWindow(typing.getWindowToken(), 0);
     }
-    void keyboard() { typing.requestFocus(); getSystemService(InputMethodManager.class).showSoftInput(typing, 0); }
+    void keyboard() { typing.requestFocus(); typing.post(() -> getSystemService(InputMethodManager.class).showSoftInput(typing, 0)); }          // after the focus has moved, or Android ignores it
     @Override public void letter(int c) { App.letter(c); }
     @Override public void key(int vk) { tap(vk); }
     static void tap(int vk) { App.press(vk, true); App.press(vk, false); }

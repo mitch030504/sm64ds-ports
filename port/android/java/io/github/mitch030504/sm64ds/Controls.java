@@ -230,6 +230,7 @@ final class Controls extends View {
             pen = -1;
             if (!pressed && !rolls) App.mouse((int) penX, (int) penY, 1, true);
             if (!rolls) App.mouse(-1, -1, 1, false);
+            if (!rolls && (state & 4) != 0) postDelayed(() -> { if ((state & 4) != 0) game.keyboard(); }, 400);       // still to be written after this tap: the keyboard comes back, if the player had closed it
         }
         else if (id == look) {
             look = -1;
