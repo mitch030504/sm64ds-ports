@@ -55,6 +55,7 @@ static Picture g_held[3], g_shown;                                  /* gpu_compo
 /* The game hands a tick's pictures over all at once; they go up in this order, one at every refresh. A tick has four at 120 Hz. */
 enum { ROW = 5 };
 static Picture g_row[ROW];
+static uint32_t g_made; uint32_t pic_made(void) { return __atomic_load_n(&g_made, __ATOMIC_RELAXED); }
 static int g_nrow;                                                  /* g_lock */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;          /* holds, last, g_done, g_row, the refreshes */
 static uint64_t g_frame = 1, g_done;                                /* pictures drawn so far, and the ones the chip is through with */
@@ -627,6 +628,7 @@ static u32 show(const Picture *p)
         host_sleep_ns(300000);
         pthread_mutex_lock(&g_lock);
     }
+    __atomic_add_fetch(&g_made, 1, __ATOMIC_RELAXED);
     if (g_nrow < ROW) keep(&g_row[g_nrow++], p);
     pthread_mutex_unlock(&g_lock);
     return (u32)((host_clock_ns(0) - t0) / 1000);

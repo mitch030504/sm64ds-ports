@@ -7,7 +7,7 @@
 #include "host_x86.h"
 #include "hooks.h"
 #include "clip.h"
-static int g_host; static u32 g_mouse;
+static int g_host;
 static u32 g_proc, g_quit, g_style = 0x10CF0000u, g_w = 1280, g_h = 720, g_shots;
 static struct { u32 msg, w, l; } g_q[256]; static u32 g_in, g_out;
 #define HWND 0x00050001u
@@ -38,7 +38,7 @@ static void report_key(u32 l)
 static u32 peek(u32 at, int take)
 {
     u32 m, w, l;
-    while (g_host && g_in - g_out < 200 && host_event(&m, &w, &l)) { if (m >= 0x200 && m <= 0x209) g_mouse = l; if (m == 5 && l) { g_w = l & 0xFFFF; g_h = l >> 16; } if ((m == 0x100 || m == 0x101) && w < 256) g_keys[w] = m == 0x100; if ((m == 0x100 || m == 0x101) && w == 0x75) { if (m == 0x100) report_key(l); continue; } post(m, w, l); }
+    while (g_host && g_in - g_out < 200 && host_event(&m, &w, &l)) { if (m == 5 && l) { g_w = l & 0xFFFF; g_h = l >> 16; } if ((m == 0x100 || m == 0x101) && w < 256) g_keys[w] = m == 0x100; if ((m == 0x100 || m == 0x101) && w == 0x75) { if (m == 0x100) report_key(l); continue; } post(m, w, l); }
     if (g_in == g_out) { if (!g_quit) return 0; S32(at, 0); S32(at + 4, 0x12); S32(at + 8, 0); return 1; }
     const u32 k = g_out & 255; S32(at, HWND); S32(at + 4, g_q[k].msg); S32(at + 8, g_q[k].w); S32(at + 12, g_q[k].l); S32(at + 16, (u32)(win_now() / 10000)); S64(at + 20, 0);
     if (take) ++g_out;
@@ -130,8 +130,8 @@ W(ShowCursor, 1) { if (g_host) host_hold(!a[0]); return a[0] ? 0 : ~0u; }
 W(ClipCursor, 1) { return 1; }
 W(SetCapture, 1) { return 0; }
 W(ReleaseCapture, 0) { return 1; }
-W(GetCursorPos, 1) { S32(a[0], (i16)g_mouse); S32(a[0] + 4, (i32)g_mouse >> 16); return 1; }
-W(SetCursorPos, 2) { if (g_host) { g_mouse = (a[0] & 0xFFFF) | a[1] << 16; host_warp((int)a[0], (int)a[1]); } return 1; }
+W(GetCursorPos, 1) { const u32 at = g_host ? host_pointer() : 0; S32(a[0], (i16)at); S32(a[0] + 4, (i32)at >> 16); return 1; }        /* as it is now, like GetAsyncKeyState: a finger comes down and moves the pointer at once */
+W(SetCursorPos, 2) { if (g_host) host_warp((int)a[0], (int)a[1]); return 1; }
 static u32 key(u32 vk) { return !g_host ? 0 : vk < 256 && g_keys[vk] ? 0x8000 : host_key(vk); }
 W(GetAsyncKeyState, 1) { return key(a[0]); }
 W(GetKeyState, 1) { return key(a[0]); }

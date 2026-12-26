@@ -8,6 +8,7 @@ void pic_rate(int hz);                              /* the player's FrameRate: t
 void pic_look(int soft, int filter);                /* AntiAliasing on; PresentFilter 0 points, 1 smooth, 2 sharp */
 int pic_refresh(int64_t *last, int64_t *period, int *waiting);      /* the last refresh (host_clock_ns), how often they come, pictures that wait; 0: not known yet */
 int pic_take(uint32_t *to, int w, int h);            /* the next picture shown, B8G8R8A8 from the top down, without the phone's buttons; 0: none came */
+uint32_t pic_made(void);                            /* pictures the game has made */
 int pic_there(void);                                /* a screen is there to be seen */
 void pic_stop(void);
 void pic_text(int which, uint32_t at, int stride, const int rect[4]);        /* a sheet of text over the pictures from now on: 0 names, under the 2D, 1 chat, over it; at 0: none */

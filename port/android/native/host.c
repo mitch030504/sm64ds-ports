@@ -53,12 +53,16 @@ static HostPad g_pad[2];
 static volatile int g_state, g_away; static int g_x, g_y;
 static u32 xy(void) { return ((u32)g_x & 0xFFFF) | (u32)g_y << 16; }
 static void post(u32 m, u32 w, u32 l) { if (g_in - g_out < 512) { g_q[g_in & 511].m = m; g_q[g_in & 511].w = w; g_q[g_in++ & 511].l = l; } }
-/* The game looks 30 times a second: what was only touched stays down for two looks. g_since: when each key, mouse button (1, 2, 4) and pad button (256 on) went down, in ms */
+/* The game looks 30 times a second, some menus once a picture: what was only touched stays down for two of either. g_since: when each key, mouse button (1, 2, 4) and pad button (256 on) went down, in ms */
 enum { TOUCHED = 70 };
-static uint32_t g_since[256 + 16], g_look, g_look_then[256 + 16];
+static uint32_t g_since[256 + 16], g_look, g_look_then[256 + 16], g_made_then[256 + 16];
 static uint32_t ms(void) { return (uint32_t)(host_clock_ns(0) / 1000000) | 1; }
-static int touched(u32 what) { return g_since[what] && (ms() - g_since[what] < TOUCHED || g_look - g_look_then[what] < 2); }      /* or two looks, on a phone that is too slow for 30 */
-static void touch(u32 what) { g_since[what] = ms(); g_look_then[what] = g_look; }
+static int touched(u32 what)
+{
+    const uint32_t t = ms() - g_since[what];
+    return g_since[what] && (t < TOUCHED || g_look - g_look_then[what] < 2 || (t < 1000 && pic_made() - g_made_then[what] < 2));      /* a menu can take longer than TOUCHED for a picture */
+}
+static void touch(u32 what) { g_since[what] = ms(); g_look_then[what] = g_look; g_made_then[what] = pic_made(); }
 static void flag(int bit, int on) { if (on) __atomic_or_fetch(&g_state, bit, __ATOMIC_RELAXED); else __atomic_and_fetch(&g_state, ~bit, __ATOMIC_RELAXED); }
 
 void host_post(uint32_t m, uint32_t w, uint32_t l) { pthread_mutex_lock(&g_lock); post(m, w, l); pthread_mutex_unlock(&g_lock); }
@@ -126,6 +130,7 @@ void host_mouse(int x, int y, int button, int down)
     pthread_mutex_unlock(&g_lock);
 }
 void host_mouse_by(int x, int y) { host_mouse(g_x + x > 0 ? g_x + x : 0, g_y + y > 0 ? g_y + y : 0, 0, 0); }
+u32 host_pointer(void) { pthread_mutex_lock(&g_lock); const u32 at = xy(); pthread_mutex_unlock(&g_lock); return at; }
 void host_warp(int x, int y) { pthread_mutex_lock(&g_lock); g_x = x; g_y = y; pthread_mutex_unlock(&g_lock); }
 void host_wheel(int steps) { pthread_mutex_lock(&g_lock); post(0x20A, (u32)(steps * 120) << 16 | g_buttons, xy()); pthread_mutex_unlock(&g_lock); }
 void host_away(int on)

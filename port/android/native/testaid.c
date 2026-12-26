@@ -42,6 +42,7 @@
 
 #include "host.h"
 #include "testaid.h"
+void host_warp(int x, int y);           /* host_x86.h */
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -335,7 +336,7 @@ uint32_t aid_present(const uint32_t *px, int w, int h, int pitch)
         uint32_t at = (uint32_t)(uint16_t)e->x | ((uint32_t)(uint16_t)e->y << 16);
         if (e->kind == K_KEY) push(on ? 0x0100 : 0x0101, (uint32_t)aid_vk_msg(e->vk), on ? 1u : 0xC0000001u);
         if (e->kind == K_TOUCH) {
-            if (on) push(0x0200, 0, at);                     /* WM_MOUSEMOVE first */
+            if (on) { host_warp(e->x, e->y); push(0x0200, 0, at); }                     /* WM_MOUSEMOVE first */
             push(on ? 0x0201 : 0x0202, on ? 1 : 0, at);      /* WM_LBUTTONDOWN / UP */
         }
         host_log("[host] script: at %u, entry %d %s\n", now, i, on ? "down" : "up");
