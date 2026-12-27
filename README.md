@@ -82,19 +82,20 @@ It does not run in Venture, which cannot start other programs for an app. On a S
 
 ## Android phones and tablets: not tried on a real one yet
 
-This is the flat game, not VR, with Tango's launcher and everything on the phone itself. **It has only run on virtual phones on a PC:**
+This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on one real phone and on virtual ones on a PC:
 
+- Galaxy S25 Edge, Android 17: it builds the game in about 3 minutes; signing in and Adventure Online on Tango's server work. **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
 - Android 16 with a PC processor: everything in the list below.
 - Android 10 with a PC processor: first start, building the game, launcher, a new file, sound and typing.
 - Android 15 with the app for real phones (ARM), through a slow translation: the launcher starts and unpacks your `.nds` file. A level with touch and sound ran only in a test copy, because that translation cannot do something the game needs. Building the game was not tried there.
 
-How fast a real phone is, nobody knows yet. Please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
+Other phones: please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
 
 You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every one since 2019), about 2.5 GB of free space, and your `.nds` file on the phone.
 
 1. Download `SM64DS-android.apk` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases) on the phone, open it and allow the installation.
 2. The app fetches Tango's release (100 MB) and asks for your `.nds` file.
-3. It builds the game for your phone. That took about 25 minutes on a virtual phone on a busy PC, once per version of the game. You can leave the app; it goes on.
+3. It builds the game for your phone. That took about 3 minutes on a Galaxy S25 Edge and takes longer on slower phones, once per version of the game. You can leave the app; it goes on.
 4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
 
 What works on the virtual phone:

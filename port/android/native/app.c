@@ -79,6 +79,9 @@ static void trust(const char *to)
     if (d) closedir(d);
 }
 
+/* a file for messages that adb may read too: the app's umask forbids that */
+static int messages(const char *log, int flags) { const int o = open(log, O_WRONLY | flags, 0660); if (o >= 0) fchmod(o, 0660); return o; }
+
 /* a program, its output into LOG, until it ends; FEED: what it reads */
 static int run(char *const *argv, const char *log, AAsset *feed)
 {
@@ -87,7 +90,7 @@ static int run(char *const *argv, const char *log, AAsset *feed)
     const pid_t p = fork();
     if (!p) {
         sigset_t none; sigemptyset(&none); sigprocmask(SIG_SETMASK, &none, NULL);
-        const int o = open(log, O_WRONLY | O_CREAT | O_APPEND, 0600);
+        const int o = messages(log, O_CREAT | O_APPEND);
         if (feed) { dup2(in[0], 0); close(in[0]); close(in[1]); }
         dup2(o, 1); dup2(o, 2);
         execv(argv[0], argv);
@@ -173,7 +176,7 @@ static void common(void)
     }
     if (f) fclose(f);
 }
-static void into(const char *log, int flags) { const int o = open(log, O_WRONLY | flags, 0600); if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); } setvbuf(stdout, NULL, _IOLBF, 0); }
+static void into(const char *log, int flags) { const int o = messages(log, flags); if (o >= 0) { dup2(o, 1); dup2(o, 2); close(o); } setvbuf(stdout, NULL, _IOLBF, 0); }
 
 /* ---------------------------------------------------------------- the game's activity, in a process of its own: what play.c asked for */
 static struct {
@@ -316,7 +319,7 @@ static pid_t launcher_start(void)
     if (p) return p;
     sigset_t none; sigemptyset(&none); sigprocmask(SIG_SETMASK, &none, NULL);          /* Android blocks SIGUSR1 in an app: that is F6 (win_ui.c, report_key) */
     umask(077);                                                    /* the sign-in it keeps is for this app only: winlibs.c */
-    const int o = open(env[11], O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    const int o = messages(env[11], O_CREAT | O_TRUNC);
     dup2(o, 1); dup2(o, 2);
     if (chdir(g_out)) _exit(126);
     execv("/system/bin/env", (char *[]){"/system/bin/env", env[0], env[1], env[2], env[3], env[4], env[5], env[6], env[7], env[8], env[12], env[13], env[9], env[10], dll, getenv("SM64DS_LAUNCHER") ? "--launcher" : NULL, NULL});
@@ -363,7 +366,7 @@ static void *launcher_run(void *x)
     g_link = link;
     if (getenv("SM64DS_LEVEL")) {                                  /* tests: a level at once, without the launcher */
         while (prepare()) sleep(5);
-        char q[700]; snprintf(q, sizeof q, "%s/run.log", g_out); f = open(q, O_WRONLY | O_CREAT | O_TRUNC, 0600); if (f >= 0) close(f);
+        char q[700]; snprintf(q, sizeof q, "%s/run.log", g_out); f = messages(q, O_CREAT | O_TRUNC); if (f >= 0) close(f);
         snprintf(p, sizeof p, "%s/out", dir); unlink(p); if (symlink(q, p)) {}
         snprintf(p, sizeof p, "%s/play", dir);
         FILE *g = fopen(p, "w"); if (g) { fputs("X86_=1", g); fputc(0, g); fclose(g); }

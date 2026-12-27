@@ -73,7 +73,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         super.onPause();
     }
     @Override protected void onStop() { App.away(true); super.onStop(); }
-    @Override protected void onDestroy() { super.onDestroy(); unbindService(launcher); Stay.off(this, Stay.InGame.class); System.exit(0); }
+    @Override protected void onDestroy() { super.onDestroy(); unbindService(launcher); stopService(new Intent(this, Stay.InGame.class)); System.exit(0); }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) App.whole(this); }
 
     @Override public void surfaceCreated(SurfaceHolder h) { }

@@ -4,10 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <glob.h>
+#include <malloc.h>
 struct init { size_t size; const char *host_path, *dotnet_root; };
 int main(int argc, char **argv)
 {
     if (argc < 3) return 2;
+    mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);     /* .NET 10 hands on an address as text, one digit short of the 16 that Android 11 and newer give it on real ARM phones, and crashes; Android 10 has no such addresses */
     char p[1000]; glob_t g;
     snprintf(p, sizeof p, "%s/host/fxr/*/libhostfxr.so", argv[1]);
     if (glob(p, 0, NULL, &g)) { fprintf(stderr, "no %s\n", p); return 1; }

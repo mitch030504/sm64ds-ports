@@ -104,7 +104,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         if (busy()) Stay.on(this, Stay.class, "Getting the game ready");
         super.onPause();
     }
-    @Override protected void onDestroy() { super.onDestroy(); if (isFinishing()) { Stay.off(this, Stay.class); System.exit(0); } }
+    @Override protected void onDestroy() { super.onDestroy(); if (isFinishing()) { stopService(new Intent(this, Stay.class)); System.exit(0); } }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) App.whole(this); }
     private boolean busy() { return desk.getVisibility() != View.VISIBLE && App.far() > -2; }
 

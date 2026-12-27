@@ -53,7 +53,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i) { fputc(1, f); fputs(argv[i], f); fputc(0, f); }
     if (asked(f, part)) { perror(part); return 1; }
     const char *l = getenv("SM64DS_LOG");
-    const int log = l ? open(l, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+    const int log = l ? open(l, O_WRONLY | O_CREAT | O_TRUNC, 0660) : -1; if (log >= 0) fchmod(log, 0660);
     snprintf(part, sizeof part, "%s/play", dir);
     do {
         const int in = open(p, O_RDONLY);                   /* waits for the game */
