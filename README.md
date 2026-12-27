@@ -85,6 +85,7 @@ It does not run in Venture, which cannot start other programs for an app. On a S
 This is the flat game, not VR, with Tango's launcher and everything on the phone itself. **It has only run on virtual phones on a PC:**
 
 - Android 16 with a PC processor: everything in the list below.
+- Android 10 with a PC processor: first start, building the game, launcher, a new file, sound and typing.
 - Android 15 with the app for real phones (ARM), through a slow translation: the launcher starts and unpacks your `.nds` file. A level with touch and sound ran only in a test copy, because that translation cannot do something the game needs. Building the game was not tried there.
 
 How fast a real phone is, nobody knows yet. Please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
@@ -101,9 +102,9 @@ What works on the virtual phone:
 - The launcher: settings, mods from the catalogue and from a file, videos, changelog, updates of the game
 - Every control by touch. The **≡** button at the top has the rest: photo mode, map, save states, keyboard, and moving, resizing and hiding the buttons. Gamepad, keyboard and mouse work too
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
-- VS and co-op in a private room on Tango's server, with this project's own PC build as the other player. Adventure Online and parties only on a private server
+- VS, co-op and chat in a private room on Tango's server, together with Tango's own Windows game 1.3.9. Adventure Online and parties only on a private server
 
-Not tried: playing with someone on Tango's Windows version, signing in to the end, Android 10 to 14. Tango has switched voice chat off in the game. It cannot be in the Play Store, and removing the app removes your saves with it.
+Not tried: signing in to the end, Android 11 to 14. Tango has switched voice chat off in the game. It cannot be in the Play Store, and removing the app removes your saves with it.
 `port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
 
 ## Controls in VR
