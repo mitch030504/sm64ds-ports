@@ -7,7 +7,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 |---|---|---|
 | **Steam Frame, in VR** | early version, tested on a real headset | [install](#install) |
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
-| **Android phones and tablets** | first test version, never tried on a real one | [install](#android-phones-and-tablets-not-tried-on-a-real-one-yet) |
+| **Android phones and tablets** | first test version, tried on one real phone | [install](#android-phones-and-tablets) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
