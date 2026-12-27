@@ -80,7 +80,7 @@ Reports (F6) end up in that folder too. For your own mods: copy the file there, 
 the middle. It cannot be in Meta's store: the store asks for an Android level at which an app may not run programs it made itself. Removing the app removes your saves with it.
 It does not run in Venture, which cannot start other programs for an app. On a Steam Frame use the AppImage.
 
-## Android phones and tablets: not tried on a real one yet
+## Android phones and tablets
 
 This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on one real phone and on virtual ones on a PC:
 
