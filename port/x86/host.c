@@ -79,6 +79,8 @@ u32 host_pointer(void) { u32 at = g_at; xr_pointer(&at); return at; }
 void host_warp(int x, int y) { (void)x; (void)y; }        /* the hand is where it is */
 void host_hold(int on) { (void)on; }
 void host_level(int on) { (void)on; }
+void host_buttons(int on) { (void)on; }
+void host_worker(void) { }
 void host_typing(int on) { (void)on; }                   /* the player opens the keyboard with the left grip: keys.c */
 int host_take(void *to, int w, int h) { (void)to; (void)w; (void)h; return 0; }                 /* shortcut: F2 takes no picture here, the headset has its own button for that */
 void host_stay(int on) { xr_stay = on; }

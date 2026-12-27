@@ -124,11 +124,15 @@ final class Controls extends View {
 
     // ---- what is there now
     private boolean level() { return (state & 3) == 1; }
+    /** The choice of a star: it hears the stick and A only, not a tap. */
+    private boolean page() { return (state & 33) == 32; }
     private boolean online() { return (state & 8) != 0; }
     private boolean there(Knob k) {
         if (edit) return true;
         if (k.bit == MORE) return true;
-        if (padUsed || !k.on && ((k.bit & 15) == 0 || (level() ? !online() || (k.bit & (Keys.UP | Keys.DOWN)) == 0 : !shownInMenus))) return false;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
+        if (padUsed) return false;
+        if (page() && (k.bit == STICK || k.bit == Keys.A)) return true;
+        if (!k.on && ((k.bit & 15) == 0 || (level() ? !online() || (k.bit & (Keys.UP | Keys.DOWN)) == 0 : !shownInMenus))) return false;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
         if (k.bit == CHAT || k.bit == PARTY) return online() && level();
         return level() || shownInMenus;
     }
@@ -136,9 +140,9 @@ final class Controls extends View {
 
     void step(int now) {
         if (now != state) {
-            boolean was = level();
+            boolean was = level(), wasPage = page();
             state = now;
-            if (was != level()) { shownInMenus = false; letGo(); place(); }
+            if (was != level() || wasPage != page()) { shownInMenus = false; letGo(); place(); }
             invalidate();
         }
     }

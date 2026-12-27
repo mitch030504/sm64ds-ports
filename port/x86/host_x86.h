@@ -15,6 +15,9 @@ void host_hold(int on);                                  /* the game hides the p
 uint32_t host_pointer(void);                             /* where it is now: x, y << 16 */
 void host_warp(int x, int y);                            /* the game puts the pointer there */
 void host_level(int on);                                 /* somebody is in a level: a finger may turn the camera */
+void host_buttons(int on);                               /* the choice of a star: it wants a stick and A, a tap does nothing */
+void host_worker(void);                                  /* the calling thread helps with every picture */
+void host_work(int64_t took, int64_t may);               /* the calling thread's work on one tick and what it should take, in ns: Android clocks its cores by it (phone only) */
 void host_rest(void);                                    /* waits while the app is in the background, unless host_stay */
 void host_show(u32 src, u32 w, u32 h, i32 stride, const i32 dst[4]);
 int host_take(void *to, int w, int h);                  /* the next picture shown, B8G8R8A8 from the top down; 0: none came */

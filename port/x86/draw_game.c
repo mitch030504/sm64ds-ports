@@ -134,8 +134,8 @@ void HOOK_gpu_configure(Cpu *c)
 /* ---------------------------------------------------------------- the 2D over it, and the present */
 #define MINE(name) if (!g_at) { ORIG_##name(c); return; }
 /* RenderScale is only the 2D's here, which the processor puts together for every picture; the 3D always has the screen's own resolution.
-   shortcut: 4 at most (768 rows, drawn larger with sharp edges); more only costs pictures. Raise it when a phone has shown it can */
-static void scale4(Cpu *c) { if ((i32)c->eax > 4 && g_at) c->eax = 4; }
+   The program asks before g_at is there. shortcut: 4 at most (768 rows, drawn larger with sharp edges); more only costs pictures. Raise it when a phone has shown it can */
+static void scale4(Cpu *c) { if ((i32)c->eax > 4 && host_on()) c->eax = 4; }
 void HOOK_scale(Cpu *c) { ORIG_scale(c); scale4(c); }
 void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); scale4(c); }
 void HOOK_present_enabled(Cpu *c) { MINE(present_enabled) BACKTO(card_ok()); }
@@ -337,6 +337,7 @@ void HOOK_tick_picture(Cpu *c)
     /* The pictures in the row are shown meanwhile: half of that time may be used too. The next tick then starts later and waits less. */
     const double slack = (double)waiting * (double)period / 2e9;
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
+    host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);
     else if (need < 0.8) g_round = fminf(ROUND_FAR, g_round * 1.005f);
     if (n < 2 || n > 8 || need * len > len + slack) return;   /* no room: the program's own way */

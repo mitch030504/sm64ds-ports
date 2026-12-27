@@ -1,5 +1,6 @@
 /* port/android/native/host.c -- the phone as the program's window, keys, pads, sound and microphone.
    X86_SIZE=1280x720 keeps all of it out: win_ui.c's window that nobody sees. */
+#include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -152,6 +153,35 @@ void host_stay(int on) { flag(8, on); }
 void host_menu(int on) { flag(2, on); }
 void host_typing(int on) { flag(4, on); }
 void host_level(int on) { flag(1, on); }
+void host_buttons(int on) { flag(32, on); }
+/* Android sees a core that is busy for part of a tick and clocks it low, and then pictures are left out for want of time. So it is told what a tick took (Android 13 and newer). */
+static int32_t g_worker[8]; static size_t g_workers;
+void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)gettid(); pthread_mutex_unlock(&g_lock); }
+#ifdef __ANDROID__
+void host_work(int64_t took, int64_t may)
+{
+    static void *(*manager)(void), *(*make)(void *, const int32_t *, size_t, int64_t), (*end)(void *), *session;
+    static int (*goal)(void *, int64_t), (*report)(void *, int64_t), there; static size_t with; static int64_t now;
+    if (!there) {
+        there = 1; host_worker();
+        manager = (void *(*)(void))dlsym(RTLD_DEFAULT, "APerformanceHint_getManager"); make = (void *(*)(void *, const int32_t *, size_t, int64_t))dlsym(RTLD_DEFAULT, "APerformanceHint_createSession");
+        end = (void (*)(void *))dlsym(RTLD_DEFAULT, "APerformanceHint_closeSession"); goal = (int (*)(void *, int64_t))dlsym(RTLD_DEFAULT, "APerformanceHint_updateTargetWorkDuration");
+        report = (int (*)(void *, int64_t))dlsym(RTLD_DEFAULT, "APerformanceHint_reportActualWorkDuration");
+    }
+    if (!manager || !make || !end || !goal || !report || took <= 0 || may <= 0) return;
+    if (with != g_workers) {                                /* the helpers come with the first picture that needs them */
+        if (session) end(session);
+        void *const m = manager();
+        with = g_workers; now = may; session = m ? make(m, g_worker, with, may) : NULL;
+        host_log("[host] Android %s how long a tick may take\n", session ? "is told" : "does not want to know");
+    }
+    if (!session) return;
+    if (now != may) goal(session, now = may);
+    report(session, took);
+}
+#else
+void host_work(int64_t took, int64_t may) { (void)took; (void)may; }
+#endif
 int host_take(void *to, int w, int h) { return pic_take(to, w, h); }
 void host_hold(int on) { flag(16, on); }
 

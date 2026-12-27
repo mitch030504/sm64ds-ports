@@ -795,6 +795,7 @@ static struct { sem_t go; Thread *t; int y0, y1; } g_help[HELPERS]; static sem_t
 static void *help_main(void *x)
 {
     const long k = (long)x; me = g_help[k].t; me->loose = 1; if (host_on()) win_core(5);
+    host_worker();
     for (;;) { while (sem_wait(&g_help[k].go)) { } const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_post(&g_helped); }
     return NULL;
 }
@@ -815,6 +816,24 @@ void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, 
     win_leave(); for (int k = 0; k < HELPERS; ++k) while (sem_wait(&g_helped)) { } win_enter();
     busy = 0; c->esp += 4;
 }
+#ifdef HOOK_bright_rows
+/* One of those (ctx, y0, y1; it takes them off the stack), a fifth of the game's time at four rows to a DS row: the first row of each DS row is
+   the program's, the others are copies. ctx: +8 the 3D's own mask, +0xc width, +0x10 rows, +0x1a to +0x1c which way (0, 1, 0: the 3D's mask counts, then every row is its own). */
+void HOOK_bright_rows(Cpu *c)
+{
+    const u32 esp = c->esp, self = c->ecx, x = L32(esp + 4), rows = L32(x + 0x10), w = L32(x + 0xc), to = L32(AT_bright);
+    const i32 y0 = (i32)L32(esp + 8), y1 = (i32)L32(esp + 12);
+    static u32 stride;                                      /* written in the function itself: imul esi, eax, N */
+    if (!stride) { u32 k = 0; while (k < 64 && L16(AT_bright_code + k) != 0xF069) ++k; stride = k < 64 ? L32(AT_bright_code + k + 2) : 1; }
+    if (y0 < 0 || y0 >= y1 || !to || (i32)rows < 1 || (i32)w < 1 || w > stride || (!L8(x + 0x1a) && L8(x + 0x1b) && !L8(x + 0x1c))) { ORIG_bright_rows(c); return; }
+    for (i32 y = y0, e; y < y1; y = e) {
+        for (e = y + 1; e < y1 && (u32)e * 192 / rows == (u32)y * 192 / rows; ++e) { }
+        c->esp = esp; c->ecx = self; S32(esp + 4, x); S32(esp + 8, y); S32(esp + 12, y + 1);
+        ORIG_bright_rows(c);
+        for (i32 k = y + 1; k < e; ++k) memcpy(AT(to + (u32)k * stride), AT(to + (u32)y * stride), w);
+    }
+}
+#endif
 
 int main(int argc, char **argv)
 {

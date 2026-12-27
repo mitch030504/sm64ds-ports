@@ -17,6 +17,10 @@ hook strlen _strlen
 # ---- three cores at once (win.c)
 hook parallel_rows ?gx_parallel_rows@ntr@@YAXHHP6AXPAXHH@Z0H@Z
 data par_serial ?g_par_serial@ntr@@3HA
+# which pixels are made brighter or darker: a row for every row of the picture, though the DS has only 192 of them (win.c)
+hook bright_rows ??R<lambda_57a4e6660d8590b7437cd464c7d21f0e>@@QBE@PAXHH@Z
+data bright_code ??R<lambda_57a4e6660d8590b7437cd464c7d21f0e>@@QBE@PAXHH@Z
+data bright ?g_bm@?A0xcc4633ea@@3PAEA
 # A hook that a platform does not write is the game's own function, as if it were not listed: the phone (draw_game.c) has fewer of them than the headset (vr_game.c).
 # ---- the picture: the seam of ntr/gx.h and hal/gpu_raster.h, gpu_present.h
 hook gpu_configure _port_gpu_raster_configure
@@ -126,6 +130,7 @@ data set_filter _host_setting_present_filter
 data chat_typing ?chat_typing@port@@YA_NXZ
 data lobby_typing ?lobby_page_typing@@YAHXZ
 data score_open ?scoreboard_open@@YAHXZ
+data scene_id _port_scene_live_id
 # a text field that reads the keys itself (win_ui.c): a phone's keyboard comes up
 hook code_key ?key_down@?A0x24fb0ac1@@YAHH@Z
 hook name_key ?key_down@?A0x131ba2b8@@YAHH@Z

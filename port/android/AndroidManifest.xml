@@ -31,5 +31,6 @@
         <provider android:name=".Folder" android:authorities="io.github.mitch030504.sm64ds.files" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
         </provider>
+        <profileable android:shell="true"/>        <!-- adb may measure where the time goes -->
     </application>
 </manifest>
