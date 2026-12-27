@@ -30,7 +30,8 @@ static int vr(void) { static int on = -1; if (on < 0) on = host_on() && w2c_port
 enum { VERTEX = 56, TRI = 0xCC, LIST = 1 << 16, PLACE = 197 };          /* GxVertex, GxTriangle; vr_place: 0 world, 1 sky, 2 the screen's; + 4: a rounded model's */
 enum { KEEP_FRAME = 0, KEEP_SCENE = 256, KEEP_RETIRED = 512 };          /* what is handed to the host stands in g_at */
 static u32 g_list[2], g_count[2], g_at; static int g_between;           /* the tick's own, and that of a picture between two ticks */
-static int g_kind, g_next, g_screen, g_wipes[2], g_flat;
+static int g_kind, g_next, g_screen, g_wipes[2];
+static u32 g_flat;                                          /* a scene is drawn, no level: see HOOK_scene_tick */
 static i32 g_view[2][12]; static float g_proj[2], g_up[3] = {0, 1, 0}, g_alpha;
 #define PROJ(k) LF(AT_gx_state + 4 + 4 * (k))
 #define POS(k) LF(AT_gx_state + 0x44 + 4 * (k))
@@ -331,13 +332,15 @@ void HOOK_clip(Cpu *c)
 /* the level loop calls this when everything of the tick is drawn, before the picture is made */
 void HOOK_wipe_render(Cpu *c)
 {
+    if (c->esp > g_flat) g_flat = 0;
     draw_end();
     g_wipes[0] = g_wipes[1];                   /* a hole in a black sheet means nothing to two eyes: the headset darkens by how far it closed */
     g_wipes[1] = L32(AT_wipe_draw) ? 0x1000 - (i32)L32(AT_wipe_scale) / 0x20 : 0;
     ORIG_wipe_render(c);
     level(AT_level_view, L32(AT_cutscene) ? 2 : 1);
 }
-void HOOK_scene_tick(Cpu *c) { const int was = g_flat; g_flat = 1; ORIG_scene_tick(c); g_flat = was; }
+/* g_flat: the stack where the scene began. An online match starts by a jump out of the title's scene into the level loop, and ORIG_scene_tick never comes back: the level loop stands higher */
+void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was; }
 void HOOK_gx_render(Cpu *c) { if (g_flat) level(0, 0); ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
@@ -479,6 +482,7 @@ static void scale4(Cpu *c) { if ((i32)c->eax > 4 && vr()) c->eax = 4; }
 void HOOK_scale(Cpu *c) { ORIG_scale(c); scale4(c); }
 void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); scale4(c); }
 void HOOK_present_enabled(Cpu *c) { MINE(present_enabled) BACKTO(card_ok()); }
+void HOOK_other_pair(Cpu *c) { ORIG_other_pair(c); }                                        /* draw_game.c needs it */
 void HOOK_card_held(Cpu *c) { MINE(card_held) BACKTO(g_kept); }
 void HOOK_card_fade(Cpu *c) { MINE(card_fade) if (g_kept) { g_card.fade = fade256((i32)A(0) * 256); g_card.white = A(1) != 0; } BACKTO(0); }
 void HOOK_card_fade256(Cpu *c) { MINE(card_fade256) if (g_kept) { g_card.fade = fade256((i32)A(0)); g_card.white = A(1) != 0; } BACKTO(0); }

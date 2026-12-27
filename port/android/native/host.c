@@ -37,7 +37,6 @@ void host_start(void)
     setenv("SM64DS_IP_MT", "0", 0);                   /* the pictures between two ticks come through draw_game.c's hooks */
     setenv("SM64DS_PRESENTER", "0", 0);
     setenv("SM64DS_INTERP_FORCE_FIT", "1", 0);        /* never "too slow for pictures between": after a few late ticks the program made none at all. draw_game.c makes fewer */
-    setenv("SM64DS_GHOST_CARD", "0", 0);              /* other players between two ticks: moved by the processor, not by a Direct3D card */
     char root[4200]; snprintf(root, sizeof root, "Z:%s", win_dir); setenv("SM64DS_ASSET_ROOT", root, 0);
     if (access("settings.json", F_OK)) {              /* the first start; from then on the settings page has the word. A finger is the stylus: the pointer stays free */
         FILE *f = fopen("settings.json", "w");

@@ -88,6 +88,7 @@ hook edges ?gx_configure_anti_aliasing@ntr@@YAXH@Z
 hook fill_tri_state ?fill_tri_state@?A0xa005fcac@ntr@@YAXAAUGxTriangle@2@@Z
 hook gx_reset ?gx_reset@ntr@@YAXXZ
 hook gx_render ?gx_render@ntr@@YAXAAUFramebuffer@1@@Z
+hook other_pair ?ip_gpair_facts@?A0xa005fcac@ntr@@YAXABUIpRec@12@0AAUGPair@312@I@Z
 hook between_begin ?gx_interp_begin@ntr@@YAHM@Z
 hook between_end ?gx_interp_end@ntr@@YAXXZ
 hook screen_begin _port_gx_interp_screen_begin

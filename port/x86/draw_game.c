@@ -23,7 +23,8 @@ static u32 own(Cpu *c, void (*f)(Cpu *), int n, const u32 *a)
     return c->eax;
 }
 static u32 g_at;                                            /* what is handed to the host stands there */
-static int g_flat, g_level;                                 /* g_level: the picture that comes is a level's */
+static int g_level;                                         /* the picture that comes is a level's */
+static u32 g_flat;                                          /* a scene is drawn, no level: see HOOK_scene_tick */
 #define PROJ(k) LF(AT_gx_state + 4 + 4 * (k))
 #define POS(k) LF(AT_gx_state + 0x44 + 4 * (k))
 
@@ -45,8 +46,12 @@ void HOOK_smooth_grid(Cpu *c) { if (g_at) S32(AT_smooth_defer, 0); ORIG_smooth_g
 static int g_soft;
 void HOOK_edges(Cpu *c) { g_soft = (i32)A(0) != 0; if (g_at) S32(c->esp + 4, 0); ORIG_edges(c); }
 /* the level loop calls this when everything of the tick is drawn, before the picture is made */
-void HOOK_wipe_render(Cpu *c) { ORIG_wipe_render(c); g_level = 1; }
-void HOOK_scene_tick(Cpu *c) { const int was = g_flat; g_flat = 1; ORIG_scene_tick(c); g_flat = was; }
+void HOOK_wipe_render(Cpu *c) { if (c->esp > g_flat) g_flat = 0; ORIG_wipe_render(c); g_level = 1; }
+/* g_flat: the stack where the scene began. An online match starts by a jump out of the title's scene into the level loop, and ORIG_scene_tick never comes back: the level loop stands higher */
+void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was; }
+/* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
+   online picture off the chip, and then there is none between two ticks */
+void HOOK_other_pair(Cpu *c) { S8(A(2) + 0x14, 0); BACKTO(0); }
 void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
