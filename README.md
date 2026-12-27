@@ -93,7 +93,7 @@ You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every o
 
 1. Download `SM64DS-android.apk` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases) on the phone, open it and allow the installation.
 2. The app fetches Tango's release (100 MB) and asks for your `.nds` file.
-3. It builds the game for your phone. That takes a while, perhaps ten minutes or more, once per version of the game. You can leave the app; it goes on.
+3. It builds the game for your phone. That took about 25 minutes on a virtual phone on a busy PC, once per version of the game. You can leave the app; it goes on.
 4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
 
 What works on the virtual phone:
