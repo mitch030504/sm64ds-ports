@@ -125,6 +125,8 @@ data tick_len ?g_ip_tick_len@@3_JA
 data tick_waits ?g_ip_deferred@@3HA
 data tick_shown ?g_ip_tick_shown@@3HA
 data tick_cost ?g_ip_cost_ms@@3NA
+# when the program last found time to spare within a tick
+data tick_pace ?g_ip_pace_seen@@3_JA
 data set_rate _host_setting_frame_rate
 data set_filter _host_setting_present_filter
 data chat_typing ?chat_typing@port@@YA_NXZ

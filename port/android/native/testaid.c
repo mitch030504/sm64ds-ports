@@ -29,6 +29,7 @@
  *         300-420:@240,600        hold the touch
  *         300-420:stick=0.5,1     left analog stick (+y is up); this plugs in a virtual pad
  *         300-420:look=0.5,1      right analog stick
+ *         300-420:drag=-9,0       a finger turns the camera: so far with every picture
  *         300:pad=A               pad button: A B X Y START BACK LB RB UP DOWN LEFT RIGHT
  *         300:pad2=A, stick2=0,1    the same on a second controller
  *   SM64_HOST_CLOCK=1             the script and the pictures count hundredths of a second since the start instead of pictures
@@ -43,6 +44,7 @@
 #include "host.h"
 #include "testaid.h"
 void host_warp(int x, int y);           /* host_x86.h */
+void host_mouse(int x, int y, int button, int down); void host_mouse_by(int x, int y);           /* touch.h */
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -54,7 +56,7 @@ void host_warp(int x, int y);           /* host_x86.h */
 
 #define TAP 6
 
-enum Kind { K_KEY, K_TOUCH, K_STICK, K_LOOK, K_PAD, K_WIN };
+enum Kind { K_KEY, K_TOUCH, K_STICK, K_LOOK, K_PAD, K_WIN, K_DRAG };
 typedef struct {
     uint32_t from, to;
     enum Kind kind;
@@ -149,6 +151,8 @@ static void parse(const char *script)
             e.button = pad_bit(what + 4);
             if (!e.button) host_fatal("SM64_HOST_SCRIPT: unknown pad button \"%s\"", what + 4);
             g_has_pad |= 1;
+        } else if (sscanf(what, "drag=%d,%d", &e.x, &e.y) == 2) {
+            e.kind = K_DRAG;
         } else if (sscanf(what, "win=%dx%d", &e.x, &e.y) == 2) {
             e.kind = K_WIN;
         } else {
@@ -331,8 +335,10 @@ uint32_t aid_present(const uint32_t *px, int w, int h, int pitch)
         Entry *e = &g_e[i];
         int on = now >= e->from && now < e->to;
         if (e->kind == K_WIN) continue;      /* aid_window */
+        if (e->kind == K_DRAG && on && e->on) host_mouse_by(e->x, e->y);
         if (on == e->on) continue;
         e->on = on;
+        if (e->kind == K_DRAG) host_mouse(-1, -1, 2, on);
         uint32_t at = (uint32_t)(uint16_t)e->x | ((uint32_t)(uint16_t)e->y << 16);
         if (e->kind == K_KEY) push(on ? 0x0100 : 0x0101, (uint32_t)aid_vk_msg(e->vk), on ? 1u : 0xC0000001u);
         if (e->kind == K_TOUCH) {

@@ -326,23 +326,47 @@ void HOOK_present_repeat_skip(Cpu *c) { MINE(present_repeat_skip) BACKTO(0); }
    steps, at once. The row is the slack for a tick that takes longer. */
 void HOOK_tick_picture(Cpu *c)
 {
+    enum { FULL, LEVEL, DRAWN, REFRESH, TURN, ONE, FEWER, REASONS };
+    static int why[REASONS], ticks; static double spent_all, cost_all;        /* the log says once a minute what kept the pictures between away */
+    if (++ticks == 1800) {
+        fprintf(stderr, "[pic] 1800 ticks: %d with all pictures between, %d with fewer; without: not a level %d, drawn already %d, no refresh %d, not our turn %d, no time or one a tick %d; a tick's work %.1f ms, a picture %.1f ms\n",
+            why[FULL], why[FEWER], why[LEVEL], why[DRAWN], why[REFRESH], why[TURN], why[ONE], 1e3 * spent_all / 1800, cost_all / 1800);
+        memset(why, 0, sizeof why); ticks = 0; spent_all = cost_all = 0;
+    }
+    if (g_at && g_level) S64(AT_tick_pace, win_now());                        /* without time to spare lately it would show the tick's picture at once, and never find any on a slow phone */
     ORIG_tick_picture(c);
     int64_t last, period = 0; int waiting;
-    if (!g_at || !g_kept || !g_level || !L32(AT_tick_waits) || !pic_refresh(&last, &period, &waiting) || !x86_call(c, AT_tick_owns, 0, NULL)) return;
+    const int no = !g_at || !g_kept || !g_level ? LEVEL : !L32(AT_tick_waits) ? DRAWN : !pic_refresh(&last, &period, &waiting) ? REFRESH : !x86_call(c, AT_tick_owns, 0, NULL) ? TURN : 0;
+    if (no) { ++why[no]; return; }
     const double len = (double)L64(AT_tick_len) / 1e7, spent = (double)(i64)(win_now() - L64(AT_tick_t0)) / 1e7;
-    const int rate = (int)CALL(c, AT_set_rate);                               /* FrameRate: no more than that, evenly */
-    int n = (int)(len * 1e9 / (double)period + 0.5);
-    if (rate > 0 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);
+    const int rate = (int)CALL(c, AT_set_rate), refreshes = (int)(len * 1e9 / (double)period + 0.5);
+    int n = refreshes;
+    if (rate > 0 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
-    /* The pictures in the row are shown meanwhile: half of that time may be used too. The next tick then starts later and waits less. */
-    const double slack = (double)waiting * (double)period / 2e9;
+    spent_all += spent; cost_all += cost;
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
     host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);
     else if (need < 0.8) g_round = fminf(ROUND_FAR, g_round * 1.005f);
-    if (n < 2 || n > 8 || need * len > len + slack) return;   /* no room: the program's own way */
+    if (n < 2 || n > 8) { ++why[ONE]; pic_hold(1); return; }
+    /* Not enough time for all of them: half as many, each up for twice as long, and so on, by what the last ticks took. One slow tick leaves out its own only. The
+       pictures in the row are shown meanwhile, so half of that time may be used too; the next tick then starts later and waits less. */
+    static int part = 1, good, hold = 1; static double usual;
+    const double room = len + (double)(waiting * hold) * (double)period / 2e9;
+    usual += (spent - usual) / 8;
+#define TAKES(t, k) ((t) + 1.04e-3 * cost * (n / (k) - 1))
+    if (part > n) part = 1;
+    good = part > 1 && TAKES(usual, part / 2) < 0.93 * len ? good + 1 : 0;
+    if (good > 20) { part /= 2; good = 0; }
+    while (part < n && TAKES(usual, part) > len) { part *= 2; good = 0; }
+    int now = part;
+    while (now < n && TAKES(spent, now) > room) now *= 2;
+#undef TAKES
+    ++why[now == 1 ? FULL : now < n ? FEWER : ONE];
+    n = n / now > 1 ? n / now : 1;
+    pic_hold(hold = refreshes / n > 1 ? refreshes / n : 1);
     static int full; full = waiting > 1 ? full + 1 : 0;
-    if (full > 60) { full = 0; --n; }                                         /* two seconds with more in the row than it needs: one less, so what is seen is newer */
+    if (full > 60 && n > 1) { full = 0; --n; }                                /* two seconds with more in the row than it needs: one less, so what is seen is newer */
     for (int k = 1; k < n; ++k) {
         const double at = (double)k / n; u32 a[2]; memcpy(a, &at, 8);
         x86_call(c, AT_tick_alpha, 2, a);

@@ -36,6 +36,7 @@ void host_start(void)
     setenv("SM64DS_PAD_BACKEND", "xinput", 0);        /* the SDL inside the program wants a real Windows */
     setenv("SM64DS_IP_MT", "0", 0);                   /* the pictures between two ticks come through draw_game.c's hooks */
     setenv("SM64DS_PRESENTER", "0", 0);
+    setenv("SM64DS_INTERP_FORCE_FIT", "1", 0);        /* never "too slow for pictures between": after a few late ticks the program made none at all. draw_game.c makes fewer */
     setenv("SM64DS_GHOST_CARD", "0", 0);              /* other players between two ticks: moved by the processor, not by a Direct3D card */
     char root[4200]; snprintf(root, sizeof root, "Z:%s", win_dir); setenv("SM64DS_ASSET_ROOT", root, 0);
     if (access("settings.json", F_OK)) {              /* the first start; from then on the settings page has the word. A finger is the stylus: the pointer stays free */
@@ -130,7 +131,8 @@ void host_mouse(int x, int y, int button, int down)
     }
     pthread_mutex_unlock(&g_lock);
 }
-void host_mouse_by(int x, int y) { host_mouse(g_x + x > 0 ? g_x + x : 0, g_y + y > 0 ? g_y + y : 0, 0, 0); }
+/* may leave the screen: the game puts the pointer back where the drag began, and near an edge there would be no room that way */
+void host_mouse_by(int x, int y) { pthread_mutex_lock(&g_lock); g_x += x; g_y += y; post(0x200, g_buttons, xy()); pthread_mutex_unlock(&g_lock); }
 u32 host_pointer(void) { pthread_mutex_lock(&g_lock); const u32 at = xy(); pthread_mutex_unlock(&g_lock); return at; }
 void host_warp(int x, int y) { pthread_mutex_lock(&g_lock); g_x = x; g_y = y; pthread_mutex_unlock(&g_lock); }
 void host_wheel(int steps) { pthread_mutex_lock(&g_lock); post(0x20A, (u32)(steps * 120) << 16 | g_buttons, xy()); pthread_mutex_unlock(&g_lock); }

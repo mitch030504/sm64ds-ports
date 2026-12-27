@@ -48,13 +48,14 @@ static const uint32_t compose_frag[] =
 /* the 2D of a picture as compose.frag reads it */
 typedef struct { GxBuffer buf; int w, h, name[4], chat[4], whole, masked, code; int holds; uint64_t last; } Over;
 typedef struct { GxScene *s; int holds; uint64_t last; } Scene;
-typedef struct { Scene *scene; Over *over; int dst[4], fade, white; } Picture;
+typedef struct { Scene *scene; Over *over; int dst[4], fade, white, hold; } Picture;
 static Over g_over[12];                                            /* the row, two kept, the one that is up, those being drawn, a new one: 11 */
 static Scene g_scene[12], *g_new;                                   /* g_new: the one just loaded */
 static Picture g_held[3], g_shown;                                  /* gpu_compose's targets; what is up */
 /* The game hands a tick's pictures over all at once; they go up in this order, one at every refresh. A tick has four at 120 Hz. */
 enum { ROW = 5 };
 static Picture g_row[ROW];
+static int g_hold = 1; void pic_hold(int n) { g_hold = n; }             /* the game's thread only */
 static uint32_t g_made; uint32_t pic_made(void) { return __atomic_load_n(&g_made, __ATOMIC_RELAXED); }
 static int g_nrow;                                                  /* g_lock */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;          /* holds, last, g_done, g_row, the refreshes */
@@ -364,11 +365,12 @@ void pic_rate(int hz) { g_hz = hz; }
 /* what the row shows next, once more if the window is a new one; 0: nothing new */
 static int next(Picture *out)
 {
-    static int seen;
+    static int seen, stays;                                            /* so many refreshes more */
     pthread_mutex_lock(&g_lock);
-    const int any = g_nrow > 0, again = seen != g_win_n && g_shown.over;
+    if (stays > 0) --stays;
+    const int any = g_nrow > 0 && (!stays || g_nrow == ROW), again = seen != g_win_n && g_shown.over;
     if (any) {
-        keep(&g_shown, &g_row[0]);
+        keep(&g_shown, &g_row[0]); stays = g_shown.hold;
         for (int k = 1; k < g_nrow; ++k) keep(&g_row[k - 1], &g_row[k]);
         keep(&g_row[--g_nrow], NULL);
     }
@@ -631,7 +633,8 @@ static u32 show(const Picture *p)
     }
     __atomic_add_fetch(&g_made, 1, __ATOMIC_RELAXED);
     late = g_nrow == ROW;
-    keep(&g_row[late ? ROW - 1 : g_nrow++], p);
+    Picture q = *p; q.hold = g_hold;
+    keep(&g_row[late ? ROW - 1 : g_nrow++], &q);
     pthread_mutex_unlock(&g_lock);
     return (u32)((host_clock_ns(0) - t0) / 1000);
 }
