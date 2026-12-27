@@ -1,5 +1,10 @@
 package io.github.mitch030504.sm64ds;
 
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.text.InputType;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -84,13 +89,65 @@ final class Keys {
         }
     }
     private static int triggers;                                  // of gamepads that have them as buttons
-    private static void say() { App.pad(1, true, buttons | hat, Math.max(lt, triggers & 1), Math.max(rt, triggers >> 1), lx, ly, rx, ry); }
+    /** While a menu of the app's own is open the game hears nothing; what is held when it closes counts only after it was let go. */
+    static void menu(boolean on) { menu = on; mute = held(); if (seen) say(); }
+    private static boolean menu, seen; private static int mute;
+    /** Back (Select) held for half a second, or the button with the maker's sign. Let go before that, Back is the game's own. */
+    static Runnable hold;
+    private static final Handler later = new Handler(Looper.getMainLooper());
+    private static boolean waits;
+    private static final Runnable long_ = () -> { waits = false; if (hold != null) hold.run(); };
+    private static void back(boolean down) {
+        if (down) { waits = true; later.postDelayed(long_, 500); return; }
+        later.removeCallbacks(long_);
+        if (!waits) return;
+        waits = false; buttons |= BACK; say();
+        later.postDelayed(() -> { buttons &= ~BACK; say(); }, 90);
+    }
+    /** Which way the d-pad or the left stick points: one of UP, DOWN, LEFT, RIGHT, or 0. */
+    static int way() {
+        int b = held() & (UP | DOWN | LEFT | RIGHT);
+        if (b != 0) return Integer.lowestOneBit(b);
+        return Math.max(Math.abs(lx), Math.abs(ly)) < .6f ? 0 : Math.abs(lx) > Math.abs(ly) ? lx < 0 ? LEFT : RIGHT : ly < 0 ? DOWN : UP;
+    }
+    /** way() as a key that is held says it: at once, and after a while again and again. */
+    static final class Steps {
+        private int was; private long next;
+        int step(int way, long ms) {
+            if (way == was && (way == 0 || ms < next)) return 0;
+            next = ms + (way == was ? 130 : 400); was = way;
+            return way;
+        }
+    }
+    @SuppressWarnings("deprecation")
+    private static Vibrator shaker(InputDevice d) { return Build.VERSION.SDK_INT >= 31 ? d.getVibratorManager().getDefaultVibrator() : d.getVibrator(); }
+    /** strength 1 to 255; false: no gamepad here can */
+    static boolean shake(int strength, int ms) {
+        boolean can = false;
+        for (int i : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(i);
+            if (d == null || d.isVirtual() || !fromPad(d.getSources())) continue;
+            Vibrator v = shaker(d);
+            if (!v.hasVibrator()) continue;
+            can = true;
+            if (ms > 0) v.vibrate(VibrationEffect.createOneShot(ms, v.hasAmplitudeControl() ? Math.max(1, Math.min(255, strength)) : VibrationEffect.DEFAULT_AMPLITUDE));
+        }
+        return can;
+    }
+    private static void say() {
+        if (menu) { App.pad(1, true, 0, 0, 0, 0, 0, 0, 0); return; }
+        mute &= held();
+        App.pad(1, true, held() & ~mute, Math.max(lt, triggers & 1), Math.max(rt, triggers >> 1), lx, ly, rx, ry);
+    }
     /** true: it was a gamepad's. */
     static boolean pad(KeyEvent e) {
         if (!fromPad(e.getSource())) return false;
         int k = e.getKeyCode(), b = bit(k), t = k == KeyEvent.KEYCODE_BUTTON_L2 ? 1 : k == KeyEvent.KEYCODE_BUTTON_R2 ? 2 : 0;
-        if (b == 0 && t == 0) return false;
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        seen = true;
+        if (k == KeyEvent.KEYCODE_BUTTON_MODE && hold != null) { if (down && e.getRepeatCount() == 0) hold.run(); return true; }
+        if (b == 0 && t == 0) return false;
+        if (b == BACK && hold != null) { if (!down || e.getRepeatCount() == 0) back(down); return true; }
         buttons = down ? buttons | b : buttons & ~b;
         triggers = down ? triggers | t : triggers & ~t;
         say();
@@ -103,6 +160,7 @@ final class Keys {
     }
     static boolean pad(MotionEvent e) {
         if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK || e.getActionMasked() != MotionEvent.ACTION_MOVE) return false;
+        seen = true;
         lx = axis(e, MotionEvent.AXIS_X); ly = -axis(e, MotionEvent.AXIS_Y);
         rx = axis(e, MotionEvent.AXIS_Z); ry = -axis(e, MotionEvent.AXIS_RZ);
         lt = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE));
@@ -117,7 +175,7 @@ final class Keys {
         for (int i : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(i); if (d != null && !d.isVirtual() && fromPad(d.getSources())) { say(); return; } }
         padGone();
     }
-    static void padGone() { buttons = hat = triggers = 0; lt = rt = lx = ly = rx = ry = 0; App.pad(1, false, 0, 0, 0, 0, 0, 0, 0); }
+    static void padGone() { later.removeCallbacks(long_); waits = seen = false; buttons = hat = triggers = 0; lt = rt = lx = ly = rx = ry = 0; App.pad(1, false, 0, 0, 0, 0, 0, 0, 0); }
 
     // ---- the phone's keyboard: what it writes, letter by letter, also when it changes its mind about a word
     static InputConnection typing(View v, EditorInfo i, final Typed to) {

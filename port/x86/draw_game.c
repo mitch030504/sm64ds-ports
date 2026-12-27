@@ -324,8 +324,25 @@ void HOOK_present_repeat_skip(Cpu *c) { MINE(present_repeat_skip) BACKTO(0); }
 /* EVERY REFRESH A PICTURE OF ITS OWN. After a tick's work the program draws the pictures between two ticks when it finds a moment for one, each for that moment:
    two to four of them, at uneven steps. The screen takes one from the row (picture.c) at every refresh, so here a tick makes as many as it has refreshes, at even
    steps, at once. The row is the slack for a tick that takes longer. */
+/* What shakes the game's camera is felt in a gamepad, as hard as it shakes, and a blow is: as in vr_game.c. The game itself never asks for it. */
+void HOOK_shake(Cpu *c)
+{
+    const u32 now = c->ecx + 0x134;
+    const i32 was = (i32)L32(now);
+    ORIG_shake(c);
+    if ((i32)L32(now) > was) host_shake(fminf(1, 0.8f * (float)(i32)L32(now) / 0xC000), 0.15f);
+}
+static void hurt_feel(void)                                 /* not the breath that runs out under water, which goes in small steps */
+{
+    static i32 was;
+    const u32 me = L8(AT_me);
+    const i32 now = me < 16 ? (i16)L16(AT_health + 2 * me) : 0;
+    if (was - now >= 0x100) host_shake(0.7f, 0.2f);
+    was = now;
+}
 void HOOK_tick_picture(Cpu *c)
 {
+    hurt_feel();
     enum { FULL, LEVEL, DRAWN, REFRESH, TURN, ONE, FEWER, REASONS };
     static int why[REASONS], ticks; static double spent_all, cost_all;        /* the log says once a minute what kept the pictures between away */
     if (++ticks == 1800) {

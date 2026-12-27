@@ -36,6 +36,10 @@ final class App {
     /** Something is to be written in the launcher, so far down in its picture; 0 not. */
     static native boolean home();
     static native int writing();
+    /** Where the launcher's d-pad is: middle x, y, width, height, and 1 on a slider. The answer goes up with every step. */
+    static native int aim(int[] to);
+    /** Once more, after it failed. */
+    static native void retry();
     static native void event(int message, int w, int l);
     /** from: 0 the controls on the screen, 1 a gamepad. Buttons as XInput has them, +y up. */
     static native void pad(int from, boolean on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry);
@@ -76,22 +80,26 @@ final class App {
             @Override public void onEvent(int what, String name) {
                 if (name == null) return;
                 File f = new File(dir, name);
-                ContentResolver r = a.getContentResolver();
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(MediaStore.MediaColumns.MIME_TYPE, type); v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                Uri u = f.length() > 0 ? r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) : null;
-                if (u == null) return;
-                try (InputStream in = new FileInputStream(f); OutputStream out = r.openOutputStream(u)) {
-                    byte[] b = new byte[1 << 16];
-                    for (int n; (n = in.read(b)) > 0;) out.write(b, 0, n);
-                } catch (IOException e) { r.delete(u, null, null); return; }             // it stays where it was written
-                v.clear(); v.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                r.update(u, v, null, null);
-                f.delete();
+                if (give(a, f, name, type)) f.delete();                                   // else it stays where it was written
             }
         };
         o.startWatching();
         return o;
+    }
+    /** A copy of the file in the phone's Downloads. */
+    static boolean give(Activity a, File f, String name, String type) {
+        ContentResolver r = a.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(MediaStore.MediaColumns.MIME_TYPE, type); v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri u = f.length() > 0 ? r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) : null;
+        if (u == null) return false;
+        try (InputStream in = new FileInputStream(f); OutputStream out = r.openOutputStream(u)) {
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0;) out.write(b, 0, n);
+        } catch (IOException e) { r.delete(u, null, null); return false; }
+        v.clear(); v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        r.update(u, v, null, null);
+        return true;
     }
 
     /** Nothing of Android's own over the picture, until somebody swipes from the edge. */

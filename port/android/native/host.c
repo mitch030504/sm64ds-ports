@@ -156,6 +156,11 @@ void host_menu(int on) { flag(2, on); }
 void host_typing(int on) { flag(4, on); }
 void host_level(int on) { flag(1, on); }
 void host_buttons(int on) { flag(32, on); }
+void host_shake(float strength, float seconds)
+{
+    char t[32]; snprintf(t, sizeof t, "%d %d", (int)(strength * 255), (int)(seconds * 1000));
+    if (host_ask) host_ask("shake ", t);
+}
 /* Android sees a core that is busy for part of a tick and clocks it low, and then pictures are left out for want of time. So it is told what a tick took (Android 13 and newer). */
 static int32_t g_worker[8]; static size_t g_workers;
 void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)gettid(); pthread_mutex_unlock(&g_lock); }

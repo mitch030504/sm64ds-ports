@@ -18,6 +18,7 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Platform.Storage.FileIO;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Avalonia;
 
@@ -25,7 +26,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
 {
     const int W = 1440, H = 1080, Pictures = 4096, Events = 64;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    static uint* link;                       // Link in link.h: 0 front, 1 serial, 2 taken, 3 in, 4 out, 5 text, 6 screen, from 8 on the events
+    static uint* link;                       // Link in link.h: 0 front, 1 serial, 2 taken, 3 in, 4 out, 5 text, 6 screen, 7 home, from 8 on the events, behind them 4 for Go
     static MethodInfo[] calls = Array.Empty<MethodInfo>();
     static object? shown;
     static string before = "";
@@ -86,6 +87,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
                 if (e[0] == 0x10) { life.Shutdown(); return; }
                 Input(all[^1], e[0], e[1], e[2]);
             }
+            Follow(all[^1]);
             Volatile.Write(ref link[5], Writing(all[^1]));
             Volatile.Write(ref link[7], all.Count == 1 && Home(all[0]) ? 1u : 0u);
             Draw(all);
@@ -157,6 +159,11 @@ public static unsafe class AvaloniaX11PlatformExtensions
         var at = new Point(((l & 0xFFFF) - x0) / s, ((l >> 16) - y0) / s);
         switch (message)
         {
+            case 0x300: Go(w, a, at); return;
+            case 0x200 or 0x240 when !aimedAt.Contains(at): aimed = null; break;       // a finger, or the stick
+        }
+        switch (message)
+        {
             case 0x200: Call(w, "MouseMove", at, held); break;
             case 0x201: Call(w, "MouseMove", at, held); held |= RawInputModifiers.LeftMouseButton; Call(w, "MouseDown", at, MouseButton.Left, held); break;
             case 0x202: held &= ~RawInputModifiers.LeftMouseButton; Call(w, "MouseUp", at, MouseButton.Left, held); break;
@@ -171,6 +178,70 @@ public static unsafe class AvaloniaX11PlatformExtensions
         if (message is >= 0x200 and <= 0x202) last = at;
     }
     static Point last;
+
+    // ---- a gamepad's d-pad: from where it is to the next thing that can be pressed that way
+    static bool Pressable(Control c) => c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Bounds.Width > 3 && c.Bounds.Height > 3 &&
+        (c is Button or ToggleSwitch or ComboBox or ComboBoxItem or TextBox or Slider or ListBoxItem or TabItem or MenuItem || c.GetType().Name.EndsWith("Button") || (c is not (Window or ScrollViewer or ItemsControl) && c.IsSet(InputElement.CursorProperty) && c.Cursor?.ToString() == "Hand"));
+    static Rect? Box(Control c, Window w) => c.TranslatePoint(default, w) is { } p && c.TranslatePoint(new Point(c.Bounds.Width, c.Bounds.Height), w) is { } q ? new Rect(p, q) : null;        // some pages are drawn smaller
+    static bool Seen(Control c, Rect r, Window w) => w.InputHitTest(r.Center) is Visual hit && (hit == c || c.IsVisualAncestorOf(hit) || hit.IsVisualAncestorOf(c) && hit.GetVisualChildren().Contains(c));
+    static void Go(Window w, uint way, Point at)
+    {
+        double dx = way == 0 ? -1 : way == 2 ? 1 : 0, dy = way == 1 ? -1 : way == 3 ? 1 : 0;
+        var all = w.GetVisualDescendants().OfType<Control>().Where(Pressable).ToList();
+        all.RemoveAll(c => c.GetVisualAncestors().OfType<Control>().Any(all.Contains));       // a slider's own small buttons
+        var boxes = all.Select(c => (c, r: Box(c, w))).Where(x => x.r != null).Select(x => (x.c, r: x.r!.Value)).ToList();
+        var here = boxes.FirstOrDefault(x => x.r.Contains(at) && Seen(x.c, x.r, w));
+        if (way > 3)                                                                           // what stands here now, or nearest; not the window's own two buttons, all there is while a page still opens
+        {
+            var near = here.c != null ? here : boxes.Where(x => x.r.Center.Y > w.ClientSize.Height * .06).OrderBy(x => Math.Pow(x.r.Center.X - at.X, 2) + Math.Pow(x.r.Center.Y - at.Y, 2)).FirstOrDefault(x => Seen(x.c, x.r, w));
+            if (near.c != null) Aim(w, near.c, near.r);
+            return;
+        }
+        if (here.c is Slider s && dx != 0)
+        {
+            var step = s.IsSnapToTickEnabled && s.TickFrequency > 0 ? s.TickFrequency : (s.Maximum - s.Minimum) / 20;
+            s.Value = Math.Clamp(s.Value + dx * step, s.Minimum, s.Maximum);
+            Aim(w, here.c, here.r); return;
+        }
+        var from = here.c != null ? here.r : new Rect(at, new Size(1, 1));
+        // how far on, and how far beside it, which counts more: a row is walked along before it is left
+        double Cost(Rect r)
+        {
+            double on = dx != 0 ? (dx > 0 ? r.Left - from.Right : from.Left - r.Right) : dy > 0 ? r.Top - from.Bottom : from.Top - r.Bottom;
+            double mid = dx != 0 ? (r.Center.X - from.Center.X) * dx : (r.Center.Y - from.Center.Y) * dy;
+            double side = dx != 0 ? Math.Max(0, Math.Max(r.Top - from.Bottom, from.Top - r.Bottom)) : Math.Max(0, Math.Max(r.Left - from.Right, from.Left - r.Right));
+            double off = dx != 0 ? Math.Abs(r.Center.Y - from.Center.Y) : Math.Abs(r.Center.X - from.Center.X);
+            return mid < 4 || on < -Math.Min(dx != 0 ? r.Width : r.Height, dx != 0 ? from.Width : from.Height) / 2 ? double.MaxValue : Math.Max(on, 0) + 3 * side + .2 * off;
+        }
+        foreach (var x in boxes.Where(x => x.c != here.c).Select(x => (x.c, x.r, cost: Cost(x.r))).Where(x => x.cost < double.MaxValue).OrderBy(x => x.cost))
+        {
+            if (Seen(x.c, x.r, w)) { Aim(w, x.c, x.r); return; }
+            if (x.c.FindAncestorOfType<ScrollViewer>() is not { } list || Box(list, w) is not { } view || !Seen(list, view, w)) continue;       // below the edge of its list: the list rolls
+            x.c.BringIntoView(); w.UpdateLayout();
+            if (Box(x.c, w) is { } now && Seen(x.c, now, w)) { Aim(w, x.c, now); return; }
+        }
+    }
+    // the button it stood on moves, or its page has gone: then to what stands there now
+    static Control? aimed;
+    static Rect aimedAt;
+    static long followed;
+    static void Follow(Window w)
+    {
+        if (aimed == null || held != RawInputModifiers.None || Environment.TickCount64 - followed < 100) return;
+        followed = Environment.TickCount64;
+        if (!aimed.IsEffectivelyVisible || TopLevel.GetTopLevel(aimed) != w || Box(aimed, w) is not { } r || !Seen(aimed, r, w)) Go(w, 4, aimedAt.Center);
+        else if (r != aimedAt) Aim(w, aimed, r);
+    }
+    static void Aim(Window w, Control c, Rect r)
+    {
+        aimed = c; aimedAt = r;
+        var (s, x0, y0) = Place(w);
+        uint Two(double a, double b) => (uint)Math.Clamp(a, 0, W - 1) | (uint)Math.Clamp(b, 0, H - 1) << 16;
+        var to = link + 8 + Events * 4;
+        to[1] = Two(r.Center.X * s + x0, r.Center.Y * s + y0); to[2] = Two(r.Width * s, r.Height * s); to[3] = c is Slider ? 1u : 0u;
+        Volatile.Write(ref to[0], to[0] + 1);
+        Call(w, "MouseMove", last = r.Center, held);                 // it lights up as under a mouse
+    }
 
     // a Windows key number (keys.c)
     static void Key(Window w, uint vk, bool down)

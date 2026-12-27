@@ -84,7 +84,7 @@ It does not run in Venture, which cannot start other programs for an app. On a S
 
 This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on one real phone and on virtual ones on a PC:
 
-- Galaxy S25 Edge, Android 17: it builds the game in about 3 minutes; signing in and Adventure Online on Tango's server work. **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
+- Galaxy S25 Edge, Android 17: it builds the game in about 3 minutes and draws 110 to 120 pictures a second in the castle garden; signing in and Adventure Online on Tango's server work. **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
 - Android 16 with a PC processor: everything in the list below.
 - Android 10 with a PC processor: first start, building the game, launcher, a new file, sound and typing.
 - Android 15 with the app for real phones (ARM), through a slow translation: the launcher starts and unpacks your `.nds` file. A level with touch and sound ran only in a test copy, because that translation cannot do something the game needs. Building the game was not tried there.
@@ -98,14 +98,16 @@ You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every o
 3. It builds the game for your phone. That took about 3 minutes on a Galaxy S25 Edge and takes longer on slower phones, once per version of the game. You can leave the app; it goes on.
 4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
 
-What works on the virtual phone:
+What works:
 
 - The launcher: settings, mods from the catalogue and from a file, videos, changelog, updates of the game
-- Every control by touch. The **≡** button at the top has the rest: photo mode, map, save states, keyboard, and moving, resizing and hiding the buttons. Gamepad, keyboard and mouse work too
+- Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place
+- Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
+- **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
 - VS, co-op and chat in a private room on Tango's server, together with Tango's own Windows game 1.3.9. Adventure Online and parties only on a private server
 
-Not tried: signing in to the end, Android 11 to 14. Tango has switched voice chat off in the game. It cannot be in the Play Store, and removing the app removes your saves with it.
+All of it was tried on the virtual phone; touch, the launcher, the menus and the backup also on the real one. Not tried: a real gamepad (a simulated one was), VS and co-op on the real phone, Android 11 to 14. Tango has switched voice chat off in the game. It cannot be in the Play Store, and removing the app removes your saves with it: back them up first.
 `port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
 
 ## Controls in VR

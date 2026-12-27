@@ -33,8 +33,8 @@ final class Controls extends View {
         new Knob("stick", "", "", STICK, 0, 1, 120, 115, 62, true),
         new Knob("a", "A", "jump", Keys.A, 1, 1, 76, 92, 38, true),
         new Knob("b", "B", "punch", Keys.B, 1, 1, 162, 66, 33, true),
-        new Knob("rt", "RT", "crouch", RT, 1, 1, 66, 184, 33, true),
-        new Knob("y", "Y", "look", Keys.Y, 1, 1, 150, 150, 25, true),
+        new Knob("rt", "RT", "crouch", RT, 1, 1, 100, 184, 33, true),
+        new Knob("y", "Y", "look", Keys.Y, 1, 1, 166, 146, 25, true),
         new Knob("lt", "LT", "camera", LT, 1, 1, 232, 50, 25, true),
         new Knob("start", "II", "", Keys.START, 1, 0, 150, 30, 20, true),
         new Knob("more", "\u2261", "", MORE, 0, 0, 170, 30, 20, true),
@@ -56,6 +56,8 @@ final class Controls extends View {
     private final float d;
     private float left, top, right, bottom;                  // where no camera's hole and no round corner is
     private int alpha, state;
+    private float speed;                                    // of the camera under a finger, 1 as it always was
+    private boolean fixed, shakes;                          // the stick stays in its place; a gamepad may shake
     private boolean padUsed, shownInMenus, edit;
     private Knob chosen;
     private PopupWindow panel;
@@ -75,11 +77,11 @@ final class Controls extends View {
         kept = g.getSharedPreferences("controls", 0);
         line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(1.5f * d);
         text.setTextAlign(Paint.Align.CENTER); text.setFakeBoldText(true); text.setShadowLayer(2 * d, 0, 0, Color.argb(200, 20, 24, 40));
-        alpha = kept.getInt("alpha", 55);
-        for (Knob k : knobs) read(k);
+        read();
         setContentDescription("The game");
         setFocusable(true); setFocusableInTouchMode(true); setDefaultFocusHighlightEnabled(false);       // a held mouse is only told to the view with the focus
     }
+    private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); for (Knob k : knobs) read(k); }
     private void read(Knob k) {
         k.on = kept.getBoolean(k.id + ".on", k.usual); k.scale = kept.getFloat(k.id + ".scale", 1);
         k.ownX = kept.contains(k.id + ".x") ? (Float) kept.getFloat(k.id + ".x", 0) : null; k.ownY = kept.contains(k.id + ".y") ? (Float) kept.getFloat(k.id + ".y", 0) : null;
@@ -136,9 +138,15 @@ final class Controls extends View {
         if (k.bit == CHAT || k.bit == PARTY) return online() && level();
         return level() || shownInMenus;
     }
-    void pad(boolean on) { if (padUsed != on) { padUsed = on; letGo(); invalidate(); } }
+    void pad(boolean on) {
+        if (padUsed == on) return;
+        padUsed = on; letGo(); invalidate();
+        if (on && !kept.getBoolean("told", false)) { kept.edit().putBoolean("told", true).apply(); game.say("Hold Back (Select) on the gamepad for the menu"); }
+    }
+    void shake(int strength, int ms) { if (padUsed && shakes) Keys.shake(strength, ms); }
 
     void step(int now) {
+        steer();
         if (now != state) {
             boolean was = level(), wasPage = page();
             state = now;
@@ -189,9 +197,9 @@ final class Controls extends View {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             if (hit.bit <= RT) tell();
             invalidate();
-        } else if (there(knobs[0]) && knobs[0].finger < 0 && (level() ? x < getWidth() * .4f && y > getHeight() * .3f : Math.hypot(x - knobs[0].x, y - knobs[0].y) < knobs[0].r * 1.4f)) {
+        } else if (there(knobs[0]) && knobs[0].finger < 0 && (level() && !fixed ? x < getWidth() * .4f && y > getHeight() * .3f : Math.hypot(x - knobs[0].x, y - knobs[0].y) < knobs[0].r * 1.4f)) {
             knobs[0].finger = id;                                 // the stick stands where the thumb comes down
-            stickX = level() ? x : knobs[0].x; stickY = level() ? y : knobs[0].y;
+            stickX = level() && !fixed ? x : knobs[0].x; stickY = level() && !fixed ? y : knobs[0].y;
             moved(id, x, y);
         } else if (level()) {
             if (look >= 0) return;
@@ -213,7 +221,7 @@ final class Controls extends View {
         } else if (id == look) {
             if (!drags && Math.hypot(x - lookX, y - lookY) > 8 * d) { drags = true; lookX = x; lookY = y; App.mouse(-1, -1, 2, true); }
             else if (drags) {                                             // the PC's right mouse button. The game puts the pointer back after every look, so it wants to know how far, not where
-                float step = d / 2.5f;                                    // half a phone's width turns round: a mouse's own scale is made for a desk
+                float step = d / 2.5f / speed;                                    // half a phone's width turns round: a mouse's own scale is made for a desk
                 int dx = Math.round((x - lookX) / step), dy = Math.round((y - lookY) / step);
                 lookX += dx * step; lookY += dy * step;
                 if (dx != 0 || dy != 0) App.mouseBy(dx, dy);
@@ -222,11 +230,20 @@ final class Controls extends View {
             float r = knobs[0].r, n;
             thumbX = x - stickX; thumbY = y - stickY;
             if ((n = (float) Math.hypot(thumbX, thumbY)) > r) {      // the stick comes along, so that turning round is as short as it was
-                stickX += thumbX * (1 - r / n) * .6f; stickY += thumbY * (1 - r / n) * .6f;
+                if (!fixed) { stickX += thumbX * (1 - r / n) * .6f; stickY += thumbY * (1 - r / n) * .6f; }
                 thumbX *= r / n; thumbY *= r / n;
             }
             tell();
             invalidate();
+        } else for (Knob k : knobs) if (k.finger == id && k.bit <= RT) {       // a thumb slides from one button to the next; beside them all it keeps the last
+            for (Knob o : knobs) if (o != k && o.bit <= RT && o.finger < 0 && there(o) && Math.hypot(x - o.x, y - o.y) < o.r) {
+                k.finger = -1; o.finger = id;
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                tell();
+                invalidate();
+                return;
+            }
+            return;
         }
     }
     private void up(int id, float x, float y, long time) {
@@ -311,9 +328,34 @@ final class Controls extends View {
     }
 
     // ---- the panel behind the three lines
+    /** Opens it, or closes it: Back held on a gamepad. */
+    void menu() { if (panel != null) { if (edit) done(); else panel.dismiss(); } else more(); }
+    private final java.util.ArrayList<Button> items = new java.util.ArrayList<>();
+    private int at, columns, wasHeld; private final Keys.Steps steps = new Keys.Steps();
+    /** A gamepad in the panel: d-pad or left stick, A, and B to leave. */
+    private void steer() {
+        int b = Keys.held(), fresh = b & ~wasHeld, way = steps.step(panel == null ? 0 : Keys.way(), android.os.SystemClock.uptimeMillis());
+        wasHeld = b;
+        if (panel == null || items.isEmpty()) return;
+        if (way != 0) {
+            int to = at < 0 ? 0 : at + (way == Keys.LEFT ? -1 : way == Keys.RIGHT ? 1 : way == Keys.UP ? -columns : columns);
+            if (to >= 0 && to < items.size()) mark(to);
+        } else if ((fresh & Keys.A) != 0 && at >= 0) items.get(at).performClick();
+        else if ((fresh & Keys.B) != 0) menu();
+    }
+    private void mark(int to) {
+        if (at >= 0 && at < items.size()) items.get(at).setForeground(null);
+        at = to;
+        if (at < 0) return;
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setStroke((int) (3 * d), Color.rgb(255, 200, 40)); ring.setCornerRadius(6 * d);
+        Button b = items.get(at);
+        b.setForeground(ring);
+        b.post(() -> b.requestRectangleOnScreen(new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight())));
+    }
+    private GridLayout grid(int wide) { GridLayout g = new GridLayout(getContext()); g.setColumnCount(columns = wide); items.clear(); at = -1; return g; }
     private void more() {
-        GridLayout g = new GridLayout(getContext());
-        g.setColumnCount(3);
+        GridLayout g = grid(3);
         add(g, "Keyboard", () -> game.keyboard());
         if (!level()) add(g, shownInMenus ? "Hide the buttons" : "Show the buttons", () -> { shownInMenus = !shownInMenus; letGo(); });
         key(g, "Change the camera", 'V');
@@ -329,7 +371,8 @@ final class Controls extends View {
         }
         key(g, "Speed and place", 0x72);
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
-        add(g, "Move the buttons", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
+        if (Keys.shake(0, 0)) add(g, shakes ? "Rumble off" : "Rumble on", () -> { kept.edit().putBoolean("shakes", shakes = !shakes).apply(); if (shakes) Keys.shake(180, 200); });
+        add(g, "Buttons, stick, camera speed", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);
     }
@@ -346,6 +389,7 @@ final class Controls extends View {
         GridLayout.LayoutParams l = new GridLayout.LayoutParams();
         l.width = (int) ((edit ? 92 : 170) * d); l.setGravity(Gravity.FILL);
         g.addView(b, l);
+        items.add(b);
     }
     private void open(GridLayout g, int where) {
         ScrollView s = new ScrollView(getContext());
@@ -355,23 +399,28 @@ final class Controls extends View {
         if (panel != null) panel.dismiss();
         PopupWindow p = panel = new PopupWindow(s, -2, -2, false);
         p.setOutsideTouchable(!edit);                              // a touch beside it closes it
-        p.setOnDismissListener(() -> { if (panel == p) panel = null; });
+        p.setOnDismissListener(() -> { if (panel == p) { panel = null; Keys.menu(false); } });
+        Keys.menu(true);
+        if (padUsed) mark(0);
         p.showAtLocation(this, where, 0, 0);
     }
 
     // ---- moving the buttons
     private void editor() {
-        GridLayout g = new GridLayout(getContext());
-        g.setColumnCount(6);
+        GridLayout g = grid(5);
         add(g, "Smaller", () -> size(.9f));
         add(g, "Larger", () -> size(1 / .9f));
         add(g, "On / off", () -> { if (chosen != null && chosen.bit != MORE) { chosen.on = !chosen.on; keep(chosen); invalidate(); } });
         add(g, "Fainter", () -> { kept.edit().putInt("alpha", alpha = Math.max(15, alpha - 10)).apply(); game.say(alpha + " %"); });
         add(g, "Clearer", () -> { kept.edit().putInt("alpha", alpha = Math.min(100, alpha + 10)).apply(); game.say(alpha + " %"); });
+        add(g, "Camera slower", () -> speed(speed / 1.2f));
+        add(g, "Camera faster", () -> speed(speed * 1.2f));
+        add(g, fixed ? "Let the stick follow" : "Keep the stick still", () -> { kept.edit().putBoolean("fixed", fixed = !fixed).apply(); game.say(fixed ? "The stick stays where it is" : "The stick comes to your thumb"); editor(); });
+        add(g, "As it was", () -> { kept.edit().clear().putBoolean("told", true).apply(); read(); chosen = null; place(); editor(); });
         add(g, "Done", this::done);
-        add(g, "As it was", () -> { kept.edit().clear().apply(); alpha = 55; for (Knob k : knobs) read(k); chosen = null; place(); });
         open(g, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     }
+    private void speed(float to) { kept.edit().putFloat("speed", speed = Math.max(.25f, Math.min(3, to))).apply(); game.say("Camera " + Math.round(speed * 100) + " %"); }
     private void size(float by) { if (chosen != null) { chosen.scale = Math.max(.6f, Math.min(2.2f, chosen.scale * by)); keep(chosen); place(); } }
     private void done() { edit = false; chosen = null; if (panel != null) panel.dismiss(); place(); }
     private float offX, offY;

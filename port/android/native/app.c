@@ -290,10 +290,10 @@ static int prepare(void)
     unlink(log);
     tell("Getting the launcher ready", -1, 0);
     snprintf(p, sizeof p, "%s/launcher", g_in);
-    if (make("fit.py", kit, p)) { tell("The launcher could not be made ready for Android. translate.log says more.", -3, 0); return -1; }
+    if (make("fit.py", kit, p)) { tell("The launcher could not be made ready for Android.", -3, 0); return -1; }
     snprintf(p, sizeof p, "%s/game", g_in);
     tell("Building the game for this phone. Only once per version, but it takes a while. You can leave the app, it goes on.", 0, 0);
-    if (make("translate.py", kit, p)) { tell("The game could not be built. translate.log says more.", -3, 0); return -1; }
+    if (make("translate.py", kit, p)) { tell("The game could not be built.", -3, 0); return -1; }
     snprintf(q, sizeof q, "%s/sm64ds", kit); program("x_play", q);
     snprintf(q, sizeof q, "%s/bin", g_in); mkdir(q, 0700);
     snprintf(q, sizeof q, "%s/bin/xdg-open", g_in); program("x_play", q);
@@ -347,6 +347,10 @@ static int asked(const char *dir, const char *name, char *line, size_t n)
     return r;
 }
 
+/* after a failure: until the player says "Try again" */
+static volatile int g_retry;
+static void retried(void) { g_retry = 0; while (!g_retry) usleep(100000); }
+
 static void *launcher_run(void *x)
 {
     (void)x;
@@ -356,10 +360,15 @@ static void *launcher_run(void *x)
     const char *dir = getenv("SM64DS_SCREEN");
     for (const char **n = (const char *[]){"play", "again", "open", "pick", "out", "screen", NULL}; *n; ++n) { snprintf(p, sizeof p, "%s/%s", dir, *n); unlink(p); }
     snprintf(p, sizeof p, "%s/screen", dir);
-    int f = open(p, O_RDWR | O_CREAT, 0600);
-    Link *const link = f >= 0 && !ftruncate(f, LINK_SIZE) ? mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED;
-    if (link == MAP_FAILED) { tell("There is not enough free space.", -3, 0); return NULL; }
-    close(f);
+    int f;
+    Link *link;
+    for (;;) {
+        f = open(p, O_RDWR | O_CREAT, 0600);
+        link = f >= 0 && !ftruncate(f, LINK_SIZE) ? mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED;
+        if (f >= 0) close(f);
+        if (link != MAP_FAILED) break;
+        tell("There is not enough free space.", -3, 0); retried();
+    }
     link->screen = g_screen;
     snprintf(p, sizeof p, "%s/pad", dir);
     g_pads = open(p, O_RDWR | O_CREAT | O_TRUNC, 0600);            /* the gamepad, for the page where buttons are chosen: winlibs.c */
@@ -374,7 +383,7 @@ static void *launcher_run(void *x)
         return NULL;
     }
     for (;;) {
-        if (prepare()) return NULL;
+        if (prepare()) { retried(); continue; }
         tell("Tango's launcher starts", -1, 1);
         const long long was = changed();
         const uint32_t before = atomic_load(&link->serial);
@@ -402,8 +411,8 @@ static void *launcher_run(void *x)
         g_drawn = 0;
         fprintf(stderr, "[app] the launcher ended: %x\n", st);
         if (changed() != was) continue;                             /* an update: all of it again with the new version */
-        if (st) tell("Tango's launcher stopped by itself. launcher.log says more.", -3, 0); else order("end", "");
-        return NULL;
+        if (!st) { order("end", ""); return NULL; }
+        tell("Tango's launcher stopped by itself.", -3, 0); retried();
     }
 }
 
@@ -449,6 +458,15 @@ static jint picture(JNIEnv *e, jclass c, jobject bitmap)
     return 2;
 }
 static jboolean home(JNIEnv *e, jclass c) { (void)e; (void)c; return g_link && g_drawn && atomic_load(&g_link->home); }
+static jint aim(JNIEnv *e, jclass c, jintArray to)
+{
+    (void)c;
+    if (!g_link || !g_drawn) return 0;
+    const uint32_t at = atomic_load(&g_link->aim_at), size = atomic_load(&g_link->aim_size);
+    (*e)->SetIntArrayRegion(e, to, 0, 5, (const jint[]){(jint)(at & 0xFFFF), (jint)(at >> 16), (jint)(size & 0xFFFF), (jint)(size >> 16), (jint)atomic_load(&g_link->aim_slides)});
+    return (jint)atomic_load(&g_link->aims);
+}
+static void retry(JNIEnv *e, jclass c) { (void)e; (void)c; g_retry = 1; }
 static jint writing(JNIEnv *e, jclass c) { (void)e; (void)c; return g_link && g_drawn ? (jint)atomic_load(&g_link->text) : 0; }
 static void event(JNIEnv *e, jclass c, jint m, jint w, jint l)      /* from one thread only */
 {
@@ -505,7 +523,7 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *none)
     if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6)) return -1;
     static const JNINativeMethod it[] = {
         {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "()Ljava/lang/String;", (void *)said}, {"far", "()I", (void *)far},
-        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"home", "()Z", (void *)home}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
+        {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"aim", "([I)I", (void *)aim}, {"retry", "()V", (void *)retry}, {"home", "()Z", (void *)home}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
         {"press", "(IZ)V", (void *)press}, {"letter", "(I)V", (void *)letter}, {"mouse", "(IIIZ)V", (void *)mouse}, {"mouseBy", "(II)V", (void *)mouse_by}, {"wheel", "(I)V", (void *)wheel}, {"away", "(Z)V", (void *)away}, {"quit", "()V", (void *)quit}, {"pasted", "(Ljava/lang/String;)V", (void *)pasted}, {"state", "()I", (void *)state}};
     const jclass c = (*e)->FindClass(e, "io/github/mitch030504/sm64ds/App");
     return c && !(*e)->RegisterNatives(e, c, it, sizeof it / sizeof *it) ? JNI_VERSION_1_6 : -1;

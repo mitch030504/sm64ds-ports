@@ -2,6 +2,7 @@ package io.github.mitch030504.sm64ds;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -49,12 +50,13 @@ import java.util.zip.ZipInputStream;
 
 /** Tango's launcher on the screen, and words with a bar as long as there is none. */
 public final class Main extends Activity implements Choreographer.FrameCallback {
-    private static final int ROM = 1, MOD = 2;
+    private static final int ROM = 1, MOD = 2, KEEP = 3, BACK = 4;
     private Desk desk;
     private LinearLayout words;
     private TextView say;
     private ProgressBar bar;
-    private Button choose;
+    private Button choose, menu;
+    private LinearLayout failed;
     private boolean shown;
     private String lastSaid = "";
     private int frames;
@@ -86,8 +88,22 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         m.topMargin = (int) (24 * d);
         words.addView(choose, m);
+        failed = new LinearLayout(this);
+        failed.setGravity(Gravity.CENTER);
+        for (int k = 0; k < 2; k++) {
+            Button b2 = new Button(this);
+            b2.setText(k == 0 ? "Try again" : "What went wrong");
+            b2.setOnClickListener(k == 0 ? v -> App.retry() : v -> log());
+            failed.addView(b2);
+        }
+        words.addView(failed, m);
         all.addView(words);
+        menu = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        menu.setText("\u2261"); menu.setTextSize(26); menu.setTextColor(Color.WHITE); menu.setContentDescription("Saves and log");
+        menu.setOnClickListener(v -> menu());
+        all.addView(menu, new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d)));
         setContentView(all);
+        Keys.hold = () -> { if (desk.getVisibility() == View.VISIBLE) { menu(); View list = open.getListView(); list.post(list::requestFocusFromTouch); } };       // else the first press only wakes the list
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);        // for the note that the game is being built; it is built without, too
     }
@@ -115,12 +131,12 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         int p = App.picture(desk.picture);
         if (p == 2) desk.invalidate();
         if (p != 0) desk.steer(t);
-        show(desk, p != 0); show(words, p == 0);
+        show(desk, p != 0); show(words, p == 0); place();
         if (p == 0 && frames++ % 10 == 0) {
             int far = App.far();
             String now = App.said();
             if (!now.equals(lastSaid)) say.setText(lastSaid = now);
-            show(bar, far >= -1); show(choose, far == -2);
+            show(bar, far >= -1); show(choose, far == -2); show(failed, far == -3);
             bar.setIndeterminate(far < 0);
             if (far >= 0) bar.setProgress(far);
         }
@@ -150,6 +166,65 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         catch (ActivityNotFoundException | SecurityException e) { Toast.makeText(this, "Android's Files app has these files: choose SM64 DS there", Toast.LENGTH_LONG).show(); }
     }
 
+    // ---- the app's own menu: beside the launcher's picture where there is room, else at the bottom of its first page
+    private void place() {
+        int w = desk.getWidth(), h = desk.getHeight(), s = menu.getWidth();
+        boolean beside = (w - h * App.WIDTH / App.HEIGHT) / 2 >= s;
+        menu.setX(beside ? Math.max(0, (w - h * App.WIDTH / App.HEIGHT) / 2 - s) : (w - s) / 2f); menu.setY(beside ? 0 : h - s);
+        show(menu, desk.getVisibility() == View.VISIBLE && s >= 0 && (beside || App.home()));
+    }
+    private AlertDialog open;
+    private void menu() {
+        if (open != null && open.isShowing()) return;
+        boolean undo = saves().undo();
+        String[] names = undo ? new String[]{"Back up the saves", "Restore saves", "Undo the last restore", "Log"} : new String[]{"Back up the saves", "Restore saves", "Log"};
+        open = new AlertDialog.Builder(this).setItems(names, (x, k) -> {
+            if (k == names.length - 1) log();
+            else if (k > 0 && new File(getFilesDir(), "run/out").exists()) toast("Quit the game first");
+            else if (k == 0) {
+                if (saves().empty()) { toast("There are no saves yet"); return; }
+                ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "SM64DS-saves-" + java.time.LocalDate.now() + ".zip"), KEEP);
+            } else if (k == 1) ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"}), BACK);
+            else toast(saves().swap() ? "The saves from before are back" : "That did not work; nothing was changed");
+        }).show();
+    }
+    private void ask(Intent i, int what) { try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("This Android has no file chooser"); } }
+    private Saves saves() { return new Saves(new File(getFilesDir(), "kit")); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    /** The end of what the build, the launcher and the game wrote. */
+    private void log() {
+        StringBuilder s = new StringBuilder();
+        for (String n : new String[]{"translate.log", "launcher.log", "run.log"}) {
+            try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getExternalFilesDir(null), n), "r")) {
+                byte[] b = new byte[(int) Math.min(f.length(), 12000)];
+                f.seek(f.length() - b.length); f.readFully(b);
+                s.append("==== ").append(n).append('\n').append(new String(b, StandardCharsets.UTF_8)).append('\n');
+            } catch (IOException e) { /* not written yet */ }
+        }
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(11); t.setTypeface(android.graphics.Typeface.MONOSPACE); t.setTextIsSelectable(true);
+        int p = (int) (12 * getResources().getDisplayMetrics().density); t.setPadding(p, p, p, p);
+        android.widget.ScrollView v = new android.widget.ScrollView(this);
+        v.addView(t);
+        new AlertDialog.Builder(this).setView(v).setPositiveButton("Close", null).setNeutralButton("Save to Downloads", (x, k) -> {
+            File f = new File(getCacheDir(), "log.txt");
+            try (OutputStream o = new FileOutputStream(f)) { o.write(s.toString().getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { toast("There is no room for the file"); return; }
+            toast(App.give(this, f, "SM64DS-log.txt", "text/plain") ? "SM64DS-log.txt is in Downloads" : "The log could not be saved");
+            f.delete();
+        }).show();
+    }
+    private void keep(Uri u) throws IOException {
+        try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("The file can't be written"); saves().write(o); }
+        catch (IOException e) { try { DocumentsContract.deleteDocument(getContentResolver(), u); } catch (IOException | RuntimeException no) { /* half a file stays */ } throw e; }
+        runOnUiThread(() -> toast("The saves are backed up"));
+    }
+    private void restore(Uri u) throws IOException {
+        int n;
+        try (InputStream i = getContentResolver().openInputStream(u)) { if (i == null) throw new IOException("The file can't be read"); n = saves().read(i); }
+        runOnUiThread(() -> new AlertDialog.Builder(this).setMessage("Replace the saves on this phone by the " + n + " files of the backup? You can undo it in this menu.").setNegativeButton("Cancel", null)
+            .setPositiveButton("Replace", (x, k) -> toast(saves().put() ? "The saves are restored" : "That did not work; nothing was changed")).show());
+    }
+
     // ---- files the player chooses
     private void pick(int what) {
         Uri at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
@@ -163,7 +238,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         choose.setEnabled(false);
         new Thread(() -> {
             String wrong = null;
-            try { if (what == ROM) rom(u); else mod(u); } catch (IOException | RuntimeException e) { wrong = e.getMessage() == null ? e.toString() : e.getMessage(); if (what == MOD) picked(""); }
+            try { if (what == ROM) rom(u); else if (what == KEEP) keep(u); else if (what == BACK) restore(u); else mod(u); } catch (IOException | RuntimeException e) { wrong = e.getMessage() == null ? e.toString() : e.getMessage(); if (what == MOD) picked(""); }
             final String w = wrong;
             runOnUiThread(() -> { choose.setEnabled(true); if (w != null) { lastSaid = ""; Toast.makeText(this, w, Toast.LENGTH_LONG).show(); } });
         }).start();
@@ -256,7 +331,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         Desk(Context c) {
             super(c);
             ring.setStyle(Paint.Style.STROKE);
-            setFocusable(true); setFocusableInTouchMode(true);
+            setFocusable(true); setFocusableInTouchMode(true); setDefaultFocusHighlightEnabled(false);
             x = App.WIDTH / 2f; y = App.HEIGHT / 2f;
             pinch = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override public boolean onScale(ScaleGestureDetector d) { zoom = Math.max(1, Math.min(4, zoom * d.getScaleFactor())); invalidate(); return true; }
@@ -278,7 +353,14 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             if (!aims) return;
             float[] p = {aimX, aimY};
             place.mapPoints(p);
-            float d = getResources().getDisplayMetrics().density, r = (held & Keys.A) != 0 ? 7 * d : 10 * d;
+            float d = getResources().getDisplayMetrics().density;
+            if (boxed) {
+                float w = place.mapRadius(box[2] / 2f) + 3 * d, h = place.mapRadius(box[3] / 2f) + 3 * d;
+                ring.setColor(Color.BLACK); ring.setStrokeWidth(5 * d); c.drawRoundRect(p[0] - w, p[1] - h, p[0] + w, p[1] + h, 6 * d, 6 * d, ring);
+                ring.setColor(Color.rgb(255, 200, 40)); ring.setStrokeWidth(3 * d); c.drawRoundRect(p[0] - w, p[1] - h, p[0] + w, p[1] + h, 6 * d, 6 * d, ring);
+                return;
+            }
+            float r = (held & Keys.A) != 0 ? 7 * d : 10 * d;
             ring.setColor(Color.BLACK); ring.setStrokeWidth(4 * d); c.drawCircle(p[0], p[1], r, ring);
             ring.setColor(Color.WHITE); ring.setStrokeWidth(2 * d); c.drawCircle(p[0], p[1], r, ring);
         }
@@ -289,9 +371,11 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             App.event(0x240, what << 8, at(p[0], p[1]));
         }
 
-        // ---- a gamepad: Tango's launcher wants a mouse, so it moves a pointer. A taps, B is Escape, the right stick rolls
+        // ---- a gamepad: Tango's launcher wants a mouse, so the d-pad goes from button to button (Screen.cs, Go) and the left stick moves a pointer. A taps, B is Escape, the right stick rolls
         private float aimX = App.WIDTH / 2f, aimY = App.HEIGHT / 2f, roll;
-        private boolean aims, pressed;
+        private boolean aims, pressed, boxed;                 // boxed: the d-pad stands on a button
+        private final int[] box = new int[5]; private int answers = -1;
+        private final Keys.Steps steps = new Keys.Steps();
         private int held;
         private long before;
         void steer(long now) {
@@ -302,14 +386,19 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             held = b;
             if (App.asked()) { if (pressed) App.event(0x240, 3 << 8, at(aimX, aimY)); pressed = false; return; }        // the launcher itself waits for a button
             float dx = Keys.lx * Math.abs(Keys.lx) * 1100, dy = -Keys.ly * Math.abs(Keys.ly) * 1100;
-            if ((b & (Keys.LEFT | Keys.RIGHT)) != 0) dx = (b & Keys.LEFT) != 0 ? -500 : 500;
-            if ((b & (Keys.UP | Keys.DOWN)) != 0) dy = (b & Keys.UP) != 0 ? -500 : 500;
+            int way = steps.step(Integer.lowestOneBit(b & (Keys.LEFT | Keys.RIGHT | Keys.UP | Keys.DOWN)), SystemClock.uptimeMillis());
+            if (way != 0 && !pressed) App.event(0x300, way == Keys.LEFT ? 0 : way == Keys.UP ? 1 : way == Keys.RIGHT ? 2 : 3, at(aimX, aimY));
+            int n = App.aim(box);
+            if (n != answers) {
+                if (answers >= 0) { aims = boxed = change = true; x = aimX = box[0]; y = aimY = box[1]; }
+                answers = n;
+            }
             if (dx != 0 || dy != 0) {
-                aims = change = true;
+                aims = change = true; boxed = false;
                 x = aimX = Math.max(0, Math.min(App.WIDTH - 1, aimX + dx * s)); y = aimY = Math.max(0, Math.min(App.HEIGHT - 1, aimY + dy * s));
                 if (pressed) App.event(0x240, 1 << 8, at(aimX, aimY)); else App.event(0x200, 0, at(aimX, aimY));
             }
-            if ((fresh & Keys.A) != 0) { aims = pressed = true; App.event(0x240, 0, at(aimX, aimY)); }
+            if ((fresh & Keys.A) != 0 && !(boxed && box[4] == 1)) { aims = pressed = true; App.event(0x240, 0, at(aimX, aimY)); }
             if (pressed && (b & Keys.A) == 0) { pressed = false; App.event(0x240, 2 << 8, at(aimX, aimY)); lifted(aimY, SystemClock.uptimeMillis()); }
             if ((fresh & Keys.B) != 0) key(0x1B);
             roll = Keys.ry == 0 ? 0 : roll + Keys.ry * 12 * s;
@@ -321,7 +410,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         @Override public boolean onTouchEvent(MotionEvent e) {
             pinch.onTouchEvent(e);
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: two = aims = false; down = true; Keys.here(); tell(0, e); break;
+                case MotionEvent.ACTION_DOWN: two = aims = boxed = false; down = true; Keys.here(); tell(0, e); break;
                 case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_POINTER_UP:
                     if (down) { tell(3, e); down = false; }
                     two = true; lastX = Float.NaN;

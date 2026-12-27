@@ -5,3 +5,4 @@ is() { python3 "$s" "$d/kit" "$1"; a=$(python3 -c 'import json,sys; print(round(
 is 2400x1080 2.222; is 2400x1080 2.222; is 2208x1840 1.333; is 2400x1080 2.222
 echo '{"Aspect": 1.7777778, "Volume": 7}' > "$d/kit/settings.json"; is 2208x1840 1.778; is 2400x1080 1.778; grep -q '"Volume": 7' "$d/kit/settings.json"
 echo '{broken' > "$d/kit/settings.json"; python3 "$s" "$d/kit" 2400x1080; grep -q broken "$d/kit/settings.json"; echo "settings.py: fine"
+mkdir "$d/saves"; java -ea "$(dirname "$s")/../java/io/github/mitch030504/sm64ds/Saves.java" "$d/saves"
