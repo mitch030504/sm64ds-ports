@@ -13,4 +13,5 @@ id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
 (cd $d; { find usr -type f; printf '%s\n' src/port/x86/{x86c.py,hooks.txt,cpu.h} src/port/android/tools/cc.py; } | id > base.id; { find inc lib spv src ! -type d ! -name fit.py ! -name fetch.py ! -name settings.py; } | id > game.id)
 cp $PORT/x86/launcher/unpack.py $d/src/port/x86/launcher/; cp $A/tools/all/data/data/com.termux/files/usr/lib/lib{crypto,ssl}.so.3 $d/ssl/
 "$PORT/android/build/net10.sh" $d > /dev/null; "$PORT/android/build/native.sh" > /dev/null
-mkdir -p $A/assets; tar -C $d --owner=0 --group=0 -cf - . | gzip -6 > $A/assets/dev.tgz; sha256sum $A/assets/dev.tgz | cut -c1-16 > $A/assets/dev.id; du -sh $d/* | sort -h; ls -la $A/assets
+# "end" comes last: with it on the phone everything before it is there too (app.c)
+mkdir -p $A/assets; echo all > $d/end; tar -C $d --owner=0 --group=0 -cf - $(ls -A $d | grep -vx end) end | gzip -6 > $A/assets/dev.tgz; sha256sum $A/assets/dev.tgz | cut -c1-16 > $A/assets/dev.id; du -sh $d/* | sort -h; ls -la $A/assets

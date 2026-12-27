@@ -118,8 +118,11 @@ static int unpack_dev(void)
         run((char *[]){"/system/bin/rm", "-rf", dev, NULL}, log, NULL);
         mkdir(dev, 0700);
         a = AAssetManager_open(g_assets, "dev.tgz", AASSET_MODE_STREAMING);
-        const int bad = !a || run((char *[]){"/system/bin/tar", "-xzf", "-", "-C", dev, NULL}, log, a);
+        if (a) run((char *[]){"/system/bin/tar", "-xzf", "-", "-C", dev, NULL}, log, a);     /* Android 10's cannot set the owner and calls that a failure: "end", its last file, says whether all is there */
         if (a) AAsset_close(a);
+        char q[700], end[8] = ""; snprintf(q, sizeof q, "%s/end", dev);
+        if ((f = fopen(q, "r"))) { if (!fgets(end, sizeof end, f)) *end = 0; fclose(f); }
+        const int bad = strcmp(end, "all\n");
         if (bad || !(f = fopen(p, "w"))) { fprintf(stderr, "[app] the tools do not unpack: see translate.log\n"); return -1; }
         fputs(g_id, f);
         if (fclose(f)) return -1;
