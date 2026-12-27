@@ -156,10 +156,11 @@ void host_menu(int on) { flag(2, on); }
 void host_typing(int on) { flag(4, on); }
 void host_level(int on) { flag(1, on); }
 void host_buttons(int on) { flag(32, on); }
+#pragma weak host_ask                               /* not there in the test build for a PC */
 void host_shake(float strength, float seconds)
 {
     char t[32]; snprintf(t, sizeof t, "%d %d", (int)(strength * 255), (int)(seconds * 1000));
-    if (host_ask) host_ask("shake ", t);
+    if (&host_ask && host_ask) host_ask("shake ", t);
 }
 /* Android sees a core that is busy for part of a tick and clocks it low, and then pictures are left out for want of time. So it is told what a tick took (Android 13 and newer). */
 static int32_t g_worker[8]; static size_t g_workers;
