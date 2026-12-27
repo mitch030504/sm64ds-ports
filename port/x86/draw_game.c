@@ -76,6 +76,25 @@ static i32 high(i32 a, i32 b) { return a > b ? a : b; }
 static i32 fade256(i32 v) { return high(0, low(v, 4096)); }
 #define AWAY(call) (win_leave(), r_ = (u32)(call), host_rest(), win_enter(), r_)          /* the others go on while the host works */
 
+static struct { u32 at, serial; i32 stride, h, rect[4]; int live, fresh; } g_text[2];      /* what the program writes itself (text_begin); fresh: since the last picture */
+/* a sheet's pixel over a picture's: a colour with its alpha, or alpha 0 and by how much what lies under it gets darker (as in compose.frag) */
+static u32 over(u32 s, u32 d)
+{
+    const u32 a = s >> 24; u32 r = 0xFF000000u;
+    if (!s) return d;
+    for (u32 k = 0; k < 24; k += 8) { const u32 v = d >> k & 255; r |= (a ? (v * (255 - a) + (s >> k & 255) * a) / 255 : v >> (s & 31)) << k; }
+    return r;
+}
+static void write_on(u32 px, i32 stride, i32 w, i32 h)       /* the sheets, onto a picture that leaves the chip halfway through a tick ("MATCH OVER") */
+{
+    for (u32 k = 0; k < 2; ++k) if (g_text[k].fresh) {
+        const i32 *r = g_text[k].rect;
+        for (i32 y = r[1]; y < low(r[3], h); ++y) for (i32 x = r[0]; x < low(r[2], w); ++x) {
+            const u32 to = px + 4u * (u32)(y * stride + x);
+            S32(to, over(L32(g_text[k].at + 4u * (u32)(y * g_text[k].stride + x)), L32(to)));
+        }
+    }
+}
 static u32 draw(Cpu *c, u32 f)
 {
     u32 r_;
@@ -86,6 +105,7 @@ static u32 draw(Cpu *c, u32 f)
                           g_card.fade, g_card.white, g_card.mask, g_card.mask_stride, g_card.shown3d, g_card.clear};
         memcpy(AT(g_at), &s, sizeof s);
         AWAY(w2c_port_gpu_settle(NULL, g_at));
+        if (r_) write_on(F(F_FB), (i32)F(F_STRIDE), (i32)F(F_CW), (i32)F(F_CH));
         g_kept = 0; memset(&g_card, 0, sizeof g_card);
         if (F(F_OUT)) S32(F(F_OUT) + 4, 0);
         return r_ != 0;
@@ -102,7 +122,7 @@ static u32 draw(Cpu *c, u32 f)
         static int said; if (!said++) fprintf(stderr, "[draw] a picture that was to stay on the chip is drawn by the processor: card %d aa %d pre %x %d whole %d\n", card_ok(), F(F_AA), F(F_PRE), F(F_PRE_NEEDED), whole);
         return 0;
     }
-    g_kept = 0; memset(&g_card, 0, sizeof g_card);
+    g_kept = 0; memset(&g_card, 0, sizeof g_card); g_text[0].fresh = g_text[1].fresh = 0;
 
     Frame g = {.tris = F(F_TRIS), .count = F(F_COUNT), .fb = F(F_FB), .cover = F(F_COVER), .stride = (i32)F(F_STRIDE), .w = (i32)F(F_CW), .h = (i32)F(F_CH), .wdepth = (i32)F(F_WDEPTH),
         .clear = F(F_CLEAR), .filter = F(F_FILTER), .generation = F(F_GENERATION), .toon_shade = F(F_TOON), .toon_rgb = F(F_TOON + 4), .toon_blend = F(F_TOON + 8),
@@ -267,7 +287,6 @@ void HOOK_present_frame(Cpu *c)                 /* window, pixels from the top, 
     BACKTO(1);
 }
 /* What the program writes itself, two sheets: 0 the names of other players (under the 2D), 1 chat, player list and such (over everything). The host lays them over the 2D (picture.c). */
-static struct { u32 at, serial; i32 stride, h, rect[4]; int live; } g_text[2];
 static void text_off(u32 k) { static const i32 none[4]; g_text[k].live = 0; pic_text((int)k, 0, 0, none); }
 void HOOK_text_ready(Cpu *c) { MINE(text_ready) BACKTO(g_kept); }
 void HOOK_text_begin(Cpu *c)                    /* sheet, stride, rows: an empty sheet */
@@ -293,7 +312,7 @@ void HOOK_text_end(Cpu *c)                      /* sheet, the box drawn in, a bo
     i32 *r = g_text[k].rect; const i32 *b = (const i32 *)AT(A(1));
     r[0] = high(0, b[0]); r[1] = high(0, b[1]); r[2] = low(g_text[k].stride, b[2]); r[3] = low(g_text[k].h, b[3]);
     if (r[2] <= r[0] || r[3] <= r[1]) memset(r, 0, 16);
-    g_text[k].live = 1; g_text[k].serial = A(3);
+    g_text[k].live = g_text[k].fresh = 1; g_text[k].serial = A(3);
     pic_text((int)k, g_text[k].at, g_text[k].stride, r);
     BACKTO(1);
 }
