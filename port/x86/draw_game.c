@@ -231,6 +231,8 @@ void HOOK_between_fade(Cpu *c) { MINE(between_fade) g_in_on = 1; g_in_fade = fad
 void HOOK_between_fade256(Cpu *c) { MINE(between_fade256) g_in_on = 1; g_in_fade = fade256((i32)A(0)); g_in_white = A(1) != 0; BACKTO(0); }
 void HOOK_between_fade_off(Cpu *c) { MINE(between_fade_off) g_in_on = 0; BACKTO(0); }
 
+static i32 g_wide;                              /* the 2D layer's rows, in points: known with the first picture */
+#include "two.h"
 #include "lower.h"
 
 /* a brightness mask limits the fade pixel by pixel */
@@ -287,7 +289,7 @@ void HOOK_present_frame(Cpu *c)                 /* window, pixels from the top, 
 {
     MINE(present_frame)
     const i32 dst[4] = {(i32)A(5), (i32)A(6), (i32)A(7), (i32)A(8)};
-    host_show(A(1), A(3), A(4), (i32)A(2) * 4, dst);
+    if (!two_halves(c, A(1), (i32)A(2), (i32)A(3), (i32)A(4), dst)) host_show(A(1), A(3), A(4), (i32)A(2) * 4, dst);
     BACKTO(1);
 }
 /* What the program writes itself, two sheets: 0 the names of other players (under the 2D), 1 chat, player list and such (over everything). The host lays them over the 2D (picture.c). */

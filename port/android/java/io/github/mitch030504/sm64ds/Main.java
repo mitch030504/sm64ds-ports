@@ -177,11 +177,15 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private void menu() {
         if (open != null && open.isShowing()) return;
         boolean undo = saves().undo();
-        String[] names = undo ? new String[]{"Back up the saves", "Restore saves", "Undo the last restore", "Graphics driver", "Log"} : new String[]{"Back up the saves", "Restore saves", "Graphics driver", "Log"};
+        java.util.List<String> all = new java.util.ArrayList<>(java.util.Arrays.asList("Back up the saves", "Restore saves", "Undo the last restore", "Second screen: " + (Second.wanted(this) ? "on" : "off"), "Graphics driver", "Log"));
+        if (!undo) all.remove(2);
+        if (Second.find(this) == null) all.removeIf(s -> s.startsWith("Second"));
+        String[] names = all.toArray(new String[0]);
         open = new AlertDialog.Builder(this).setItems(names, (x, k) -> {
             if (k == names.length - 1) log();
             else if (k > 0 && new File(getFilesDir(), "run/out").exists()) toast("Quit the game first");
             else if (k == names.length - 2) driver();
+            else if (names[k].startsWith("Second")) toast(!Second.want(this, !Second.wanted(this)) ? "That did not work; nothing was changed" : Second.wanted(this) ? "The DS's lower screen is on the second one" : "The game uses this screen only");
             else if (k == 0) {
                 if (saves().empty()) { toast("There are no saves yet"); return; }
                 ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "SM64DS-saves-" + java.time.LocalDate.now() + ".zip"), KEEP);

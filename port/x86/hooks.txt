@@ -99,9 +99,18 @@ data low_border ?g_compose_border@ntr@@3HA
 hook snap_job ?ip_snap_job@@YAXPAXHH@Z
 data wide ?active_w@ntr@@3HA
 hook mods_multiplayer _port_mods_multiplayer
-# the DS's lower screen, for a device that has two (not used yet)
+# the DS's lower screen, for a device that has two (two.h)
+hook low_frame _hal_sub_screen_present
+hook low_decor ?hal_sub_panel_decor@?A0xe42feece@@YAXPAIHH@Z
+hook low_plaque ?hal_sub_panel_plaque@?A0xe42feece@@YAXPAIHH@Z
+hook low_body _sub_screen_present_body
+hook low_arrows _port_bounce_arrows_present
+data low_live _g_inset_live
+hook low_wanted ?panel_wanted@?A0xe42feece@@YAHXZ
+hook low_shown ?panel_shown@?A0xe42feece@@YAHXZ
+hook map_run ?sample_run@?A0x0e2f36db@@YAXABUJob@1@PAIHHHHH@Z
+hook low_paint ?map_paint@?A0xe42feece@@YAXPAIHHHHH@Z
 data low_screen ?g_sub@?A0xe42feece@@3USubFramebuffer@ntr@@A
-data low_rect _hal_sub_screen_inset_rect
 data low_stacked _hal_sub_screen_stacked
 data low_layout ?hal_screen_layout@@YAPBUStackLayout@ntr@@XZ
 data low_touch _port_touch_force_press

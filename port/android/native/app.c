@@ -183,8 +183,10 @@ static struct {
     void (*surface)(void *, int, int), (*pad)(int, const HostPad *), (*press)(int, int), (*letter)(uint32_t), (*mouse)(int, int, int, int), (*by)(int, int), (*wheel)(int), (*away)(int), (*quit)(void);
     int (*state)(void);
     void (*pasted)(const char *);
+    void (*second_surface)(void *, int, int), (*second_touch)(float, float, int);
 } g_game;
 static volatile int g_on;                                          /* the game is loaded */
+static ANativeWindow *g_window2; static int g_w2, g_h2;             /* the second one */
 static ANativeWindow *g_window; static int g_w, g_h;                /* the screen, if it came before the game; g_lock */
 static void ended(void) { order("end", ""); usleep(400000); }       /* Java takes the activity away first, or Android would start it once more */
 static void *leave(void *x)                                       /* the launcher ended "the game" (play.c): so does this */
@@ -206,10 +208,11 @@ static void start(const char *game, const char *kit, char **more, int n)
     *left = ended;
     void (**const ask)(const char *, const char *) = (void (**)(const char *, const char *))dlsym(l, "host_ask"); if (ask) *ask = order;
     static const struct { const char *name; void **to; } want[] = {{"pic_surface", (void **)&g_game.surface}, {"host_pad", (void **)&g_game.pad}, {"host_press", (void **)&g_game.press}, {"host_letter", (void **)&g_game.letter},
-        {"host_mouse", (void **)&g_game.mouse}, {"host_mouse_by", (void **)&g_game.by}, {"host_wheel", (void **)&g_game.wheel}, {"host_away", (void **)&g_game.away}, {"host_quit", (void **)&g_game.quit}, {"host_state", (void **)&g_game.state}, {"host_pasted", (void **)&g_game.pasted}};
+        {"screen_mouse", (void **)&g_game.mouse}, {"second_surface", (void **)&g_game.second_surface}, {"second_touch", (void **)&g_game.second_touch}, {"host_mouse_by", (void **)&g_game.by}, {"host_wheel", (void **)&g_game.wheel}, {"host_away", (void **)&g_game.away}, {"host_quit", (void **)&g_game.quit}, {"host_state", (void **)&g_game.state}, {"host_pasted", (void **)&g_game.pasted}};
     for (size_t i = 0; i < sizeof want / sizeof *want; ++i) if (!(*want[i].to = dlsym(l, want[i].name))) { fprintf(stderr, "[app] the game has no %s\n", want[i].name); ended(); _exit(1); }
     pthread_mutex_lock(&g_lock);
     if (g_window) g_game.surface(g_window, g_w, g_h);
+    if (g_window2) g_game.second_surface(g_window2, g_w2, g_h2);
     g_on = 1;
     pthread_mutex_unlock(&g_lock);
     snprintf(p, sizeof p, "%s/dev/bin/mod", g_in); setenv("X86_MOD_SH", p, 1);
@@ -507,6 +510,17 @@ static void surface(JNIEnv *e, jclass c, jobject s, jint w, jint h)
     pthread_mutex_unlock(&g_lock);
     if (was) ANativeWindow_release(was);
 }
+static void second_surface(JNIEnv *e, jclass c, jobject s, jint w, jint h)
+{
+    (void)c;
+    ANativeWindow *const now = s ? ANativeWindow_fromSurface(e, s) : NULL, *was;
+    pthread_mutex_lock(&g_lock);
+    was = g_window2; g_window2 = now; g_w2 = w; g_h2 = h;
+    if (g_on) g_game.second_surface(now, w, h);
+    pthread_mutex_unlock(&g_lock);
+    if (was) ANativeWindow_release(was);
+}
+static void second(JNIEnv *e, jclass c, jfloat x, jfloat y, jboolean down) { (void)e; (void)c; if (g_on) g_game.second_touch(x, y, down); }
 static void press(JNIEnv *e, jclass c, jint vk, jboolean down) { (void)e; (void)c; if (g_on) g_game.press(vk, down); }
 static void letter(JNIEnv *e, jclass c, jint l) { (void)e; (void)c; if (g_on) g_game.letter((uint32_t)l); }
 static void mouse(JNIEnv *e, jclass c, jint x, jint y, jint button, jboolean down) { (void)e; (void)c; if (g_on) g_game.mouse(x, y, button, down); }
@@ -526,6 +540,7 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *none)
     static const JNINativeMethod it[] = {
         {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "()Ljava/lang/String;", (void *)said}, {"far", "()I", (void *)far},
         {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"aim", "([I)I", (void *)aim}, {"retry", "()V", (void *)retry}, {"home", "()Z", (void *)home}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
+        {"secondSurface", "(Landroid/view/Surface;II)V", (void *)second_surface}, {"second", "(FFZ)V", (void *)second},
         {"press", "(IZ)V", (void *)press}, {"letter", "(I)V", (void *)letter}, {"mouse", "(IIIZ)V", (void *)mouse}, {"mouseBy", "(II)V", (void *)mouse_by}, {"wheel", "(I)V", (void *)wheel}, {"away", "(Z)V", (void *)away}, {"quit", "()V", (void *)quit}, {"pasted", "(Ljava/lang/String;)V", (void *)pasted}, {"state", "()I", (void *)state}};
     const jclass c = (*e)->FindClass(e, "io/github/mitch030504/sm64ds/App");
     return c && !(*e)->RegisterNatives(e, c, it, sizeof it / sizeof *it) ? JNI_VERSION_1_6 : -1;

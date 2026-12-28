@@ -12,6 +12,8 @@ import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.IBinder;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
@@ -33,6 +35,7 @@ import android.widget.Toast;
 public final class Game extends Activity implements Choreographer.FrameCallback, SurfaceHolder.Callback2, InputManager.InputDeviceListener, Keys.Typed {
     private Controls controls;
     private Typing typing;
+    private Second second;
     private TextView line;                                   // while the game makes the player wait
     private boolean shown, wrote, held, quit;
     private final ServiceConnection launcher = new ServiceConnection() {
@@ -43,6 +46,8 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
     private FileObserver downloads;                          // Android stops one that nobody holds
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        second = new Second(this);
+        if (Second.wanted(this) && Second.find(this) != null) try { Os.setenv("SM64DS_ONE_SCREEN_MENUS", "0", true); } catch (ErrnoException e) { }          // the DS's own menus, on both screens
         App.start(this, true);
         downloads = App.downloads(this, "screenshots", "image/png");
         bindService(new Intent(this, Stay.class), launcher, BIND_AUTO_CREATE | BIND_IMPORTANT);            // the launcher waits below: without it the game ends
@@ -59,16 +64,19 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         getSystemService(InputManager.class).registerInputDeviceListener(this, null);
         Keys.hold = controls::menu;
     }
+    @Override public void onTopResumedActivityChanged(boolean top) { if (top) second.look(); }
     @Override protected void onResume() {
         super.onResume();
         App.whole(this);
         shown = true;
         App.away(false);
+        second.start();
         Stay.off(this, Stay.InGame.class);
         Choreographer.getInstance().postFrameCallback(this);
     }
     @Override protected void onPause() {
         shown = false;
+        second.stop();
         controls.letGo();
         Keys.padGone();
         if (!isFinishing() && (App.state() & 8) != 0) Stay.on(this, Stay.InGame.class, "You are still in the game with others");

@@ -47,6 +47,9 @@ final class App {
     static native boolean asked();
     static native void surface(Surface s, int width, int height);
     static native void press(int key, boolean down);
+    /** The DS's lower screen, on a device with two: Second.java. x, y: 0 to 1 across it. */
+    static native void secondSurface(Surface s, int width, int height);
+    static native void second(float x, float y, boolean down);
     static native void letter(int c);
     static native void mouse(int x, int y, int button, boolean down);
     static native void mouseBy(int x, int y);

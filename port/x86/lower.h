@@ -232,12 +232,12 @@ static int low_into(const u32 (*from)[256], u32 *to, i32 stride, i32 tw, i32 th,
     }
     return 1;
 }
-static i32 g_wide;                                          /* the 2D layer's rows, in points: known with the first picture */
 void HOOK_low_compose(Cpu *c)                               /* the lower screen, picture, its w, h, x, y, how many times larger, and smaller */
 {
     static int off; static u32 n;
     const u32 (*const from)[256] = (const u32 (*)[256])(const void *)AT(A(0)); u32 *const to = (u32 *)(void *)AT(A(1));
     const i32 tw = (i32)A(2), th = (i32)A(3), x = (i32)A(4), y = (i32)A(5), num = (i32)A(6), den = (i32)A(7);
+    if (g_two) { low_own(from); BACKTO(0); }                /* two.h */
     if (off || !g_wide || tw < 1 || th < 1) { ORIG_low_compose(c); return; }
     if (n >= 100 && n % 256) { if (!low_into(from, to, g_wide, tw, th, x, y, num, den)) { ORIG_low_compose(c); return; } ++n; BACKTO(0); }
     const size_t all = 4 * (size_t)g_wide * (size_t)th; u32 *const before = malloc(all), *const mine = malloc(all);
@@ -250,6 +250,30 @@ void HOOK_low_compose(Cpu *c)                               /* the lower screen,
         n += (u32)done;
     } else ORIG_low_compose(c);
     free(before); free(mine);
+}
+/* A row of the map in high resolution: every point mixed out of four, 7 bits of the place between them, first downwards. In the program's own form this alone was a third of the game's time with a map as large as a second screen */
+typedef uint8_t Map8 __attribute__((vector_size(8))); typedef int16_t Map16 __attribute__((vector_size(16)));
+static void map_run(const u32 *px, i32 stride, u32 on, u32 *to, i32 n, i32 u, i32 v, i32 du, i32 dv)
+{
+    for (i32 i = 0; i < n; ++i, u += du, v += dv) {
+        const u32 *const p = px + (v >> 16) * stride + (u >> 16); Map8 a_, b_;
+        memcpy(&a_, p, 8); memcpy(&b_, p + stride, 8);
+        const Map16 a = __builtin_convertvector(a_, Map16), b = __builtin_convertvector(b_, Map16), m = a + ((b - a) * (int16_t)(v >> 9 & 127) >> 7);
+        const Map16 r = m + ((__builtin_shufflevector(m, m, 4, 5, 6, 7, 4, 5, 6, 7) - m) * (int16_t)(u >> 9 & 127) >> 7);
+        const Map8 o = __builtin_convertvector(r, Map8); u32 w;
+        memcpy(&w, &o, 4); to[i] = w | on;
+    }
+}
+void HOOK_map_run(Cpu *c)                                   /* what is painted, to, points, x, y, steps of both (65536: one point) */
+{
+    static int off; static u32 calls;
+    const u32 job = A(0); const i32 n = (i32)A(2); u32 *const to = (u32 *)(void *)AT(A(1)), mine[ROW];
+    if (off || n < 1 || n > ROW) { ORIG_map_run(c); return; }
+    const u32 k = __atomic_fetch_add(&calls, 1, __ATOMIC_RELAXED); const int look = k < 2000 || k % 1024 == 0;
+    map_run((const u32 *)(const void *)AT(L32(job + 0x40)), (i32)L32(job + 0x44), L32(job + 0x8c) ? 0 : 0xFF000000u, look ? mine : to, n, (i32)A(3), (i32)A(4), (i32)A(5), (i32)A(6));
+    if (!look) BACKTO(0);
+    ORIG_map_run(c);
+    if (memcmp(mine, to, 4 * (size_t)n)) { off = 1; fprintf(stderr, "[pic] the large map comes out differently: the program's own from now on\n"); }
 }
 void HOOK_snap_job(Cpu *c)                                  /* {to, from}, first row, last: the 2D is kept for the pictures between two ticks, three times */
 {

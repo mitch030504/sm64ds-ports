@@ -221,11 +221,14 @@ static struct {
 } g_burst[BURST_MAX];
 static uint32_t g_burst_n;
 
+#ifndef __ANDROID__
+void second_test(uint32_t n); uint32_t *second_copy(int *w, int *h);          /* second.c */
+#endif
 static double now_ms(void) { return (double)host_clock_ns(0) / 1e6; }
 
 static uint32_t count(void) { static double t0; if (!g_clock) return g_shown; if (!t0) t0 = now_ms(); return (uint32_t)((now_ms() - t0) / 10); }
 
-static void shot_as(uint32_t n, const uint32_t *px, int w, int h, int pitch)
+static void shot_of(const char *what, uint32_t n, const uint32_t *px, int w, int h, int pitch)
 {
     uint8_t *rgb = malloc((size_t)w * (size_t)h * 3);
     if (!rgb) return;
@@ -239,9 +242,19 @@ static void shot_as(uint32_t n, const uint32_t *px, int w, int h, int pitch)
         }
     }
     char path[600];
-    snprintf(path, sizeof path, "%s/shot_%06u.png", g_dir, n);
+    snprintf(path, sizeof path, "%s/%s_%06u.png", g_dir, what, n);
     if (!stbi_write_png(path, w, h, 3, rgb, w * 3)) host_log("[host] cannot write %s\n", path);
     free(rgb);
+}
+
+static void shot_as(uint32_t n, const uint32_t *px, int w, int h, int pitch)
+{
+    shot_of("shot", n, px, w, h, pitch);
+#ifndef __ANDROID__
+    int w2, h2; uint32_t *const low = second_copy(&w2, &h2);
+    if (low) shot_of("low", n, low, w2, h2, w2 * 4);
+    free(low);
+#endif
 }
 
 static void burst(const uint32_t *src, int w, int h, int pitch)
@@ -331,6 +344,9 @@ uint32_t aid_present(const uint32_t *px, int w, int h, int pitch)
     double waited = disp_present();
     ++g_shown;
     const uint32_t now = count();
+#ifndef __ANDROID__
+    second_test(now);
+#endif
     for (int i = 0; i < g_n; ++i) {
         Entry *e = &g_e[i];
         int on = now >= e->from && now < e->to;
