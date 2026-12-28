@@ -63,6 +63,7 @@ void main()
     ivec2 i = ivec2(floor(q));
     vec2 f = fract(q);
     if ((S.how & 8) == 0) f = clamp((f - 0.5) * max(S.grow, 1.0) + 0.5, 0.0, 1.0);      // only the edges between its pixels are soft, one screen pixel wide
+    if (f.x * (1.0 - f.x) + f.y * (1.0 - f.y) == 0.0) { o_col = vec4(one(i + ivec2(f), s), 1.0); return; }       // inside one of its pixels, where nearly all are
     vec3 a = one(i, s), b = one(i + ivec2(1, 0), s), c = one(i + ivec2(0, 1), s), d = one(i + ivec2(1, 1), s);
     o_col = vec4(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), 1.0);
 }

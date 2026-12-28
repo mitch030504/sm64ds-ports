@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.IBinder;
 import android.view.Choreographer;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -20,6 +21,7 @@ import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -90,6 +92,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
             ClipboardManager c = getSystemService(ClipboardManager.class);
             if (o.startsWith("copy ")) c.setPrimaryClip(ClipData.newPlainText("SM64DS", o.substring(5)));
             if (o.startsWith("shake ")) { String[] n = o.substring(6).split(" "); controls.shake(Integer.parseInt(n[0]), Integer.parseInt(n[1])); }
+            if (o.startsWith("rate ")) rate(Integer.parseInt(o.substring(5)));
             if (o.startsWith("say ")) line.setText(o.substring(4));
             if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
         }
@@ -99,6 +102,19 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         ((View) controls.getParent()).setTranslationY(-controls.slide());
         boolean hold = (s & 16) != 0;
         if (hold != held) { held = hold; if (hold && mouse()) { controls.requestFocus(); controls.requestPointerCapture(); } else if (!hold) controls.releasePointerCapture(); }
+    }
+    /** The screen at least this fast. Oppo's "automatic" holds a game at 60 whatever its surface asks for (picture.c, rate_ask), until the window names a mode. */
+    private void rate(int hz) {
+        Display.Mode now = getWindowManager().getDefaultDisplay().getMode(), to = null;
+        for (Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) {
+            if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
+            boolean enough = m.getRefreshRate() > hz - 1;
+            if (to == null || (enough ? to.getRefreshRate() <= hz - 1 || m.getRefreshRate() < to.getRefreshRate() : m.getRefreshRate() > to.getRefreshRate())) to = m;
+        }
+        WindowManager.LayoutParams l = getWindow().getAttributes();
+        if (to == null || l.preferredDisplayModeId == to.getModeId()) return;
+        l.preferredDisplayModeId = to.getModeId();
+        getWindow().setAttributes(l);
     }
     private static boolean mouse() { for (int i : InputDevice.getDeviceIds()) { InputDevice d = InputDevice.getDevice(i); if (d != null && !d.isVirtual() && (d.getSources() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return true; } return false; }
 

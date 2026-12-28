@@ -14,6 +14,8 @@ hook memset _memset
 hook memcmp _memcmp
 hook memchr _memchr
 hook strlen _strlen
+# the candidates for the pictures between two ticks, sorted (cpu.c)
+hook cand_sort ??$_Sort_unchecked@PAUIpCand@?A0xa005fcac@ntr@@P6A_NABU123@0@Z@std@@YAXPAUIpCand@?A0xa005fcac@ntr@@0HP6A_NABU123@1@Z@Z
 # ---- three cores at once (win.c)
 hook parallel_rows ?gx_parallel_rows@ntr@@YAXHHP6AXPAXHH@Z0H@Z
 data par_serial ?g_par_serial@ntr@@3HA

@@ -313,12 +313,23 @@ void gx_target(GxTarget *t, uint32_t w, uint32_t h, int soft)
 
 static Tex *tex_make(uint32_t id, const uint32_t *px, uint32_t w, uint32_t h);
 
+#ifdef __ANDROID__
+static char *cache_file(char *p, const char *more) { const char *h = getenv("HOME"); snprintf(p, 600, "%s/pipelines%s", h ? h : ".", more); return p; }
+#endif
+
 static void vk_start(void)
 {
     g_pass[0] = pass_make(0);
     g_pass[1] = pass_make(1);
     VkPipelineCacheCreateInfo pc = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    VK(vkCreatePipelineCache(g_vk.dev, &pc, NULL, &g_cache));
+#ifdef __ANDROID__
+    size_t n = 0; void *had = NULL; char p[600]; FILE *f = fopen(cache_file(p, ""), "rb");             /* what the last run made: a driver passes by what another one wrote */
+    if (f) { fseek(f, 0, SEEK_END); const long l = ftell(f); rewind(f); if (l > 32 && (had = malloc((size_t)l))) n = fread(had, 1, (size_t)l, f); fclose(f); }
+    pc.initialDataSize = n; pc.pInitialData = had;
+    if (n && vkCreatePipelineCache(g_vk.dev, &pc, NULL, &g_cache)) g_cache = VK_NULL_HANDLE;
+    free(had); pc.initialDataSize = 0; pc.pInitialData = NULL;
+#endif
+    if (!g_cache) VK(vkCreatePipelineCache(g_vk.dev, &pc, NULL, &g_cache));
     VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = g_vk.family};
     VK(vkCreateCommandPool(g_vk.dev, &pi, NULL, &g_pool));
     VkCommandBufferAllocateInfo ca = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_pool, .commandBufferCount = 1};
@@ -360,6 +371,7 @@ typedef struct { uint32_t cull, dw, cmp, read, write; VkCompareOp func; VkStenci
 typedef struct { uint32_t key; State st; VkPipeline p; } Pipe;
 static Pipe g_pipe[1024];
 static int g_npipe;
+static uint64_t g_pipe_ns;
 
 /* pass: gx.frag's, or 5 the stencil alone, everywhere; prog: 0 none, 1 toon, 2 smooth toon, 3 highlight, 4 smooth highlight */
 static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, const State *is)
@@ -400,12 +412,31 @@ static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, co
         .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds,
         .pColorBlendState = &bl, .pDynamicState = &dyn, .layout = g_layout, .renderPass = g_pass[soft]};
     VkPipeline p;
+    const uint64_t t0 = host_clock_ns(0);
     VK(vkCreateGraphicsPipelines(g_vk.dev, g_cache, 1, &ci, NULL, &p));
+    g_pipe_ns += host_clock_ns(0) - t0;
     if (g_npipe == (int)(sizeof g_pipe / sizeof *g_pipe)) host_fatal("too many pipelines");
     g_pipe[g_npipe++] = (Pipe){key, *is, p};
     pthread_mutex_unlock(&g_pipe_lock);
     return p;
 }
+
+#ifdef __ANDROID__
+/* when the game goes to the background or ends: the next start need not make the pipelines anew, which holds up the picture they are first in */
+void gx_vk_keep(void)
+{
+    static int kept;
+    char p[600], q[600]; size_t n = 0; void *b;
+    pthread_mutex_lock(&g_pipe_lock);
+    if (g_cache && g_npipe != kept && !vkGetPipelineCacheData(g_vk.dev, g_cache, &n, NULL) && n && (b = malloc(n))) {
+        FILE *f = vkGetPipelineCacheData(g_vk.dev, g_cache, &n, b) ? NULL : fopen(cache_file(p, ".part"), "wb");
+        if (f) { const int ok = fwrite(b, 1, n, f) == n; if (!fclose(f) && ok && !rename(p, cache_file(q, ""))) kept = g_npipe; }
+        host_log("[gx] %d pipelines made in %.0f ms, %zu bytes kept\n", g_npipe, g_pipe_ns / 1e6, n);
+        free(b);
+    }
+    pthread_mutex_unlock(&g_pipe_lock);
+}
+#endif
 
 /* ------------------------------------------------------------------- textures */
 static uint32_t tex_slot(uint32_t id)
@@ -770,6 +801,7 @@ static void draw_run(const GxScene *s, VkCommandBuffer c, int soft, const Draw *
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 1, 1, &d->set, 0, NULL);
     switch (d->kind) {
     case K_OPAQUE:
+        /* a variant without gx.frag's "discard", for textures without holes: tried, and Arm's driver on a Mali-G1 then draws tiles with wrong colours */
         SET(0, d->prog, d->fog, cull, 1, nearer, d->pid, 0xFF, 0x7F, VK_COMPARE_OP_ALWAYS, KEEP, KEEP, REPL);
         DRAW();
         break;

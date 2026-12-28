@@ -25,6 +25,7 @@ __attribute__((noreturn)) void host_exit(int code);
 /* What the module writes to its standard output (1) or error (2). */
 void host_console(int fd, const void *text, size_t n);
 /* A clock that only goes forward (realtime = 0) or the time of day since 1970, in ns. */
+void gx_vk_keep(void);                              /* gx_vk.c, Android: the pipelines, for the next start */
 uint64_t host_clock_ns(int realtime);
 void host_sleep_ns(uint64_t ns);
 /* "name+0x12" of a place in the program, or its address where names are not at hand */

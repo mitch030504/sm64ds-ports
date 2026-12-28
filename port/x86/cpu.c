@@ -118,6 +118,42 @@ void HOOK_memset(Cpu *c) { memset(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(ARG(1))
 void HOOK_memcmp(Cpu *c) { const int r = memcmp(AT(ARG(1)), AT(ARG(2)), ARG(3)); DONE(r < 0 ? -1 : r > 0); }
 void HOOK_memchr(Cpu *c) { const u8 *p = memchr(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(p ? (u32)(p - AT(0)) : 0); }
 void HOOK_strlen(Cpu *c) { DONE(strlen((const char *)AT(ARG(1)))); }
+/* A tick's 3D pieces are matched with the last one's, and std::sort of the candidates alone was an eighth of a tick on a phone. A candidate is its distance and two numbers, all of
+   it is compared, so every sort leaves the same. Only as long as the program compares as it did (its code, 60 bytes, summed up). */
+typedef struct { double d; i32 a, b; } Cand;
+static inline int cand_less(const Cand *x, const Cand *y) { return x->d != y->d ? x->d < y->d : x->a != y->a ? x->a < y->a : x->b < y->b; }
+void HOOK_cand_sort(Cpu *c)                                  /* first, last, how deep, what compares */
+{
+    static u32 known;
+    const u32 less = ARG(4), n = (ARG(2) - ARG(1)) / sizeof(Cand);
+    if (n < 2) { DONE(0); return; }
+    if (less != known) {
+        u32 h = 2166136261u; for (u32 k = 0; k < 60; ++k) h = (h ^ L8(less + k)) * 16777619u;
+        if (h == 0xdf4947b7u) known = less;
+    }
+    Cand *v = (Cand *)(void *)AT(ARG(1)), *more = less == known ? malloc(n * sizeof *more) : NULL, *from = v, *to = more;
+    if (!more) { ORIG_cand_sort(c); return; }
+    enum { RUN = 8 };
+    for (u32 i = 0; i < n; i += RUN)
+        for (u32 j = i + 1; j < i + RUN && j < n; ++j) {
+            const Cand x = v[j]; u32 k = j;
+            for (; k > i && cand_less(&x, &v[k - 1]); --k) v[k] = v[k - 1];
+            v[k] = x;
+        }
+    for (u32 w = RUN; w < n; w *= 2) {                       /* pairs of runs, from one place to the other and back */
+        for (u32 i = 0; i < n; i += 2 * w) {
+            const u32 mid = i + w < n ? i + w : n, end = i + 2 * w < n ? i + 2 * w : n;
+            u32 l = i, r = mid, k = i;
+            while (l < mid && r < end) { const int right = cand_less(&from[r], &from[l]); to[k++] = right ? from[r] : from[l]; r += (u32)right; l += (u32)!right; }
+            memcpy(to + k, from + l, (mid - l) * sizeof *to); k += mid - l;
+            memcpy(to + k, from + r, (end - r) * sizeof *to);
+        }
+        Cand *const t = from; from = to; to = t;
+    }
+    if (from != v) memcpy(v, from, n * sizeof *v);
+    free(more);
+    DONE(0);
+}
 
 /* ---- exceptions */
 void eh_go(Cpu *c) { icall(c, c->go); }

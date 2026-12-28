@@ -147,6 +147,9 @@ void host_away(int on)
         post(0x1C, (u32)!on, 0);                            /* WM_ACTIVATEAPP */
     }
     pthread_mutex_unlock(&g_lock);
+#ifdef __ANDROID__
+    if (on) gx_vk_keep();
+#endif
 }
 void host_quit(void) { host_post(0x10, 0, 0); }
 int host_state(void) { return g_state; }

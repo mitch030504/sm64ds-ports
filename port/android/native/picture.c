@@ -21,6 +21,7 @@
 #include "host.h"
 #include "moves.h"
 #include "picture.h"
+#include "touch.h"
 #include "testaid.h"
 
 typedef struct w2c_port P;
@@ -61,7 +62,7 @@ static int g_nrow;                                                  /* g_lock */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;          /* holds, last, g_done, g_row, the refreshes */
 static uint64_t g_frame = 1, g_done;                                /* pictures drawn so far, and the ones the chip is through with */
 static int g_state, g_stop;
-static int g_w = 1280, g_h = 720, g_soft = 1, g_filter = 2, g_hz = 60;
+static int g_w = 1280, g_h = 720, g_soft = 1, g_filter = 2, g_hz;
 static int64_t g_last, g_period;
 static void keep(Picture *to, const Picture *p)                     /* g_lock held; p NULL: nothing */
 {
@@ -356,7 +357,13 @@ void pic_surface(void *window, int w, int h)
     if (w > 0 && h > 0) { g_w = w; g_h = h; }
     pthread_mutex_unlock(&g_win_lock);
 }
-void pic_rate(int hz) { if (hz == g_hz) return; pthread_mutex_lock(&g_win_lock); g_hz = hz; rate_ask(); pthread_mutex_unlock(&g_win_lock); }
+void pic_rate(int hz)
+{
+    if (hz == g_hz) return;
+    pthread_mutex_lock(&g_win_lock); g_hz = hz; rate_ask(); pthread_mutex_unlock(&g_win_lock);
+    char s[12]; snprintf(s, sizeof s, "%d", hz);
+    if (host_ask) host_ask("rate ", s);                             /* some phones only hear the window (Game.java, rate). Without g_win_lock: app.c, surface() takes its own lock first */
+}
 #else
 void pic_surface(void *window, int w, int h) { (void)window; g_w = w; g_h = h; }
 void pic_rate(int hz) { g_hz = hz; }
@@ -584,6 +591,9 @@ void pic_stop(void)
     g_stop = 1;
     pthread_join(g_thread, NULL);
     gx_vk_lock(); vkDeviceWaitIdle(g_vk.dev); gx_vk_unlock();
+#ifdef __ANDROID__
+    gx_vk_keep();
+#endif
 }
 u32 w2c_port_gpu_card_ok(P *p) { static int is = -1; if (is < 0) { const char *e = getenv("SM64_HOST_CARD"); is = !(e && *e == '0'); } return is && w2c_port_gpu_ready(p); }
 
