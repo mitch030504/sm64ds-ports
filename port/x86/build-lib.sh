@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd); cd "$1"; O=${2:--O2}; X=${X:-}; S=${S:-}; P
 H="-I$here -I$here/host -Ispv -I$here/../third_party/stb $(pkg-config --cflags sdl2)"
 if [ "$P" = phone ]; then
   n=$here/../android/native; H="-I$n $H"; vk=1.1; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/compose.frag:"
-  parts="$here/draw_game.c $n/host.c $n/picture.c $n/gx_vk.c $n/moves.c $n/testaid.c"
+  parts="$here/draw_game.c $n/host.c $n/picture.c $n/gx_vk.c $n/driver.c $n/moves.c $n/testaid.c"
 else
   w=$(cd "$here/../wasm" && pwd); n=$w/host_frame; H="-DHOST_FRAME -I$w/host_common -I$w/host_linux -I$n $H -I${OPENXR_INCLUDE:-/usr/include}"; vk=1.3; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/gx.vert:_vr $n/gx.frag:_vr"
   parts="$here/host.c $here/vr_game.c $n/vr.c $n/vr_view.c $n/moves.c $n/gx_vk.c $n/xr.c $n/keys.c $w/host_linux/port_sdl.c $w/host_common/testaid.c"

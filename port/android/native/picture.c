@@ -15,9 +15,6 @@
 #endif
 
 #include "gx_vk.h"
-#ifdef __ANDROID__
-#include <vulkan/vulkan_android.h>
-#endif
 #include "host.h"
 #include "moves.h"
 #include "picture.h"
@@ -564,7 +561,7 @@ static void refresh(int64_t at)                                     /* once for 
             gx_vk_lock();
             const VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
             gx_vk_unlock();
-            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1;
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else driver_shown();
         }
         if (wants) shot(&p, fly);
     }

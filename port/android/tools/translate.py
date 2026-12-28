@@ -42,7 +42,7 @@ def build_all(todo):
 
 def ours(d):
     flags = OURS + ["-I" + d]
-    return [(p, flags, d) for p in ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host picture gx_vk moves sound clip testaid".split()]]
+    return [(p, flags, d) for p in ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host picture gx_vk driver moves sound clip testaid".split()]]
 
 
 def finish(d, objs):

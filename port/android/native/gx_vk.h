@@ -2,7 +2,7 @@
 #ifndef GX_VK_H
 #define GX_VK_H
 #include <stdint.h>
-#include <vulkan/vulkan.h>
+#include "driver.h"
 
 typedef struct {
     VkInstance inst;

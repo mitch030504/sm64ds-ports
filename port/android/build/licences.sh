@@ -8,5 +8,5 @@ part() { printf '\n\n===========================================================
   for p in nuget/*.nupkg; do case $p in *runtime.aot.*) continue;; *runtime.linux-bionic*) [[ $p == *$RID* ]] || continue;; esac; unzip -qop "$p" '*.nuspec' > $x/nuspec; n=$(sed -n 's/.*<id>\(.*\)<\/id>.*/\1/p' $x/nuspec); v=$(sed -n 's/.*<version>\(.*\)<\/version>.*/\1/p' $x/nuspec | head -1)
       l=$(unzip -Z1 "$p" | grep -iE '^(LICENSE|THIRD-PARTY-NOTICES)[^/]*$' || true); rm -rf $x/lic; mkdir -p $x/lic; [ -z "$l" ] || unzip -qoj "$p" $l -d $x/lic
       if [ -n "$l" ]; then part "$n $v" $x/lic/*; else part "$n $v"; sed -n 's/.*<license[^>]*>\(.*\)<\/license>.*/\1 licence/p; s/.*<projectUrl>\(.*\)<\/projectUrl>.*/\1/p; s/.*<copyright>\(.*\)<\/copyright>.*/\1/p' $x/nuspec; fi; done
-  part "Android NDK: Bionic, libc++ and compiler-rt" "$NDK/NOTICE"; part "curl" $A/net/c/COPYING; part "OpenSSL (in the game itself)" $A/net/o/LICENSE.txt
+  part "Android NDK: Bionic, libc++ and compiler-rt" "$NDK/NOTICE"; part "curl" $A/net/c/COPYING; part "libadrenotools, with liblinkernsbypass" $PORT/third_party/adrenotools/{LICENSE,lib/linkernsbypass/LICENSE}; part "OpenSSL (in the game itself)" $A/net/o/LICENSE.txt
 } > $o; wc -c $o; grep -c '^====' $o

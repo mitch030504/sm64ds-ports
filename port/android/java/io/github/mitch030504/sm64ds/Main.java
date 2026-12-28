@@ -50,7 +50,7 @@ import java.util.zip.ZipInputStream;
 
 /** Tango's launcher on the screen, and words with a bar as long as there is none. */
 public final class Main extends Activity implements Choreographer.FrameCallback {
-    private static final int ROM = 1, MOD = 2, KEEP = 3, BACK = 4;
+    private static final int ROM = 1, MOD = 2, KEEP = 3, BACK = 4, DRIVER = 5;
     private Desk desk;
     private LinearLayout words;
     private TextView say;
@@ -99,7 +99,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         words.addView(failed, m);
         all.addView(words);
         menu = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        menu.setText("\u2261"); menu.setTextSize(26); menu.setTextColor(Color.WHITE); menu.setContentDescription("Saves and log");
+        menu.setText("\u2261"); menu.setTextSize(26); menu.setTextColor(Color.WHITE); menu.setContentDescription("Saves, graphics driver and log");
         menu.setOnClickListener(v -> menu());
         all.addView(menu, new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d)));
         setContentView(all);
@@ -177,17 +177,19 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private void menu() {
         if (open != null && open.isShowing()) return;
         boolean undo = saves().undo();
-        String[] names = undo ? new String[]{"Back up the saves", "Restore saves", "Undo the last restore", "Log"} : new String[]{"Back up the saves", "Restore saves", "Log"};
+        String[] names = undo ? new String[]{"Back up the saves", "Restore saves", "Undo the last restore", "Graphics driver", "Log"} : new String[]{"Back up the saves", "Restore saves", "Graphics driver", "Log"};
         open = new AlertDialog.Builder(this).setItems(names, (x, k) -> {
             if (k == names.length - 1) log();
             else if (k > 0 && new File(getFilesDir(), "run/out").exists()) toast("Quit the game first");
+            else if (k == names.length - 2) driver();
             else if (k == 0) {
                 if (saves().empty()) { toast("There are no saves yet"); return; }
                 ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "SM64DS-saves-" + java.time.LocalDate.now() + ".zip"), KEEP);
-            } else if (k == 1) ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"}), BACK);
+            } else if (k == 1) zip(BACK);
             else toast(saves().swap() ? "The saves from before are back" : "That did not work; nothing was changed");
         }).show();
     }
+    private void zip(int what) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"}), what); }
     private void ask(Intent i, int what) { try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("This Android has no file chooser"); } }
     private Saves saves() { return new Saves(new File(getFilesDir(), "kit")); }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
@@ -225,6 +227,32 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             .setPositiveButton("Replace", (x, k) -> toast(saves().put() ? "The saves are restored" : "That did not work; nothing was changed")).show());
     }
 
+    /** Another Vulkan driver than the phone's own: Driver.java, native/driver.c. */
+    private void driver() {
+        Driver d = new Driver(getFilesDir());
+        String name = d.name();
+        String not = Build.VERSION.SDK_INT >= 37 ? "The phone's own is used: Android 17 and newer do not let an app load another one."
+            : !new File(getApplicationInfo().nativeLibraryDir, "libadrenotools.so").exists() ? "The phone's own is used: others only work on a 64-bit ARM processor." : null;
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Graphics driver").setNeutralButton("Close", null);
+        if (not != null) b.setMessage(not);
+        else {
+            b.setPositiveButton("Choose a .zip", (x, k) -> zip(DRIVER));
+            if (name == null) b.setMessage("The phone's own is used, and that is best on most phones. If the picture is wrong with it, you can choose another one made for this phone's graphics chip: a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). If it shows no picture, the phone's own comes back at the next start.");
+            else b.setSingleChoiceItems(new String[]{"The phone's own", name}, d.on() ? 1 : 0, (x, k) -> {
+                try { d.use(k == 1); toast("From the game's next start on: " + (k == 1 ? name : "the phone's own")); } catch (IOException e) { toast(e.getMessage()); }
+                x.dismiss();
+            });
+        }
+        if (name != null) b.setNegativeButton("Remove", (x, k) -> { try { d.remove(); toast("The phone's own driver is used"); } catch (IOException e) { toast(e.getMessage()); } });
+        b.show();
+    }
+    private void driver(Uri u) throws IOException {
+        Driver d = new Driver(getFilesDir());
+        try (InputStream i = getContentResolver().openInputStream(u)) { if (i == null) throw new IOException("The file can't be read"); d.read(i, Build.VERSION.SDK_INT); }
+        String name = d.name();
+        runOnUiThread(() -> toast("From the game's next start on: " + name));
+    }
+
     // ---- files the player chooses
     private void pick(int what) {
         Uri at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
@@ -238,7 +266,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         choose.setEnabled(false);
         new Thread(() -> {
             String wrong = null;
-            try { if (what == ROM) rom(u); else if (what == KEEP) keep(u); else if (what == BACK) restore(u); else mod(u); } catch (IOException | RuntimeException e) { wrong = e.getMessage() == null ? e.toString() : e.getMessage(); if (what == MOD) picked(""); }
+            try { if (what == ROM) rom(u); else if (what == KEEP) keep(u); else if (what == BACK) restore(u); else if (what == DRIVER) driver(u); else mod(u); } catch (IOException | RuntimeException e) { wrong = e.getMessage() == null ? e.toString() : e.getMessage(); if (what == MOD) picked(""); }
             final String w = wrong;
             runOnUiThread(() -> { choose.setEnabled(true); if (w != null) { lastSaid = ""; Toast.makeText(this, w, Toast.LENGTH_LONG).show(); } });
         }).start();

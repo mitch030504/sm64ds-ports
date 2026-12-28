@@ -93,6 +93,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
             if (o.startsWith("copy ")) c.setPrimaryClip(ClipData.newPlainText("SM64DS", o.substring(5)));
             if (o.startsWith("shake ")) { String[] n = o.substring(6).split(" "); controls.shake(Integer.parseInt(n[0]), Integer.parseInt(n[1])); }
             if (o.startsWith("rate ")) rate(Integer.parseInt(o.substring(5)));
+            if (o.startsWith("tell ")) new AlertDialog.Builder(this).setMessage(o.substring(5)).setPositiveButton("OK", null).show();
             if (o.startsWith("say ")) line.setText(o.substring(4));
             if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
         }

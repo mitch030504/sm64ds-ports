@@ -198,6 +198,7 @@ static void start(const char *game, const char *kit, char **more, int n)
 {
     char so[700], p[700], *argv[70];
     snprintf(so, sizeof so, "%s/game.so", game);
+    setenv("SM64DS_LIBS", g_libs, 1);                             /* driver.c */
     void *l = dlopen(so, RTLD_NOW | RTLD_GLOBAL);
     int (*const run_game)(int, char **) = l ? (int (*)(int, char **))dlsym(l, "main") : NULL;
     void (**const left)(void) = l ? (void (**)(void))dlsym(l, "host_leave") : NULL;
