@@ -41,10 +41,10 @@ final class Saves {
             }
         }
     }
-    private static long copy(InputStream i, OutputStream o, long most) throws IOException {
+    static long copy(InputStream i, OutputStream o, long most) throws IOException {
         byte[] b = new byte[1 << 16];
         long all = 0;
-        for (int n; (n = i.read(b)) > 0; o.write(b, 0, n)) if ((all += n) > most) throw new IOException("That backup is too large");
+        for (int n; (n = i.read(b)) > 0; o.write(b, 0, n)) if ((all += n) > most) throw new IOException("That file is too large");
         return all;
     }
 
@@ -88,7 +88,7 @@ final class Saves {
         if (!before.renameTo(save)) { fresh.renameTo(save); return false; }
         return fresh.renameTo(before);
     }
-    private static void away(File f) {
+    static void away(File f) {
         File[] in = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
         if (in != null) for (File g : in) away(g);
         f.delete();
