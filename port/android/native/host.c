@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <SDL.h>
+#include "driver.h"
 #include "host.h"
 #include "picture.h"
 #include "testaid.h"
@@ -215,7 +216,7 @@ int host_open(u32 title, u32 *w, u32 *h)
     (void)title;
     int x, y;
     if (!host_on()) return 0;
-    w2c_port_gpu_ready(NULL);
+    w2c_port_gpu_ready(NULL); driver_tell();
     g_open = 1; win_end = ends;
     pic_window(&x, &y); *w = (u32)x; *h = (u32)y;
     return 1;

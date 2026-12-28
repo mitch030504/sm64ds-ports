@@ -238,10 +238,13 @@ int gx_vk_open(void)
     };
     VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app, .enabledExtensionCount = sizeof surface / sizeof *surface, .ppEnabledExtensionNames = surface};
     uint32_t n = 1;
+    driver_open();
     if (vkCreateInstance(&ii, NULL, &g_vk.inst) != VK_SUCCESS || (vkEnumeratePhysicalDevices(g_vk.inst, &n, &g_vk.phys) < 0) || !n) { host_log("[gx] no Vulkan here\n"); return 0; }
     VkPhysicalDeviceProperties pr;
     vkGetPhysicalDeviceProperties(g_vk.phys, &pr);
-    host_log("[gx] %s, Vulkan %u.%u.%u, driver %x\n", pr.deviceName, VK_API_VERSION_MAJOR(pr.apiVersion), VK_API_VERSION_MINOR(pr.apiVersion), VK_API_VERSION_PATCH(pr.apiVersion), pr.driverVersion);
+    VkPhysicalDeviceDriverProperties dr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES, .pNext = NULL};
+    if (extension_has("VK_KHR_driver_properties")) vkGetPhysicalDeviceProperties2(g_vk.phys, &(VkPhysicalDeviceProperties2){VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &dr});
+    host_log("[gx] %s, Vulkan %u.%u.%u, driver %x %s %s (%s)\n", pr.deviceName, VK_API_VERSION_MAJOR(pr.apiVersion), VK_API_VERSION_MINOR(pr.apiVersion), VK_API_VERSION_PATCH(pr.apiVersion), pr.driverVersion, dr.driverName, dr.driverInfo, driver_is());
     VkQueueFamilyProperties fam[16];
     n = 16;
     vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &n, fam);
