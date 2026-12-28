@@ -366,6 +366,7 @@ static void hurt_feel(void)                                 /* not the breath th
     if (was - now >= 0x100) host_shake(0.7f, 0.2f);
     was = now;
 }
+#include "lower.h"
 void HOOK_tick_picture(Cpu *c)
 {
     hurt_feel();

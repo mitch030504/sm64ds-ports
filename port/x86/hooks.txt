@@ -86,6 +86,13 @@ hook emit_tri ?emit_tri@?A0xa005fcac@ntr@@YAXABUGxVertex@2@00ABUGxRaw@12@11@Z
 data teximage ?g_teximage@?A0xa005fcac@ntr@@3IA
 hook ip_push ?ip_push@?A0xa005fcac@ntr@@YAXEEHPBI@Z
 hook replay_pass ?ip_replay_pass@ntr@@YAXABUIpRec@?A0xa005fcac@1@0M_NPAUIpwPass@31@@Z
+# the DS's lower screen by whole rows (lower.h)
+hook scan_low ?scan_fast@?A0x2f3e50fe@ntr@@YAXAAUSubFramebuffer@2@IPBEPAY0BAA@UObjPixel@12@PAY0BAA@E3@Z
+data low_rows ?rt_window_rows@ntr@@YA_NHPAPBI@Z
+data low_oam ?g_oam_src_b@?A0x2f3e50fe@ntr@@3IA
+data low_fine ?g_fine_mode@?A0x2f3e50fe@ntr@@3HA
+data low_slide ?g_bg0_hofs_add@?A0x2f3e50fe@ntr@@3HA
+data low_ground ?g_backdrop_ovr@?A0x2f3e50fe@ntr@@3HA
 # the DS's lower screen, for a device that has two (not used yet)
 data low_screen ?g_sub@?A0xe42feece@@3USubFramebuffer@ntr@@A
 data low_rect _hal_sub_screen_inset_rect

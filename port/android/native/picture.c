@@ -47,7 +47,7 @@ static const uint32_t compose_frag[] =
 ;
 
 /* the 2D of a picture as compose.frag reads it */
-typedef struct { GxBuffer buf; int w, h, name[4], chat[4], whole, masked, code; int holds; uint64_t last; } Over;
+typedef struct { GxBuffer buf; int w, h, name[4], chat[4], whole, masked, code; int holds; uint64_t last; uint8_t *blank; int bw, bh; } Over;
 typedef struct { GxScene *s; int holds; uint64_t last; } Scene;
 typedef struct { Scene *scene; Over *over; int dst[4], fade, white, hold; } Picture;
 static Over g_over[12];                                            /* the row, two kept, the one that is up, those being drawn, a new one: 11 */
@@ -110,8 +110,15 @@ static Over *over_free(size_t words)                                /* for the c
         if (!o && k > 200) return NULL;
         if (!o) host_sleep_ns(500000);
     }
-    if (o->buf.size < 4 * words) { gx_buffer_free(&o->buf); gx_buffer(&o->buf, 4 * words, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT); }
+    if (o->buf.size < 4 * words) { gx_buffer_free(&o->buf); gx_buffer(&o->buf, 4 * words, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT); o->bw = 0; }
     return o;
+}
+static int row_empty(const uint32_t *r, int w)
+{
+    int x = 0;
+    for (; x + 64 <= w; x += 64) { uint32_t any = 0; for (int k = 0; k < 64; ++k) any |= r[x + k]; if (any) return 0; }
+    for (; x < w; ++x) if (r[x]) return 0;
+    return 1;
 }
 static void over_let(Over *o) { if (!o) return; pthread_mutex_lock(&g_lock); --o->holds; pthread_mutex_unlock(&g_lock); }
 
@@ -143,7 +150,14 @@ static Over *over(u32 fb, int stride, int w, int h, int fade, int between)
         moves_do(&vr_moves, between, fade, moved, mask ? m : NULL, w, h, top);
         if (mask) { mask = m; mstride = w; }
     }
-    for (int y = 0; y < h; ++y) memcpy(px + y * w, y >= m0 && y < m1 ? moved + y * w : from + y * stride, 4u * (size_t)w);
+    if (o->bw != w || o->bh != h) { free(o->blank); o->blank = calloc((size_t)h, 1); o->bw = o->blank ? w : 0; o->bh = h; }
+    for (int y = 0; y < h; ++y) {                                   /* most rows are empty, and stay so in the chip's memory */
+        const uint32_t *const r = y >= m0 && y < m1 ? moved + y * w : from + y * stride;
+        const int empty = row_empty(r, w);
+        if (empty && o->blank && o->blank[y]) continue;
+        if (empty) memset(px + y * w, 0, 4u * (size_t)w); else memcpy(px + y * w, r, 4u * (size_t)w);
+        if (o->blank) o->blank[y] = (uint8_t)empty;
+    }
     for (int y = 0; mask && y < h; ++y) memcpy((uint8_t *)(px + all) + y * w, mask + y * mstride, (size_t)w);
     for (int k = 0; k < 2; ++k) {
         int *box = k ? o->chat : o->name;
@@ -709,7 +723,7 @@ u32 w2c_port_present(P *p, u32 src, u32 sw, u32 sh, u32 stride_u, u32 dx, u32 dy
     Over *o = over_free((size_t)sw * sh);
     if (!o) return 0;
     for (u32 y = 0; y < sh; ++y) memcpy((uint32_t *)o->buf.at + (size_t)y * sw, mem_at((u32)((int64_t)src + (int64_t)y * stride), 4), 4 * (size_t)sw);
-    o->w = (int)sw; o->h = (int)sh; o->whole = 1; o->masked = 0;
+    o->w = (int)sw; o->h = (int)sh; o->whole = 1; o->masked = 0; o->bw = 0;
     memset(o->name, 0, sizeof o->name); memset(o->chat, 0, sizeof o->chat);
     const Picture q = {.over = o, .dst = {(int)dx, (int)dy, (int)dw, (int)dh}};
     const u32 waited = show(&q);
