@@ -41,7 +41,7 @@ mkdir "$d/inc/SDL2"; tar xzf "$D/SDL2.tar.gz" -C "$d/inc/SDL2" --strip-component
 cp "$d/inc/SDL2/SDL_config.h.generic" "$d/inc/SDL2/SDL_config.h" 2> /dev/null || true
 # the player's own libvulkan.so.1 is what runs; to link with it, its names are enough: not in lib, or it would be taken for the real one
 sed -n 's/.*X(\(vk[A-Za-z0-9]*\)).*/&/p' "$port/android/native/driver.h" | grep -o 'X(vk[A-Za-z0-9]*)' | grep -v Android | sed 's/X(\(.*\))/void \1(void) {}/' | sort -u > "$O/vk.c"
-"$cc" -shared -fPIC -Wl,-soname,libvulkan.so.1 -o "$d/link/libvulkan.so.1" "$O/vk.c"
+"$cc" -shared -s -fPIC -Wl,-soname,libvulkan.so.1 -o "$d/link/libvulkan.so.1" "$O/vk.c"
 # ---- what runs it
 tar xzf "$D/python.tar.gz" -C "$d/python" --strip-components=1; (cd "$d/python"; rm -rf include share lib/pkgconfig lib/python3.13/{test,idlelib,ensurepip,lib2to3,turtledemo,pydoc_data,site-packages/pip*} bin/{pip*,idle*,pydoc*,2to3*}; ls lib | grep -E '^(itcl|thread|tdbc)' | sed 's|^|lib/|' | xargs -r rm -rf)
 unzip -qo "$D/$cap" 'capstone/*' -d "$d/python/lib/python3.13/site-packages"; tar xzf "$D/dotnet.tar.gz" -C "$d/dotnet"
