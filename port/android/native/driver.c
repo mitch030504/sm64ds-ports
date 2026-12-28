@@ -13,6 +13,11 @@
 #include "driver.h"
 #include "host.h"
 #include "touch.h"
+#ifdef __ANDROID__
+#define OWN "the phone's own"
+#else
+#define OWN "the system's own"
+#endif
 #pragma weak host_ask                               /* not there in the test build for a PC */
 
 #define X(f) PFN_##f p_##f = f;
@@ -82,14 +87,14 @@ void driver_open(void)
 const char *driver_is(void)
 {
     static char s[400];
-    if (!g_chosen) return "the phone's own";
+    if (!g_chosen) return OWN;
     /* what libadrenotools can't load it quietly replaces by the phone's own */
     char want[140], line[1024]; int in = 0;
     snprintf(want, sizeof want, "/driver/%s", g_lib);
     FILE *f = fopen("/proc/self/maps", "r");
     while (f && !in && fgets(line, sizeof line, f)) in = strstr(line, want) != NULL;
     if (f) fclose(f);
-    if (!in) { off("could not be loaded"); return "the phone's own"; }
+    if (!in) { off("could not be loaded"); return OWN; }
     snprintf(s, sizeof s, "custom: %s, %s", g_name, g_lib);
     return s;
 }

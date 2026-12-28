@@ -45,10 +45,10 @@ sed -n 's/.*X(\(vk[A-Za-z0-9]*\)).*/&/p' "$port/android/native/driver.h" | grep 
 # ---- what runs it
 tar xzf "$D/python.tar.gz" -C "$d/python" --strip-components=1; (cd "$d/python"; rm -rf include share lib/pkgconfig lib/python3.13/{test,idlelib,ensurepip,lib2to3,turtledemo,pydoc_data,site-packages/pip*} bin/{pip*,idle*,pydoc*,2to3*}; ls lib | grep -E '^(itcl|thread|tdbc)' | sed 's|^|lib/|' | xargs -r rm -rf)
 unzip -qo "$D/$cap" 'capstone/*' -d "$d/python/lib/python3.13/site-packages"; tar xzf "$D/dotnet.tar.gz" -C "$d/dotnet"
-cp "$port"/x86/launcher/hook.{dll,runtimeconfig.json} "$d/launcher/"
+cp "$port/x86/launcher/icon.svg" "$d/"; cp "$port"/x86/launcher/hook.{dll,runtimeconfig.json} "$d/launcher/"
 "$cc" -shared -s -fPIC -O2 "$port/x86/launcher/winlibs.c" -I"$d/inc/SDL2" "$d/lib/libSDL2-2.0.so.0" -o "$d/launcher/crypt32.dll"; for x in winmm kernel32 xinput1_4; do cp "$d/launcher/crypt32.dll" "$d/launcher/$x.dll"; done
 "$cc" -shared -s -fPIC -O2 "$port/x86/launcher/video.c" -I"$n/include" "$n"/lib/lib{avformat,avcodec,swresample,avutil}.a -Wl,-Bsymbolic -lm -lpthread -o "$d/launcher/mfplat.dll"; for x in mfreadwrite ole32; do cp "$d/launcher/mfplat.dll" "$d/launcher/$x.dll"; done
-printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/tools/mod.py" "$@"\n' > "$d/bin/mod"; chmod +x "$d/bin/mod"
+printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/tools/mod.py" "$@"\n' > "$d/bin/mod"; printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" shortcuts\n' > "$d/bin/shortcuts"; chmod +x "$d"/bin/*
 # ---- ours
 cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c clip.c)
 cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_linux/vk.h" "$d/src/port/wasm/host_linux/"; cp "$port"/linux/*.{c,h,py} "$d/src/port/linux/"; cp "$port"/linux/tools/cc.py "$port"/android/tools/{fetch,translate,mod}.py "$d/src/port/linux/tools/"

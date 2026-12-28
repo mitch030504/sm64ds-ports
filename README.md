@@ -113,6 +113,22 @@ What works:
 All of it was tried on the virtual phone; touch, the launcher, the menus and the backup also on the real one. Not tried: a real gamepad (a simulated one was), a party with a second player on the real phone, Android 11 to 14. Tango has switched voice chat off in the game. A room code with an M in it can hide the small map, as in Tango's PC game (M is its key for the map there, also while you type): the minimap setting brings it back. It cannot be in the Play Store, and removing the app removes your saves with it: back them up first.
 `port/android/build/all.sh DIR` makes the app in `DIR` on a Linux PC.
 
+## Linux desktop: new
+
+The flat game in a window or fullscreen, with Tango's launcher, settings and mods, on any 64-bit PC (x86_64). It runs without Wine or Proton: the game is translated into a Linux program on your computer.
+
+1. Download `SM64DS-linux-x86_64.AppImage` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases), allow it to be executed (right-click, Properties, Permissions) and open it.
+2. Choose your own European `.nds` file. It then gets Tango's release (100 MB) and prepares the game: about three minutes on a fast PC, longer on a slow one, once per version of the game.
+
+After that the same file opens the launcher straight away. In its settings, "make shortcuts" puts it in the menu and on the desktop. Nothing has to be installed, but the graphics driver needs Vulkan 1.1.
+Everything stands in `~/.local/share/sm64ds-ports` (about 500 MB, your saves in `kit/save`); delete that folder to remove it.
+
+- Pictures are shown in step with the monitor, up to 240 different ones a second
+- On the first start the launcher asks if it may send reports to Tango. Please choose **Don't send**: a fault in this version is most likely ours
+- "add to Steam" in the launcher does not work here yet: add the AppImage in Steam as a non-Steam game
+
+`port/linux/build.sh DIR VERSION` makes the AppImage in `DIR`.
+
 ## Controls in VR
 
 **Menus, the launcher and flat screens** are worked by pointing. A beam comes out of your hand; the other hand takes over when you pull its trigger.
@@ -163,6 +179,7 @@ launcher. They start from the finished PC release instead.
 | `port/x86/quest/` | the Quest app |
 | `port/wasm/host_*/` | drawing for both eyes, the headset, its controllers |
 | `port/android/` | the phone app: screen, touch, sound, and what builds the game on the phone |
+| `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
 `port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes a program of that on the device.
 `win*.c` answers the Windows functions it calls. `hooks.txt` names the few functions that are replaced to get the 3D scene. For VR, `vr_game.c` and

@@ -210,8 +210,8 @@ static int32_t link_as(void *o, const void *iid, void **out) { (void)iid; *out =
 static int32_t link_save(void *o, const uint16_t *path, int32_t remember)
 {
     (void)o; (void)path; (void)remember;
-    const char *root = getenv("SM64DS_VR_ROOT"); char tool[4096]; pid_t p; int how = 0;
-    if (!root || (size_t)snprintf(tool, sizeof tool, "%s/src/port/x86/launcher/add-to-menu.sh", root) >= sizeof tool) return FAIL;
+    const char *root = getenv("SM64DS_VR_ROOT"), *own = getenv("SM64DS_SHORTCUTS"); char tool[4096]; pid_t p; int how = 0;       /* own: a desktop's, linux/start.py */
+    if ((!root && !own) || (size_t)snprintf(tool, sizeof tool, "%s%s", own ? own : root, own ? "" : "/src/port/x86/launcher/add-to-menu.sh") >= sizeof tool) return FAIL;
     if (posix_spawn(&p, tool, NULL, NULL, (char *const[]){tool, NULL}, environ)) return FAIL;
     while (waitpid(p, &how, 0) < 0) if (errno != EINTR) return FAIL;
     return WIFEXITED(how) && !WEXITSTATUS(how) ? 0 : FAIL;
