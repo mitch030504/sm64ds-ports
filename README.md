@@ -181,6 +181,9 @@ launcher. They start from the finished PC release instead.
 | `port/android/` | the phone app: screen, touch, sound, and what builds the game on the phone |
 | `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
+Every push and pull request is checked and built by GitHub (`.github/workflows/ports.yml`): the files stand under the run on the [Actions page](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml), the apps signed with a key for tests, so they don't install over a released one.
+`port/x86/ci/check.sh DIR` checks on your own PC in seconds that all C code compiles and links, without the game.
+
 `port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes a program of that on the device.
 `win*.c` answers the Windows functions it calls. `hooks.txt` names the few functions that are replaced to get the 3D scene. For VR, `vr_game.c` and
 `port/wasm/host_frame/` draw that scene for both eyes with Vulkan and OpenXR; for phones, `draw_game.c` and `port/android/native/` draw it once.
