@@ -1,6 +1,6 @@
 #!/bin/bash
-# port/x86/ci/check.sh DIR [android DEV | quest DEV]: does all our C still compile, and link, without anything of the game? A stand-in takes the translated game's place: every function of hooks.txt, empty, at a made-up address.
-# Without more: the headset's, phone's and desktop's PC builds (needs what ../build-lib.sh names). android, quest: the files that are built on the device, with the NDK's compiler ($NDK) and the headers in DEV, the dev folder of build/all.sh.
+# port/x86/ci/check.sh DIR [android DEV | quest DEV | linux DEV]: does all our C still compile, and link, without anything of the game? A stand-in takes the translated game's place: every function of hooks.txt, empty, at a made-up address.
+# Without more: the headset's, phone's and desktop's PC builds (needs what ../build-lib.sh names). android, quest: the files that are built on the device, with the NDK's compiler ($NDK) and the headers in DEV, the dev folder of build/all.sh. linux: with the compiler in the AppImage, DEV is its dev folder.
 set -euo pipefail
 x86=$(cd "$(dirname "$0")/.." && pwd); port=${x86%/*}; mkdir -p "$1"; cd "$1"; g=$PWD/game; mkdir -p "$g"
 python3 -I - "$x86/hooks.txt" "$g" <<'P'
@@ -24,9 +24,11 @@ if [ -z "${2:-}" ]; then
     done
     echo "headset, phone and desktop: compiled and linked"; exit
 fi
-d=$(cd "$3" && pwd); cc="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang -std=gnu11 -O2 -Wall -Wno-unused-parameter -Wno-format-truncation -Werror=implicit-function-declaration -fPIC -D_GNU_SOURCE -DCURL_STATICLIB -I$g -I$x86 -I$x86/host -I$d/spv -I$port/third_party/stb"
+d=$(cd "$3" && pwd); cc="${NDK:-}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang -std=gnu11 -O2 -Wall -Wno-unused-parameter -Wno-format-truncation -Werror=implicit-function-declaration -fPIC -D_GNU_SOURCE -DCURL_STATICLIB -I$g -I$x86 -I$x86/host -I$d/spv -I$port/third_party/stb"
 case $2 in                                                   # as android/tools/translate.py and x86/quest/translate.py
 android) n=$port/android/native; f=$(printf "$x86/%s.c " cpu win win_file win_net win_ui mods draw_game; printf "$n/%s.c " host picture gx_vk driver moves second sound clip testaid); cc="$cc -I$n -I$n/sdl";;
 quest) w=$port/wasm; f=$(printf "$x86/%s.c " cpu win win_file win_net win_ui mods host vr_game quest/sound quest/clip; printf "$w/host_frame/%s.c " vr vr_view moves gx_vk xr keys; echo "$w/host_linux/port_sdl.c $w/host_common/testaid.c"); cc="$cc -DHOST_FRAME -include $x86/quest/sound.h -I$w/host_common -I$w/host_linux -I$w/host_frame -I$d/src/openxr";;
+linux) n=$port/android/native; export ZIG_GLOBAL_CACHE_DIR=$PWD/zc ZIG_LOCAL_CACHE_DIR=$PWD/zc; cc="$cc -I$n"        # its own list of files and flags
+    { read -r c; read -r f; } < <("$d/python/bin/python3" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import cc; print(*cc.clang, *cc.FLAGS); print(*cc.FILES)' "$d/src/port/linux/tools"); cc="$c ${cc#* }";;
 *) echo "$2?"; exit 2;; esac
 for i in $f; do $cc -I"$d/inc" -I"$d/inc/SDL2" -c "$i" -o "$PWD/check.o" || { echo "${i#"$port"/}: does not compile"; exit 1; }; done; echo "$2: $(wc -w <<< "$f") files compile"
