@@ -43,7 +43,8 @@ static void low_row(const LBg *b, int y, const u32 *pal, u32 *o)
         const u32 py = (u32)(y + b->vofs) & (u32)(b->mh - 1), row = b->screen + (py >> 8) * (u32)(b->mw >> 8) * 0x800 + (py >> 3 & 31) * 64;
         for (int x = 0; x < 256;) {
             const u32 px = (u32)(x + b->hofs) & (u32)(b->mw - 1), se = L16(row + (px >> 8) * 0x800 + (px >> 3 & 31) * 2);
-            const int fy = se & 0x800 ? 7 - (int)(py & 7) : (int)(py & 7);
+            const int fy = se & 0x800 ? 7 - (int)(py & 7) : (int)(py & 7); const u32 at = b->chars + (se & 0x3FF) * (b->deep ? 64 : 32) + (u32)fy * (b->deep ? 8 : 4);
+            if (!(b->deep ? L32(at) | L32(at + 4) : L32(at))) { for (int f = (int)(px & 7); f < 8 && x < 256; ++f) o[x++] = 0; continue; }
             for (int f = (int)(px & 7); f < 8 && x < 256; ++f) o[x++] = low_tile(b, pal, se, se & 0x3FF, se & 0x400 ? 7 - f : f, fy);
         }
         return;
@@ -99,17 +100,26 @@ static int low_objs(u32 cnt, const u8 *skip, LObj (*obj)[256], u8 (*win)[256])  
     }
     return 1;
 }
-static u32 low_mix(u32 a, u32 b, int ka, int kb)            /* two colours by sixteenths, in 5 bits */
+static inline u32 low_mix(u32 a, u32 b, u32 ka, u32 kb)     /* two colours by sixteenths, in 5 bits */
+{
+    const u32 r = low((a >> 19 & 31) * ka + (b >> 19 & 31) * kb, 511) >> 4, g = low((a >> 11 & 31) * ka + (b >> 11 & 31) * kb, 511) >> 4, l = low((a >> 3 & 31) * ka + (b >> 3 & 31) * kb, 511) >> 4;
+    return 0xFF000000u | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (l << 3 | l >> 2);
+}
+static inline u32 low_fade(u32 c, int up, u32 k)
 {
     u32 o = 0xFF000000u;
-    for (int s = 0; s < 24; s += 8) { int v = ((int)(a >> (s + 3) & 31) * ka + (int)(b >> (s + 3) & 31) * kb) >> 4; if (v > 31) v = 31; o |= (u32)(v << 3 | v >> 2) << s; }
+    for (int s = 0; s < 24; s += 8) { u32 v = c >> (s + 3) & 31; v = up ? v + (((31 - v) * k) >> 4) : v - ((v * k) >> 4); o |= (v << 3 | v >> 2) << s; }
     return o;
 }
-static u32 low_fade(u32 c, int up, int k)
+/* a row's two foremost colours at each point, and what they are: a bit for each layer, 16 a sprite, 32 the ground */
+typedef struct { u32 top[256], below[256], is[256], under[256], glass[256]; } LRow;
+static void low_put(LRow *restrict r, const u32 *restrict c, u32 bit, const u32 *restrict may)          /* c: 0 where there is nothing */
 {
-    u32 o = 0xFF000000u;
-    for (int s = 0; s < 24; s += 8) { int v = (int)(c >> (s + 3) & 31); v = up ? v + (((31 - v) * k) >> 4) : v - ((v * k) >> 4); o |= (u32)(v << 3 | v >> 2) << s; }
-    return o;
+    for (int x = 0; x < 256; ++x) {
+        const u32 m = -(u32)((c[x] != 0) & ((may[x] & bit) != 0));           /* no branch: the compiler does four points at a time then */
+        r->below[x] = (r->top[x] & m) | (r->below[x] & ~m); r->under[x] = (r->is[x] & m) | (r->under[x] & ~m);
+        r->top[x] = (c[x] & m) | (r->top[x] & ~m); r->is[x] = (bit & m) | (r->is[x] & ~m); r->glass[x] &= ~m;
+    }
 }
 static int low_draw(Cpu *c, u32 *px, u32 cnt, const u8 *skip, LObj (*obj)[256], u8 (*owin)[256], u8 *gain)       /* 0: not done here */
 {
@@ -120,7 +130,7 @@ static int low_draw(Cpu *c, u32 *px, u32 cnt, const u8 *skip, LObj (*obj)[256], 
     int x1[2], x2[2], y1[2], y2[2];
     for (u32 i = 0; i < 2; ++i) { const u32 a = L16(LREG + 0x40 + 2 * i), b = L16(LREG + 0x44 + 2 * i); x1[i] = a >> 8; x2[i] = a & 255; y1[i] = b >> 8; y2[i] = b & 255; if (x2[i] <= x1[i]) x2[i] = 256; if (y2[i] <= y1[i]) y2[i] = 192; }
     const u32 in = L16(LREG + 0x48), out = L16(LREG + 0x4A), bl = L16(LREG + 0x50), ab = L16(LREG + 0x52); const int mode = bl >> 6 & 3;
-    const u32 first = bl & 63, second = bl >> 8 & 63; const int ka = low(ab & 31, 16), kb = low(ab >> 8 & 31, 16), ky = low(L16(LREG + 0x54) & 31, 16);
+    const u32 first = bl & 63, second = bl >> 8 & 63; const u32 ka = low(ab & 31, 16), kb = low(ab >> 8 & 31, 16), ky = low(L16(LREG + 0x54) & 31, 16);
     if (!low_objs(cnt, skip, obj, owin)) return 0;
     u32 pal[256]; for (u32 i = 0; i < 256; ++i) pal[i] = rgb15(L16(LPAL + 2 * i));
     const u32 ground = (i32)L32(AT_low_ground) >= 0 ? rgb15(L32(AT_low_ground) & 0xFFFF) : pal[0];
@@ -130,43 +140,40 @@ static int low_draw(Cpu *c, u32 *px, u32 cnt, const u8 *skip, LObj (*obj)[256], 
     /* gain: the program lays a sharper map under it. Then layer 3 is black, and gain is how much of it is to be seen: what a white one would give, less this */
     int map = -1; for (int k = 0; gain && k < n; ++k) if (order[k] == 3) map = k;
     if (gain) memset(gain, 0, 192 * 256);
-    for (int y = 0; y < 192; ++y, px += 256) for (int white = map >= 0; white >= 0; --white) {
-        static u32 line[4][256], lit[256]; const LObj *o = obj[y]; int semi = 0;
-        for (int k = 0; k < n; ++k) if (k != map) { if (white || map < 0) low_row(&bg[order[k]], y, pal, line[k]); } else for (int x = 0; x < 256; ++x) line[k][x] = white ? 0xFFFFFFFFu : 0xFF000000u;
-        for (int x = 0; x < 256; ++x) semi |= o[x].semi;
-        if (!wins && !semi && !mode) {                      /* from the back to the front */
-            for (int x = 0; x < 256; ++x) px[x] = ground;
-            for (int p = 3, k = n - 1; p >= 0; --p) {
-                for (; k >= 0 && bg[order[k]].prio == p; --k) for (int x = 0; x < 256; ++x) px[x] = line[k][x] ? line[k][x] : px[x];
-                for (int x = 0; x < 256; ++x) if (o[x].hit && o[x].prio == p) px[x] = o[x].color;
-            }
-        } else for (int x = 0; x < 256; ++x) {
-            u32 may = 63, col[2] = {ground, ground}; int id[2] = {5, 5}, found = 0, glass = 0;
-            if (wins) {
-                int i = 0; for (; i < 2; ++i) if (wins >> i & 1 && x >= x1[i] && x < x2[i] && y >= y1[i] && y < y2[i]) break;
-                may = i < 2 ? in >> 8 * i & 63 : wins & 4 && owin[y][x] ? out >> 8 & 63 : out & 63;
-            }
-            int thing = o[x].hit && may & 16;
-            for (int k = 0; k <= n && found < 2; ++k) {
-                if (thing && (k == n || o[x].prio <= bg[order[k]].prio)) { thing = 0; if (!found) glass = o[x].semi; col[found] = o[x].color; id[found++] = 4; }
-                if (k < n && found < 2 && may >> order[k] & 1 && line[k][x]) { col[found] = line[k][x]; id[found++] = order[k]; }
-            }
-            if (found && may & 32) {
-                const int under = second >> id[1] & 1, top = first >> id[0] & 1;
-                if (glass) { if (under) col[0] = low_mix(col[0], col[1], ka, kb); }
-                else if (mode == 1 && top && under) col[0] = low_mix(col[0], col[1], ka, kb);
-                else if (mode > 1 && top) col[0] = low_fade(col[0], mode == 2, ky);
-            }
-            px[x] = col[0];
+    static const u32 black[256] = {[0 ... 255] = 0xFF000000u};
+    for (int y = 0; y < 192; ++y, px += 256) {
+        static LRow r; u32 line[256], may[256], lit[256]; const LObj *o = obj[y]; u32 semi = 0, hit = 0;
+        for (int x = 0; x < 256; ++x) {
+            may[x] = 63; r.top[x] = r.below[x] = ground; r.is[x] = r.under[x] = 32; r.glass[x] = 0;
+            semi |= o[x].semi; hit |= o[x].hit;
         }
-        if (by) for (int x = 0; x < 256; ++x) {
-            u32 r = 0xFF000000u;
-            for (int s = 0; s < 24; s += 8) { const int v = (int)(px[x] >> s & 255); r |= (u32)(bright == 1 ? v + (255 - v) * by / 16 : v - v * by / 16) << s; }
-            px[x] = r;
+        if (wins) for (int x = 0; x < 256; ++x) {
+            int i = 0; for (; i < 2; ++i) if (wins >> i & 1 && x >= x1[i] && x < x2[i] && y >= y1[i] && y < y2[i]) break;
+            may[x] = i < 2 ? in >> 8 * i & 63 : wins & 4 && owin[y][x] ? out >> 8 & 63 : out & 63;
         }
-        if (white) memcpy(lit, px, sizeof lit);
-        else if (map >= 0) for (int x = 0; x < 256; ++x) {
-            int d = 0; for (int k = 0; k < 24; k += 8) d = high(d, (i32)(lit[x] >> k & 255) - (i32)(px[x] >> k & 255));
+        for (int p = 3, k = n - 1; p >= 0; --p) {           /* from the back to the front */
+            for (; k >= 0 && bg[order[k]].prio == p; --k) { if (k != map) low_row(&bg[order[k]], y, pal, line); low_put(&r, k == map ? black : line, 1u << order[k], may); }
+            if (!hit) continue;
+            for (int x = 0; x < 256; ++x) line[x] = o[x].color & -(u32)((o[x].hit != 0) & (o[x].prio == p));
+            low_put(&r, line, 16, may);
+            if (semi) for (int x = 0; x < 256; ++x) r.glass[x] |= (line[x] != 0) & (may[x] >> 4) & o[x].semi;
+        }
+        for (int white = map >= 0; white >= 0; --white) {
+            u32 *const to = white ? lit : px; const u32 add = white ? 0xFFFFFF : 0;
+            for (int x = 0; x < 256; ++x) {
+                const u32 a = r.top[x] | (r.is[x] == 8 ? add : 0), b = r.below[x] | (r.under[x] == 8 ? add : 0);
+                const int under = (second & r.under[x]) != 0, top = (first & r.is[x]) != 0, may_mix = (r.is[x] != 32) & (may[x] >> 5 & 1);
+                to[x] = may_mix & under & ((r.glass[x] != 0) | ((mode == 1) & top)) ? low_mix(a, b, ka, kb) : a;
+            }
+            if (mode > 1) for (int x = 0; x < 256; ++x) if (r.is[x] != 32 && may[x] & 32 && !r.glass[x] && first & r.is[x]) to[x] = low_fade(to[x], mode == 2, ky);
+            if (by) for (int x = 0; x < 256; ++x) {
+                u32 q = 0xFF000000u;
+                for (int s = 0; s < 24; s += 8) { const int v = (int)(to[x] >> s & 255); q |= (u32)(bright == 1 ? v + (255 - v) * by / 16 : v - v * by / 16) << s; }
+                to[x] = q;
+            }
+        }
+        if (map >= 0) for (int x = 0; x < 256; ++x) {
+            i32 d = 0; for (int k = 0; k < 24; k += 8) d = high(d, (i32)(lit[x] >> k & 255) - (i32)(px[x] >> k & 255));
             gain[256 * y + x] = (u8)d;
         }
     }
@@ -186,3 +193,70 @@ void HOOK_scan_low(Cpu *c)                                  /* picture, what is 
     const int bad = (memcmp(mine, px, 4 * 192 * 256) != 0) | (memcmp(mo, o, sizeof(LObj) * 192 * 256) != 0) << 1 | (memcmp(mw, w, 192 * 256) != 0) << 2 | (g && memcmp(mg, g, 192 * 256) != 0) << 3;
     if (bad) { off = 1; fprintf(stderr, "[pic] the lower screen comes out differently (%d, picture %u): the program's own from now on\n", bad, n); }
 }
+
+/* The map's way into the picture: larger by whole points, smaller by the mean of what falls together. Proves itself like the drawer above. */
+static int low_into(const u32 (*from)[256], u32 *to, i32 stride, i32 tw, i32 th, i32 x0, i32 y0, i32 num, i32 den)          /* 0: not done here */
+{
+    static u32 row[4096 + 4];
+    num = high(num, 1); den = high(den, 1);
+    if (num > 4096 || den > 4096) return 0;
+    const i32 w = 256 * num / den, h = 192 * num / den;
+    if (w < 1 || h < 1 || x0 < 0 || y0 < 0 || x0 + w > tw || y0 + h > th) return 1;
+    if (tw > stride || w > 4096 || den > 8 * num) return 0;
+    to += y0 * stride + x0;
+    if (L32(AT_low_border)) {
+        const i32 l = x0 > 0 ? -1 : 0, r = x0 + w < tw ? w : w - 1;
+        for (i32 x = l; x <= r; ++x) { if (y0 > 0) to[x - stride] = 0xFF000000u; if (y0 + h < th) to[h * stride + x] = 0xFF000000u; }
+        for (i32 y = 0; y < h; ++y) { if (l) to[y * stride - 1] = 0xFF000000u; if (r == w) to[y * stride + w] = 0xFF000000u; }
+    }
+    i32 at[257]; for (i32 k = 0; k <= 256 && num > den; ++k) at[k] = (k * num + den - 1) / den;             /* where a point begins: the first x with x * den / num = k */
+    for (i32 y = 0, last = -1; y < h; ++y, to += stride) {
+        const i32 s0 = y * den / num, s1 = low((y + 1) * den / num, 192);
+        if (num == den) { for (int x = 0; x < 256; ++x) to[x] = from[y][x] | (num > 1 ? 0xFF000000u : 0); continue; }
+        if (num > den) {
+            if (s0 != last) for (i32 k = 0; k < 256; ++k) {
+                const u32 p = from[s0][k] | 0xFF000000u, four[4] = {p, p, p, p};
+                memcpy(row + at[k], four, 16);                                  /* up to three too far: the next one goes over them */
+                for (i32 x = at[k] + 4; x < low(at[k + 1], w); ++x) row[x] = p;
+            }
+            last = s0; memcpy(to, row, 4 * (size_t)w);
+            continue;
+        }
+        u32 rb[256] = {0}, g[256] = {0};
+        for (i32 sy = s0; sy < s1; ++sy) for (int x = 0; x < 256; ++x) { rb[x] += from[sy][x] & 0xFF00FF; g[x] += from[sy][x] >> 8 & 255; }
+        for (i32 x = 0; x < w; ++x) {
+            const i32 a = x * den / num, b = low((x + 1) * den / num, 256); const u32 n = (u32)high((b - a) * (s1 - s0), 1), by = (65535 + n) / n;
+            u32 srb = 0, sg = 0; for (i32 k = a; k < b; ++k) { srb += rb[k]; sg += g[k]; }
+            to[x] = n < 16 ? 0xFF000000u | ((srb >> 16) * by >> 16) << 16 | (sg * by >> 16) << 8 | (srb & 0xFFFF) * by >> 16 : 0xFF000000u | (srb >> 16) / n << 16 | sg / n << 8 | (srb & 0xFFFF) / n;
+        }
+    }
+    return 1;
+}
+static i32 g_wide;                                          /* the 2D layer's rows, in points: known with the first picture */
+void HOOK_low_compose(Cpu *c)                               /* the lower screen, picture, its w, h, x, y, how many times larger, and smaller */
+{
+    static int off; static u32 n;
+    const u32 (*const from)[256] = (const u32 (*)[256])(const void *)AT(A(0)); u32 *const to = (u32 *)(void *)AT(A(1));
+    const i32 tw = (i32)A(2), th = (i32)A(3), x = (i32)A(4), y = (i32)A(5), num = (i32)A(6), den = (i32)A(7);
+    if (off || !g_wide || tw < 1 || th < 1) { ORIG_low_compose(c); return; }
+    if (n >= 100 && n % 256) { if (!low_into(from, to, g_wide, tw, th, x, y, num, den)) { ORIG_low_compose(c); return; } ++n; BACKTO(0); }
+    const size_t all = 4 * (size_t)g_wide * (size_t)th; u32 *const before = malloc(all), *const mine = malloc(all);
+    if (before && mine) {
+        memcpy(before, to, all);
+        const int done = low_into(from, to, g_wide, tw, th, x, y, num, den);
+        memcpy(mine, to, all); memcpy(to, before, all);
+        ORIG_low_compose(c);
+        if (done && memcmp(mine, to, all)) { off = 1; fprintf(stderr, "[pic] the map comes out differently (%d/%d, picture %u): the program's own from now on\n", num, den, n); }
+        n += (u32)done;
+    } else ORIG_low_compose(c);
+    free(before); free(mine);
+}
+void HOOK_snap_job(Cpu *c)                                  /* {to, from}, first row, last: the 2D is kept for the pictures between two ticks, three times */
+{
+    const u32 to = L32(A(0)), from = L32(A(0) + 4);
+    if (!g_wide || !pic_snap(to, from, g_wide, (i32)L32(AT_wide), (i32)A(1), (i32)A(2))) { ORIG_snap_job(c); return; }
+    BACKTO(0);
+}
+/* Every actor asks this at every tick, and the program looks through all of the environment for it */
+static int g_mods_known; static u32 g_mods_play;
+void HOOK_mods_multiplayer(Cpu *c) { if (!g_mods_known) { ORIG_mods_multiplayer(c); g_mods_play = c->eax; g_mods_known = 1; return; } BACKTO(g_mods_play); }

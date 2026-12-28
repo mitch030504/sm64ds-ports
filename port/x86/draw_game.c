@@ -231,6 +231,8 @@ void HOOK_between_fade(Cpu *c) { MINE(between_fade) g_in_on = 1; g_in_fade = fad
 void HOOK_between_fade256(Cpu *c) { MINE(between_fade256) g_in_on = 1; g_in_fade = fade256((i32)A(0)); g_in_white = A(1) != 0; BACKTO(0); }
 void HOOK_between_fade_off(Cpu *c) { MINE(between_fade_off) g_in_on = 0; BACKTO(0); }
 
+#include "lower.h"
+
 /* a brightness mask limits the fade pixel by pixel */
 static void masked(void) { pic_mask(g_card.mask, g_card.mask_stride, g_card.shown3d, g_card.clear); }
 static u32 compose(u32 overlay, i32 stride, int slot, i32 fade, i32 white)
@@ -247,7 +249,7 @@ void HOOK_card_compose(Cpu *c)                  /* the tick's picture: its "view
     g_ok[1] = g_ok[2] = 0;
     if (!card_ok()) BACKTO(0);
     masked();
-    g_tick = g_card;
+    g_tick = g_card; g_wide = (i32)A(1);
     BACKTO(compose(A(0), (i32)A(1), 1, g_card.fade, g_card.white));
 }
 void HOOK_card_between(Cpu *c)
@@ -366,10 +368,9 @@ static void hurt_feel(void)                                 /* not the breath th
     if (was - now >= 0x100) host_shake(0.7f, 0.2f);
     was = now;
 }
-#include "lower.h"
 void HOOK_tick_picture(Cpu *c)
 {
-    hurt_feel();
+    hurt_feel(); g_mods_known = 0;
     enum { FULL, LEVEL, DRAWN, REFRESH, TURN, ONE, FEWER, REASONS };
     static int why[REASONS], ticks; static double spent_all, cost_all;        /* the log says once a minute what kept the pictures between away */
     if (++ticks == 1800) {

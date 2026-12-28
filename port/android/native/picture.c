@@ -122,6 +122,38 @@ static int row_empty(const uint32_t *r, int w)
 }
 static void over_let(Over *o) { if (!o) return; pthread_mutex_lock(&g_lock); --o->holds; pthread_mutex_unlock(&g_lock); }
 
+/* The rows that are empty in the program's 2D: of the tick's picture (0), and of what it keeps of it for the pictures between two ticks (1 to 3), in which it changes only the map, whose rows
+   are not empty. Every picture looks at a 32nd of them again. */
+typedef struct { u32 fb; int stride, w; unsigned n; uint8_t row[4096]; } Blank;
+static Blank g_blank[4];
+static int g_blank_off;
+static Blank *blank_of(u32 fb, int stride, int w) { for (int k = 0; k < 4; ++k) if (fb && g_blank[k].fb == fb && g_blank[k].stride == stride && g_blank[k].w == w) return &g_blank[k]; return NULL; }
+static void blank_wrong(int y) { if (!__atomic_exchange_n(&g_blank_off, 1, __ATOMIC_RELAXED)) host_log("[pic] row %d of the 2D is filled between two ticks: looked through every time from now on\n", y); }
+
+int pic_snap(u32 to, u32 from, int stride, int w, int y0, int y1)
+{
+    static int next;
+    if (w <= 0 || stride < w || y0 < 0 || y1 > 4096) return 0;
+    if (y1 <= y0) return 1;
+    if (!mem_ok(to, 4ull * (u32)stride * (u32)y1) || !mem_ok(from, 4ull * (u32)stride * (u32)y1)) return 0;
+    pthread_mutex_lock(&g_lock);                                    /* several threads may each have a part of the rows */
+    Blank *b = blank_of(to, stride, w);
+    if (!b || b == g_blank) { b = &g_blank[1 + next++ % 3]; b->fb = to; b->stride = stride; b->w = w; memset(b->row, 0, sizeof b->row); }
+    if (!y0) ++b->n;
+    pthread_mutex_unlock(&g_lock);
+    for (int y = y0; y < y1; ++y) {
+        const uint32_t *const r = (const uint32_t *)(const void *)mem_at(from + 4 * (u32)stride * (u32)y, 4); uint32_t *const d = (uint32_t *)(void *)mem_at(to + 4 * (u32)stride * (u32)y, 4);
+        const int empty = row_empty(r, w);
+        if (empty && b->row[y] && !g_blank_off) {
+            if ((b->n + (unsigned)y) % 32 || row_empty(d, w)) continue;
+            blank_wrong(y);
+        }
+        memcpy(d, r, 4u * (size_t)w);
+        b->row[y] = (uint8_t)empty;
+    }
+    return 1;
+}
+
 /* The 2D of a level's picture; NULL: not possible. Between two ticks some of it is on its way (moves.h). */
 static Over *over(u32 fb, int stride, int w, int h, int fade, int between)
 {
@@ -151,9 +183,13 @@ static Over *over(u32 fb, int stride, int w, int h, int fade, int between)
         if (mask) { mask = m; mstride = w; }
     }
     if (o->bw != w || o->bh != h) { free(o->blank); o->blank = calloc((size_t)h, 1); o->bw = o->blank ? w : 0; o->bh = h; }
+    if (!between) { g_blank->fb = fb; g_blank->stride = stride; g_blank->w = w; }
+    Blank *const b = blank_of(fb, stride, w); if (between && b) ++b->n;
     for (int y = 0; y < h; ++y) {                                   /* most rows are empty, and stay so in the chip's memory */
         const uint32_t *const r = y >= m0 && y < m1 ? moved + y * w : from + y * stride;
-        const int empty = row_empty(r, w);
+        const int known = between && b && !g_blank_off && b->row[y] && !(y >= m0 && y < m1), empty = (known && (b->n + (unsigned)y) % 32) || row_empty(r, w);
+        if (known && !empty) blank_wrong(y);
+        if (!between) g_blank->row[y] = (uint8_t)empty;
         if (empty && o->blank && o->blank[y]) continue;
         if (empty) memset(px + y * w, 0, 4u * (size_t)w); else memcpy(px + y * w, r, 4u * (size_t)w);
         if (o->blank) o->blank[y] = (uint8_t)empty;

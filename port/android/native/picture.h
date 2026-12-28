@@ -12,6 +12,7 @@ int pic_take(uint32_t *to, int w, int h);            /* the next picture shown, 
 uint32_t pic_made(void);                            /* pictures the game has made */
 int pic_there(void);                                /* a screen is there to be seen */
 void pic_stop(void);
+int pic_snap(uint32_t to, uint32_t from, int stride, int w, int y0, int y1);   /* copies rows of the 2D, and knows which are empty; 0: not done */
 void pic_text(int which, uint32_t at, int stride, const int rect[4]);        /* a sheet of text over the pictures from now on: 0 names, under the 2D, 1 chat, over it; at 0: none */
 void pic_mask(uint32_t at, int stride, int shown3d, int clear_opaque);       /* the brightness mask of the picture that comes; at 0: none */
 #endif

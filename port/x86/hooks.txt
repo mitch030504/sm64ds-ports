@@ -93,6 +93,12 @@ data low_oam ?g_oam_src_b@?A0x2f3e50fe@ntr@@3IA
 data low_fine ?g_fine_mode@?A0x2f3e50fe@ntr@@3HA
 data low_slide ?g_bg0_hofs_add@?A0x2f3e50fe@ntr@@3HA
 data low_ground ?g_backdrop_ovr@?A0x2f3e50fe@ntr@@3HA
+# the map's way into the picture, and the 2D kept for the pictures between two ticks (lower.h)
+hook low_compose ?ppu_compose_sub@ntr@@YAXABUSubFramebuffer@1@PAIHHHHHH@Z
+data low_border ?g_compose_border@ntr@@3HA
+hook snap_job ?ip_snap_job@@YAXPAXHH@Z
+data wide ?active_w@ntr@@3HA
+hook mods_multiplayer _port_mods_multiplayer
 # the DS's lower screen, for a device that has two (not used yet)
 data low_screen ?g_sub@?A0xe42feece@@3USubFramebuffer@ntr@@A
 data low_rect _hal_sub_screen_inset_rect
