@@ -25,4 +25,4 @@ while [ -n "$todo" ]; do next=; for l in $(sort -u <<< "$todo"); do [ -e "usr/li
 v=$(awk '$3 == "capstone" {print $4}' list); ls capstone-$v*.whl > /dev/null 2>&1 || pip download -q --no-deps --only-binary :all: --platform manylinux_2_17_x86_64 --platform manylinux1_x86_64 --platform manylinux2014_x86_64 -d . "capstone==$v"
 unzip -qo capstone-$v*.whl 'capstone/__init__.py' 'capstone/*.py' -d usr/lib/$p; (cd usr/lib/$p/capstone && ls | grep -vE '^(__init__|x86|x86_const)\.py$' | wc -l)
 du -sh usr usr/lib/* | sort -h | tail -14
-llvm=$(ls $HOME/Android/Sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip); find usr -name '*.so*' -exec "$llvm" --strip-unneeded {} + 2> /dev/null || true; "$llvm" usr/bin/* || true; du -sh usr; du -a usr | sort -n | tail -12
+llvm=$(ls ${NDK:-$HOME/Android/Sdk/ndk/27.2.12479018}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip); find usr -name '*.so*' -exec "$llvm" --strip-unneeded {} + 2> /dev/null || true; "$llvm" usr/bin/* || true; du -sh usr; du -a usr | sort -n | tail -12

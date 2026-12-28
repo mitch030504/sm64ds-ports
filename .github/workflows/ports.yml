@@ -66,6 +66,9 @@ jobs:
         with: {persist-credentials: false}
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends glslc squashfs-tools > /dev/null
       - run: J=4 port/linux/build.sh "$RUNNER_TEMP/out" "${{ needs.check.outputs.version }}"
+      - if: failure()
+        name: The ends of the build's logs
+        run: tail -n 25 "$RUNNER_TEMP"/out/net/*.log
       - name: What it brings along starts, out of the finished file
         run: |
           cd "$RUNNER_TEMP"; out/SM64DS-linux-x86_64.AppImage --appimage-extract > /dev/null; d=$PWD/squashfs-root/dev
@@ -101,6 +104,9 @@ jobs:
           quest) port/x86/quest/build/all.sh "$o"; dev=$o/dev; mv "$o/sm64dsvr.apk" "$RUNNER_TEMP/apk/SM64DS-VR-quest-TESTKEY.apk";;
           esac
           echo "DEV=$dev" >> "$GITHUB_ENV"
+      - if: failure()
+        name: The ends of the build's logs
+        run: cd "$RUNNER_TEMP/out" && find . -maxdepth 3 -name '*.log' -exec tail -n 25 {} +
       - name: The files that are compiled on the device compile
         run: port/x86/ci/check.sh "$RUNNER_TEMP/check" ${{ matrix.app }} "$DEV"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -4,7 +4,7 @@ set -e; cd "$(dirname "$0")"; P=${PORT:-../repo/port}; rm -rf dev; mkdir -p dev/
 [ -x tools/usr/bin/python3 ] || ./tools.sh > /dev/null
 cp -r tools/usr dev/; cp -r ndk/include/. dev/inc/; rm -rf dev/inc/c++; cp -r SDL2-2.32.10/include dev/inc/SDL2; cp -r SDL2-2.32.10/include/. dev/inc/; cp -r net/out/include/. dev/inc/
 cp ndk/lib/{crtbegin_so.o,crtend_so.o,libSDL2.a,libc++_static.a,libc++abi.a,lib{vulkan,android,log,OpenSLES,aaudio,z,GLESv1_CM,GLESv2,m,dl,c}.so} ndk/rt/*.a net/out/lib/*.a dev/lib/
-s=$HOME/Android/Sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip; "$s" --strip-debug dev/lib/*.a dev/lib/*.o
+s=${NDK:-$HOME/Android/Sdk/ndk/27.2.12479018}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip; "$s" --strip-debug dev/lib/*.a dev/lib/*.o
 cp $P/x86/*.{c,h,py,txt} dev/src/port/x86/; cp $P/x86/quest/*.{c,h,py} dev/src/port/x86/quest/; rm dev/src/port/x86/quest/{main,panel,play,dn}.c dev/src/port/x86/quest/link.h; cp -r $P/x86/host/. dev/src/port/x86/host/; cp -r $P/third_party/stb dev/src/port/third_party/
 for d in host_common host_linux host_frame; do mkdir -p dev/src/port/wasm/$d; cp $P/wasm/$d/*.{c,h} dev/src/port/wasm/$d/; done
 cp -r $P/x86/third_party/openxr/openxr dev/src/openxr/
