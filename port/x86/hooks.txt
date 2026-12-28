@@ -75,6 +75,23 @@ hook tag_size _port_gpu_tagspr_size
 hook tag_put _port_gpu_tagspr_put
 hook tag_draw _port_gpu_tagspr_draw
 hook gx_set_gpu ?gx_set_gpu_opaque@ntr@@YAXP6AHPBUGxGpuFrame@1@@Z@Z
+# the pictures between two ticks from the tick's own triangles (between.h)
+hook exec ?exec@?A0xa005fcac@ntr@@YAXIPBIH@Z
+hook project ?project@?A0xa005fcac@ntr@@YA?AUGxVertex@2@FFF@Z
+hook vertex ?vertex@?A0xa005fcac@ntr@@YAXFFF@Z
+data round_level ?g_level@?A0x664af881@ntr@@3HA
+data keeping ?g_pc_L@?A0xa005fcac@ntr@@3PAUKeepList@12@A
+hook push_vertex ?push_vertex@?A0xa005fcac@ntr@@YAXABUGxVertex@2@PBUGxRaw@12@@Z
+hook emit_tri ?emit_tri@?A0xa005fcac@ntr@@YAXABUGxVertex@2@00ABUGxRaw@12@11@Z
+data teximage ?g_teximage@?A0xa005fcac@ntr@@3IA
+hook ip_push ?ip_push@?A0xa005fcac@ntr@@YAXEEHPBI@Z
+hook replay_pass ?ip_replay_pass@ntr@@YAXABUIpRec@?A0xa005fcac@1@0M_NPAUIpwPass@31@@Z
+# the DS's lower screen, for a device that has two (not used yet)
+data low_screen ?g_sub@?A0xe42feece@@3USubFramebuffer@ntr@@A
+data low_rect _hal_sub_screen_inset_rect
+data low_stacked _hal_sub_screen_stacked
+data low_layout ?hal_screen_layout@@YAPBUStackLayout@ntr@@XZ
+data low_touch _port_touch_force_press
 hook gx_retired ?gx_take_retired_textures@ntr@@YAHPAIH@Z
 # every triangle of the 3D goes through emit_tri_near, or, of a rounded model, smooth_emit_grid_cpu
 hook emit_tri_near ?emit_tri_near@?A0xa005fcac@ntr@@YAXABUGxVertex@2@00@Z

@@ -33,6 +33,7 @@ static u32 g_flat;                                          /* a scene is drawn,
    (HOOK_tick_picture). In the camera's units. */
 enum { ROUND_NEAR = 60, ROUND_FAR = 600 };
 static float g_round = ROUND_FAR;
+#include "between.h"
 void HOOK_smooth_try(Cpu *c)                                 /* rounds one triangle; 0: it stays as it is */
 {
     if (g_at && g_level && g_round < ROUND_FAR) {
@@ -52,7 +53,7 @@ void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_sce
 /* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
    online picture off the chip, and then there is none between two ticks */
 void HOOK_other_pair(Cpu *c) { S8(A(2) + 0x14, 0); BACKTO(0); }
-void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; ORIG_gx_render(c); }
+void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) tick_ends(); ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
 enum { KEEP_RETIRED = 512, SPARE = 384 };                    /* in g_at: textures that are gone, room for a call */
@@ -128,6 +129,7 @@ static u32 draw(Cpu *c, u32 f)
         .clear = F(F_CLEAR), .filter = F(F_FILTER), .generation = F(F_GENERATION), .toon_shade = F(F_TOON), .toon_rgb = F(F_TOON + 4), .toon_blend = F(F_TOON + 8),
         .fog_on = F(F_FOG_ON), .fog_wscale = LF(f + F_FOG_ON + 4), .fog_shift = (i32)F(F_FOG_ON + 8), .fog_offset = F(F_FOG_ON + 12), .fog_tab = f + F_FOG_TAB, .retired = g_at + KEEP_RETIRED,
         .keep = F(F_KEEP) != 0};
+    if (g_mine.in) g.wdepth = (i32)g_tw.wdepth; else if (!g_between) g_tw.wdepth = (u32)g.wdepth;          /* found out triangle by triangle */
     pic_look(g_soft, (int)CALL(c, AT_set_filter)); pic_rate((int)CALL(c, AT_set_rate));
     const i32 px = (i32)F(F_PX), py = (i32)F(F_PY), px1 = px + (i32)F(F_PW), py1 = py + (i32)F(F_PH), *k = (const i32 *)AT(f + F_CLIP);
     const int none = k[2] <= k[0] || k[3] <= k[1];
@@ -405,9 +407,9 @@ void HOOK_tick_picture(Cpu *c)
 #undef TAKES
     ++why[now == 1 ? FULL : now < n ? FEWER : ONE];
     n = n / now > 1 ? n / now : 1;
+    static int full; full = waiting < 2 ? 0 : waiting * hold > refreshes ? full + 20 : full + 1;
     pic_hold(hold = refreshes / n > 1 ? refreshes / n : 1);
-    static int full; full = waiting > 1 ? full + 1 : 0;
-    if (full > 60 && n > 1) { full = 0; --n; }                                /* two seconds with more in the row than it needs: one less, so what is seen is newer */
+    if (full > 60 && n > 1) { full = 0; --n; }                                /* two seconds with more in the row than it needs, or a few ticks with a whole one: one less, so what is seen is newer */
     for (int k = 1; k < n; ++k) {
         const double at = (double)k / n; u32 a[2]; memcpy(a, &at, 8);
         x86_call(c, AT_tick_alpha, 2, a);
