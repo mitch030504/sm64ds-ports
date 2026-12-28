@@ -1,4 +1,4 @@
-# Super Mario 64 DS beyond Windows: Steam Frame VR, Android, and Quest
+# Super Mario 64 DS beyond Windows: Steam Frame VR, Quest, Android, and Linux
 
 [Tango's PC port of Super Mario 64 DS](https://tangos.dev/port) on devices it was not made for, with Tango's launcher, settings, mods and online play together with PC players.
 Everything runs on the device itself: no PC, no streaming, no emulator.
@@ -7,7 +7,8 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 |---|---|---|
 | **Steam Frame, in VR** | early version, tested on a real headset | [install](#install) |
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
-| **Android phones and tablets** | first test version, tried on one real phone | [install](#android-phones-and-tablets) |
+| **Android phones and tablets** | early version, tried on two real phones | [install](#android-phones-and-tablets) |
+| **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -45,8 +46,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.3.0.tar.gz | tar xz
-cd sm64ds-ports-0.3.0
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.4.0.tar.gz | tar xz
+cd sm64ds-ports-0.4.0
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
