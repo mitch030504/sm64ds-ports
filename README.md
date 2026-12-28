@@ -104,7 +104,7 @@ What works:
 - Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place
 - Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
 - **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
-- **≡**, Graphics driver, up to Android 16: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Not yet tried on a phone
+- **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Not yet tried on a phone
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
 - VS, co-op and chat in a private room on Tango's server, together with Tango's own Windows game 1.3.9. Adventure Online and parties only on a private server
 

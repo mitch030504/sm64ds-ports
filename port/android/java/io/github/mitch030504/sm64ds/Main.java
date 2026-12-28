@@ -231,8 +231,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private void driver() {
         Driver d = new Driver(getFilesDir());
         String name = d.name();
-        String not = Build.VERSION.SDK_INT >= 37 ? "The phone's own is used: Android 17 and newer do not let an app load another one."
-            : !new File(getApplicationInfo().nativeLibraryDir, "libadrenotools.so").exists() ? "The phone's own is used: others only work on a 64-bit ARM processor." : null;
+        String not = !new File(getApplicationInfo().nativeLibraryDir, "libadrenotools.so").exists() ? "The phone's own is used: others only work on a 64-bit ARM processor." : null;
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Graphics driver").setNeutralButton("Close", null);
         if (not != null) b.setMessage(not);
         else {

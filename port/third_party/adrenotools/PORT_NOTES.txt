@@ -3,5 +3,7 @@ submodule liblinkernsbypass (https://github.com/bylaws/liblinkernsbypass, commit
 in lib/linkernsbypass), BSD-2-Clause (LICENSE in both). src/hook/kgsl.h is the Linux kernel's header for programs,
 GPL-2.0 with the syscall note. Vendored for the Android app's setting "Graphics driver" only: android/native/driver.c loads it.
 
-Trimmed: only the files that android/build/native.sh compiles or includes, byte-identical to upstream. Left out are the
+Trimmed: only the files that android/build/native.sh compiles or includes, byte-identical to upstream but for the two
+proposed fixes for Android 17: libadrenotools pull request 27 (hook_impl.cpp) and liblinkernsbypass pull request 6
+(android_linker_ns.cpp). Left out are the
 file redirection and memory hooks, the BCn patch (bcenabler), the CMake files and tools/.

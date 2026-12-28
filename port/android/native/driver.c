@@ -9,9 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#ifdef __ANDROID__
-#include <android/api-level.h>
-#endif
 
 #include "driver.h"
 #include "host.h"
@@ -63,9 +60,6 @@ void driver_open(void)
     const int whole = fgets(g_lib, sizeof g_lib, f) && fgets(g_name, sizeof g_name, f);
     fclose(f);
     g_lib[strcspn(g_lib, "\n")] = g_name[strcspn(g_name, "\n")] = 0;
-#ifdef __ANDROID__
-    if (android_get_device_api_level() >= 37) { host_log("[gx] Android 17 and newer: the phone's own driver\n"); return; }          /* libadrenotools crashes there */
-#endif
     if (!whole || !*g_lib || strchr(g_lib, '/')) { off("could not be read"); return; }
     const int e = mark();
     if (e == EEXIST) { off("did not get the game going the last time"); return; }
