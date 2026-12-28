@@ -5,7 +5,7 @@
 # Needs clang, ninja, glslc, SDL2, Vulkan, curl, openssl, X11.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$1"; O=${2:--O2}; X=${X:-}; S=${S:-}; P=${P:-headset}; mkdir -p obj spv
-H="-I$here -I$here/host -Ispv -I$here/../third_party/stb $(pkg-config --cflags sdl2)"
+H="-D_GNU_SOURCE=1 -I$here -I$here/host -Ispv -I$here/../third_party/stb $(pkg-config --cflags sdl2)"
 if [ "$P" != headset ]; then
   n=$here/../android/native; H="-I$n $H"; vk=1.1; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/compose.frag:"
   parts="$here/draw_game.c $n/host.c $n/picture.c $n/gx_vk.c $n/driver.c $n/moves.c $n/second.c $n/testaid.c"

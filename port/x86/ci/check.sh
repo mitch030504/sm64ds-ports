@@ -18,7 +18,7 @@ open(g + "/table.c", "w").write('#include "cpu.h"\n#include "funcs.h"\nconst Ent
 P
 if [ -z "${2:-}" ]; then
     for p in headset phone linux; do
-        rm -rf $p; cp -r game $p; P=$p "$x86/build-lib.sh" $p -O1 | tee $p.log
+        rm -rf $p; cp -r game $p; P=$p OPENXR_INCLUDE="$x86/third_party/openxr" "$x86/build-lib.sh" $p -O1 | tee $p.log
         [ -x $p/walk_window ] || { echo "$p: does not build"; exit 1; }
         [ $p != headset ] || [ -x $p/screen ] || { echo "the launcher's screen in the headset does not build"; exit 1; }
     done
