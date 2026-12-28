@@ -82,9 +82,10 @@ It does not run in Venture, which cannot start other programs for an app. On a S
 
 ## Android phones and tablets
 
-This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on one real phone and on virtual ones on a PC:
+This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on two real phones and on virtual ones on a PC:
 
-- Galaxy S25 Edge, Android 17: it builds the game in about 3 minutes and draws 110 to 120 pictures a second in the castle garden; signing in, Adventure Online, VS and co-op on Tango's server work, VS and co-op against Tango's own Windows game. Online it draws 116 to 120 a second too (30 up to 0.2.0); when the phone is hot it slows its processor down, and then it was about 60. **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
+- Galaxy S25 Edge, Android 17: it builds the game in 3 to 4 minutes and fills its 120 Hz screen, a new picture at every refresh (0.3.0, measured in two levels), also after 8 minutes when it is warm. In the first minute after a start it can drop to 60 to 100 for some seconds; signing in, Adventure Online, VS and co-op on Tango's server work, VS and co-op against Tango's own Windows game. Online it drew 116 to 120 a second in 0.2.1 (30 up to 0.2.0). **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
+- Oppo Find X9 Pro, Android 16: 113 to 124 pictures a second while running in a level (55 in 0.2.1), with a test version shortly before 0.3.0.
 - Android 16 with a PC processor: everything in the list below.
 - Android 10 with a PC processor: first start, building the game, launcher, a new file, sound and typing.
 - Android 15 with the app for real phones (ARM), through a slow translation: the launcher starts and unpacks your `.nds` file. A level with touch and sound ran only in a test copy, because that translation cannot do something the game needs. Building the game was not tried there.
@@ -104,7 +105,8 @@ What works:
 - Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place
 - Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
 - **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
-- **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Not yet tried on a phone
+- **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Tried with several builds of Mesa Turnip on a Galaxy S25 Edge: most work, none was faster than the phone's own
+- Two screens (AYN Thor and the like): the DS's lower screen, with touch, on the second one: the map in a level, the buttons of the menus. By itself when there is one; **≡** beside the launcher switches it off. Only tried with a simulated second screen on a phone so far. Not with the RG DS: it is too slow for the game
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
 - VS, co-op and chat in a private room on Tango's server, together with Tango's own Windows game 1.3.9. Adventure Online and parties only on a private server
 
