@@ -70,7 +70,7 @@ or run too slowly. If you have a Quest 3, please say in an [issue](https://githu
 It is the same game with the same launcher, online play and mods, and it also makes everything on the headset itself.
 
 1. Switch on [developer mode](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/) and connect the headset to a computer.
-2. Install the app with SideQuest, or with `adb install SM64DS-VR-quest.apk`.
+2. Install the app with SideQuest, or with `adb install SM64DS-VR-quest.apk`. If you have 0.3.0, uninstall that first: newer versions are signed with a new key, and Android refuses them as an update. Uninstalling also deletes the app's saves.
 3. Start it once: it is under "Unknown sources". It fetches Tango's release (100 MB) and then says that it wants your `.nds` file.
 4. Copy the file to the headset's folder `Android/data/io.github.mitch030504.sm64dsvr/files`, or use
    `adb push YOUR.nds /sdcard/Android/data/io.github.mitch030504.sm64dsvr/files/`. The app sees it by itself.
