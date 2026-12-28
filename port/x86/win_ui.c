@@ -17,7 +17,8 @@ W(RegisterClassA, 1) { g_proc = L32(a[0] + 4); return 0xC001; }
 W(RegisterClassExA, 1) { g_proc = L32(a[0] + 8); return 0xC001; }
 W(CreateWindowExA, 12)
 {
-    const char *s = getenv("X86_SIZE"); if (s) sscanf(s, "%ux%u", &g_w, &g_h); else g_host = host_open(a[2], &g_w, &g_h);
+    const char *s = getenv("X86_SIZE"); if (&host_frame && (i32)a[6] > 0 && (i32)a[7] > 0) { g_w = a[6]; g_h = a[7]; }
+    if (s) sscanf(s, "%ux%u", &g_w, &g_h); else g_host = host_open(a[2], &g_w, &g_h);
     if (!g_proc) return win_error(1407);
     const u32 at = heap_get(48);
     for (u32 k = 0; k < 12; ++k) S32(at + 4 * k, a[11 - k]);
@@ -109,8 +110,10 @@ W(EnumWindows, 2) { return 1; }
 W(FindWindowA, 2) { return 0; }
 W(GetWindowLongA, 2) { return a[1] == (u32)-16 ? g_style : a[1] == (u32)-4 ? g_proc : 0; }
 W(SetWindowLongA, 3) { u32 was = 0; if (a[1] == (u32)-16) { was = g_style; g_style = a[2]; } else if (a[1] == (u32)-4) { was = g_proc; g_proc = a[2]; } return was; }
-W(SetWindowPos, 7) { return 1; }
-W(MoveWindow, 6) { return 1; }
+/* a window without a title bar, as large as the screen, is how the game fills the screen */
+static void place(u32 w, u32 h) { if (g_host && &host_frame) host_frame((int)w, (int)h, !(g_style & 0xC00000)); }
+W(SetWindowPos, 7) { if (!(a[6] & 1)) place(a[4], a[5]); return 1; }
+W(MoveWindow, 6) { place(a[3], a[4]); return 1; }
 static u32 rect(u32 at, u32 l, u32 t, u32 r, u32 b) { S32(at, l); S32(at + 4, t); S32(at + 8, r); S32(at + 12, b); return 1; }
 W(GetClientRect, 2) { return rect(a[1], 0, 0, g_w, g_h); }
 W(GetWindowRect, 2) { return rect(a[1], 0, 0, g_w, g_h); }
@@ -123,13 +126,14 @@ W(InvalidateRect, 3) { return 1; }
 W(BeginPaint, 2) { memset(AT(a[1]), 0, 64); S32(a[1], 0x60001); return 0x60001; }
 W(EndPaint, 2) { return 1; }
 W(GetWindowPlacement, 2) { memset(AT(a[1]), 0, 44); S32(a[1], 44); S32(a[1] + 8, 1); return rect(a[1] + 28, 0, 0, g_w, g_h); }
-W(SetWindowPlacement, 2) { return 1; }
+W(SetWindowPlacement, 2) { const u32 r = a[1] + 28; place(L32(r + 8) - L32(r), L32(r + 12) - L32(r + 4)); return 1; }
 W(MonitorFromWindow, 2) { return 0x70001; }
 W(MonitorFromPoint, 3) { return 0x70001; }
-W(GetMonitorInfoA, 2) { rect(a[1] + 4, 0, 0, g_w, g_h); rect(a[1] + 20, 0, 0, g_w, g_h); S32(a[1] + 36, 1); if (L32(a[1]) >= 72) to_guest(a[1] + 40, 32, "\\\\.\\DISPLAY1"); return 1; }
-static u32 screen_hz(void) { const char *v = getenv("SM64DS_SCREEN_HZ"); const int hz = v ? atoi(v) : 0; return hz > 1 ? (u32)hz : 60; }       /* app.c */
-W(EnumDisplaySettingsA, 3) { memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, g_w); S32(a[2] + 112, g_h); S32(a[2] + 120, screen_hz()); return a[1] == ~0u || a[1] == 0; }
-W(GetSystemMetrics, 1) { switch (a[0]) { case 0: case 16: case 78: return g_w; case 1: case 17: case 79: return g_h; case 80: return 1; default: return 0; } }
+static int screen(int *w, int *h, int *hz) { return &host_screen && host_screen(w, h, hz); }
+W(GetMonitorInfoA, 2) { int w = (int)g_w, h = (int)g_h, hz; screen(&w, &h, &hz); rect(a[1] + 4, 0, 0, (u32)w, (u32)h); rect(a[1] + 20, 0, 0, (u32)w, (u32)h); S32(a[1] + 36, 1); if (L32(a[1]) >= 72) to_guest(a[1] + 40, 32, "\\\\.\\DISPLAY1"); return 1; }
+static u32 screen_hz(void) { int w, h, is; if (screen(&w, &h, &is)) return (u32)is; const char *v = getenv("SM64DS_SCREEN_HZ"); const int hz = v ? atoi(v) : 0; return hz > 1 ? (u32)hz : 60; }       /* app.c */
+W(EnumDisplaySettingsA, 3) { int w = (int)g_w, h = (int)g_h, hz; screen(&w, &h, &hz); memset(AT(a[2]), 0, 156); S16(a[2] + 36, 156); S32(a[2] + 40, 0x5C0000); S32(a[2] + 104, 32); S32(a[2] + 108, (u32)w); S32(a[2] + 112, (u32)h); S32(a[2] + 120, screen_hz()); return a[1] == ~0u || a[1] == 0; }
+W(GetSystemMetrics, 1) { int w = (int)g_w, h = (int)g_h, hz; screen(&w, &h, &hz); switch (a[0]) { case 0: case 16: case 78: return (u32)w; case 1: case 17: case 79: return (u32)h; case 80: return 1; default: return 0; } }
 W(SetProcessDPIAware, 0) { return 1; }
 W(GetDpiForWindow, 1) { return 96; }
 W(GetSystemPowerStatus, 1) { S64(a[0], 0); S8(a[0], 1); S8(a[0] + 1, 128); S32(a[0] + 4, ~0u); S32(a[0] + 8, ~0u); return 1; }
@@ -141,7 +145,7 @@ W(ClipCursor, 1) { return 1; }
 W(SetCapture, 1) { return 0; }
 W(ReleaseCapture, 0) { return 1; }
 W(GetCursorPos, 1) { const u32 at = g_host ? host_pointer() : 0; S32(a[0], (i16)at); S32(a[0] + 4, (i32)at >> 16); return 1; }        /* as it is now, like GetAsyncKeyState: a finger comes down and moves the pointer at once */
-W(SetCursorPos, 2) { if (g_host) host_warp((int)a[0], (int)a[1]); return 1; }
+W(SetCursorPos, 2) { if (g_host) { host_warp((int)a[0], (int)a[1]); if (&host_point) host_point((int)a[0], (int)a[1]); } return 1; }
 static u32 key(u32 vk) { return !g_host ? 0 : vk < 256 && g_keys[vk] ? 0x8000 : host_key(vk); }
 W(GetAsyncKeyState, 1) { return key(a[0]); }
 W(GetKeyState, 1) { return key(a[0]); }

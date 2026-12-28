@@ -10,7 +10,7 @@
 #include <vulkan/vulkan_android.h>
 #define VK_ANDROID(X) X(vkCreateAndroidSurfaceKHR)
 #else
-#define VK_ANDROID(X)
+#define VK_ANDROID(X) X(vkEnumerateInstanceExtensionProperties) X(vkGetDeviceProcAddr) X(vkGetPhysicalDeviceFeatures2)
 #endif
 #define VK_ALL(X) VK_ANDROID(X) \
     X(vkAcquireNextImageKHR) X(vkAllocateCommandBuffers) X(vkAllocateDescriptorSets) X(vkAllocateMemory) X(vkBeginCommandBuffer) X(vkBindBufferMemory) X(vkBindImageMemory) \

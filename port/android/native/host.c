@@ -39,15 +39,20 @@ void host_start(void)
     setenv("SM64DS_PRESENTER", "0", 0);
     setenv("SM64DS_INTERP_FORCE_FIT", "1", 0);        /* never "too slow for pictures between": after a few late ticks the program made none at all. draw_game.c makes fewer */
     char root[4200]; snprintf(root, sizeof root, "Z:%s", win_dir); setenv("SM64DS_ASSET_ROOT", root, 0);
+#ifndef HOST_WINDOW                                       /* a PC begins with Tango's own settings */
     if (access("settings.json", F_OK)) {              /* the first start; from then on the settings page has the word. A finger is the stylus: the pointer stays free */
         FILE *f = fopen("settings.json", "w");
         if (f) { fputs("{\n  \"FrameRate\": 60,\n  \"SmoothMotion\": true,\n  \"RenderScale\": 3,\n  \"MinigameHiRes\": 1,\n  \"MouseCapture\": false\n}\n", f); fclose(f); }
     }
+#endif
     aid_init();
 }
 
 /* ---------------------------------------------------------------- the window (win_ui.c asks) */
 static int g_open;
+#ifdef HOST_WINDOW
+#include "../../linux/window.h"
+#endif
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;     /* all of the state below; never held while anything else is waited for */
 static struct { u32 m, w, l; } g_q[512]; static u32 g_in, g_out;
 static u8 g_key[256]; static u32 g_buttons;                 /* held down; the mouse's as MK_* */
@@ -209,14 +214,26 @@ int host_vk_by_name(const char *n)
 }
 
 void (*host_leave)(void);
-static void ends(void) { sound_stop(); pic_stop(); if (host_leave) host_leave(); }
+static void ends(void)
+{
+    sound_stop(); pic_stop();
+#ifdef HOST_WINDOW
+    window_close();
+#endif
+    if (host_leave) host_leave(); }
 int host_on(void) { static int on = -1; if (on < 0) on = !getenv("X86_SIZE"); return on; }
 int host_open(u32 title, u32 *w, u32 *h)
 {
     (void)title;
     int x, y;
     if (!host_on()) return 0;
+#ifdef HOST_WINDOW
+    const int window = window_open("Super Mario 64 DS", (int)*w, (int)*h);
+#endif
     w2c_port_gpu_ready(NULL); driver_tell();
+#ifdef HOST_WINDOW
+    if (window) { pic_window(&x, &y); pic_surface(&g_open, x, y); }
+#endif
     g_open = 1; win_end = ends;
     pic_window(&x, &y); *w = (u32)x; *h = (u32)y;
     return 1;
@@ -254,6 +271,9 @@ u32 host_key(u32 vk)
 static void hush(int on);
 static void rest(void)
 {
+#ifdef HOST_WINDOW
+    if (window_on()) return;                              /* beside other windows it goes on, as on Windows */
+#endif
     if (!g_away || g_state & 8) return;
     const uint64_t t = host_clock_ns(0);
     hush(1);

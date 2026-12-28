@@ -1,16 +1,18 @@
 #!/bin/bash
 # build-lib.sh DIR [-O1|-O2]: compile the C in DIR (made by x86c.py): DIR/walk_window, the game, and DIR/test.so for difftest.py. S=-fsanitize=address: watch over the memory of the files that are not translated.
 # It is the headset's; with P=phone the phone's, to try things on a PC: its screen is a picture in memory (SM64_HOST_SHOTS saves it, android/native/testaid.c).
+# P=linux is the desktop's: the same with a window (linux/window.c).
 # Needs clang, ninja, glslc, SDL2, Vulkan, curl, openssl, X11.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$1"; O=${2:--O2}; X=${X:-}; S=${S:-}; P=${P:-headset}; mkdir -p obj spv
 H="-I$here -I$here/host -Ispv -I$here/../third_party/stb $(pkg-config --cflags sdl2)"
-if [ "$P" = phone ]; then
+if [ "$P" != headset ]; then
   n=$here/../android/native; H="-I$n $H"; vk=1.1; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/compose.frag:"
   parts="$here/draw_game.c $n/host.c $n/picture.c $n/gx_vk.c $n/driver.c $n/moves.c $n/second.c $n/testaid.c"
+  clip=clip; [ "$P" = phone ] || { clip=; parts="$parts $here/../linux/window.c"; H="-DHOST_WINDOW $H"; }
 else
   w=$(cd "$here/../wasm" && pwd); n=$w/host_frame; H="-DHOST_FRAME -I$w/host_common -I$w/host_linux -I$n $H -I${OPENXR_INCLUDE:-/usr/include}"; vk=1.3; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/gx.vert:_vr $n/gx.frag:_vr"
-  parts="$here/host.c $here/vr_game.c $n/vr.c $n/vr_view.c $n/moves.c $n/gx_vk.c $n/xr.c $n/keys.c $w/host_linux/port_sdl.c $w/host_common/testaid.c"
+  clip=clip; parts="$here/host.c $here/vr_game.c $n/vr.c $n/vr_view.c $n/moves.c $n/gx_vk.c $n/xr.c $n/keys.c $w/host_linux/port_sdl.c $w/host_common/testaid.c"
 fi
 # -ffp-contract=off: a multiply and an add stay two roundings, as in the original
 # semantic-interposition, patchable-function-entry: no function is built into another, and each starts with room for a jump: a mod may change it (mods.c)
@@ -23,11 +25,11 @@ F="-fPIC -std=gnu11 -fsemantic-interposition -fwrapv -fno-strict-aliasing -ffp-c
   echo 'rule spv'; echo " command = glslc --target-env=vulkan$vk -O -mfmt=c \$d -MD -MF \$out.d -o \$out \$in"; echo ' depfile = $out.d'
   v=; for s in $shaders; do t=$(basename "${s%:*}"); i=${t%.*}${s##*:}.${t##*.}.inc; echo "build spv/$i: spv ${s%:*}"; [ -z "${s##*:}" ] || echo ' d = -DVR'; v="$v spv/$i"; done
   h=; for s in $parts; do i=$(basename "$s" .c); echo "build obj/$i.o: c $s ||$v"; echo " o = -O2 -g -Wall -Wno-unused-parameter $H $S"; h="$h obj/$i.o"; done
-  for s in cpu testlib win win_file win_ui win_net mods clip; do echo "build obj/$s.o: c $here/$s.c"; echo " o = -O2 -g -Wall -Wextra -Wno-format-truncation $X $S"; done
-  echo "build test.so: so$o obj/cpu.o obj/testlib.o"; echo "build walk_window: exe$o obj/cpu.o obj/win.o obj/win_file.o obj/win_ui.o obj/win_net.o obj/mods.o obj/clip.o$h"; echo "default test.so walk_window"; } > build.ninja
+  for s in cpu testlib win win_file win_ui win_net mods $clip; do echo "build obj/$s.o: c $here/$s.c"; echo " o = -O2 -g -Wall -Wextra -Wno-format-truncation $X $S"; done
+  echo "build test.so: so$o obj/cpu.o obj/testlib.o"; echo "build walk_window: exe$o obj/cpu.o obj/win.o obj/win_file.o obj/win_ui.o obj/win_net.o obj/mods.o${clip:+ obj/clip.o}$h"; echo "default test.so walk_window"; } > build.ninja
 rm -f walk_window          # a build that fails leaves none, and the last line says so
 nice ninja -j "${J:-8}" 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\] [^ ]+$' | tail -60 | cut -c1-300 || true
-if [ "$P" != phone ]; then          # the launcher's screen in the headset, of the same parts; without it the launcher is a window as ever
+if [ "$P" = headset ]; then         # the launcher's screen in the headset, of the same parts; without it the launcher is a window as ever
   ${CC:-clang} -std=gnu11 -O2 -Wall -Wno-unused-parameter $H "$here/launcher/screen.c" obj/{xr,vr,vr_view,moves,gx_vk,keys}.o -o screen -lvulkan -lX11 -lXext -lXtst -lXdamage -lm -lpthread -ldl || rm -f screen
 fi
 ls -la walk_window

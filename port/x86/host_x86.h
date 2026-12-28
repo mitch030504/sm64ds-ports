@@ -21,6 +21,11 @@ void host_worker(void);                                  /* the calling thread h
 void host_work(int64_t took, int64_t may);               /* the calling thread's work on one tick and what it should take, in ns: Android clocks its cores by it (phone only) */
 void host_rest(void);                                    /* waits while the app is in the background, unless host_stay */
 void host_show(u32 src, u32 w, u32 h, i32 stride, const i32 dst[4]);
+/* only a desktop has these (linux/window.c): the game places its window itself */
+#pragma weak host_frame
+#pragma weak host_point
+#pragma weak host_screen
+void host_frame(int w, int h, int full); void host_point(int x, int y); int host_screen(int *w, int *h, int *hz);
 int host_take(void *to, int w, int h);                  /* the next picture shown, B8G8R8A8 from the top down; 0: none came */
 /* port_host.h's imports, as android/native/picture.c, or host_linux/port_sdl.c and host_frame/vr.c, have them: addresses in the program's memory */
 typedef struct w2c_port *PortNone;

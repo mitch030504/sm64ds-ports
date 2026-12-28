@@ -318,6 +318,9 @@ static void finish(VkCommandBuffer cb, const Way *y, VkFramebuffer fb, uint32_t 
 /* ---- the window: Android's surface comes and goes */
 static struct { VkSurfaceKHR s; VkSwapchainKHR chain; uint32_t n, w, h; VkImage img[8]; VkImageView view[8]; VkFramebuffer fb[8]; int bad; } g_win;
 static pthread_mutex_t g_win_lock = PTHREAD_MUTEX_INITIALIZER;      /* around every use of g_win: pic_surface waits for the picture that is being drawn */
+#ifdef HOST_WINDOW
+static uint64_t g_sent;                                             /* the last picture given to this window's chain, 0: none yet */
+#endif
 static int g_win_n;                                                 /* how many windows there were */
 
 static void chain_free(void)
@@ -359,6 +362,9 @@ static int chain_make(void)
         g_win.fb[i] = frame_make(&g_way[0], g_win.view[i], e.width, e.height);
     }
     g_win.w = e.width; g_win.h = e.height; g_win.bad = 0;
+#ifdef HOST_WINDOW
+    g_sent = 0;
+#endif
     host_log("[pic] the screen: %ux%u, %u pictures\n", e.width, e.height, g_win.n);
     return 1;
 }
@@ -411,6 +417,17 @@ void pic_rate(int hz)
     char s[12]; snprintf(s, sizeof s, "%d", hz);
     if (host_ask) host_ask("rate ", s);                             /* some phones only hear the window (Game.java, rate). Without g_win_lock: app.c, surface() takes its own lock first */
 }
+#elif defined HOST_WINDOW
+#include "../../linux/window.h"
+void pic_surface(void *window, int w, int h)                        /* window: it is there to be drawn in, which is said once; NULL: its size */
+{
+    pthread_mutex_lock(&g_win_lock);
+    if (window && !g_win.s && g_vk.windows) { g_win.s = window_surface(g_vk.inst); ++g_win_n; g_win.bad = 1; }
+    if (w != g_w || h != g_h) g_win.bad = 1;
+    g_w = w; g_h = h;
+    pthread_mutex_unlock(&g_win_lock);
+}
+void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
 #else
 void pic_surface(void *window, int w, int h) { (void)window; g_w = w; g_h = h; }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
@@ -513,6 +530,9 @@ static void refresh(int64_t at)                                     /* once for 
     pthread_mutex_lock(&g_lock);
     /* a refresh or two may be missed: the shortest way between two of them is the screen's, and it may change */
     if (g_last && d > 2000000 && d < 60000000) { static int64_t least; static int n; if (!n++ || d < least) least = d; if (n >= 20 || !g_period) { g_period = least; n = 0; } }
+#ifdef HOST_WINDOW
+    if (window_wanted()) g_period = 1000000000ll / window_hz();         /* the monitor says so itself */
+#endif
     g_last = at;
     pthread_mutex_unlock(&g_lock);
     if (!g_n.t0) g_n.t0 = at;
@@ -557,10 +577,18 @@ static void refresh(int64_t at)                                     /* once for 
         VK(vkResetFences(g_vk.dev, 1, &g_fly[fly].fence));
         gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_fly[fly].drawn : VK_NULL_HANDLE, g_fly[fly].fence);
         if (got) {
-            const VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_fly[fly].drawn, .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
+            VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_fly[fly].drawn, .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
+#ifdef HOST_WINDOW
+            const uint64_t id = g_sent + 1;
+            const VkPresentIdKHR pid = {VK_STRUCTURE_TYPE_PRESENT_ID_KHR, .swapchainCount = 1, .pPresentIds = &id};
+            if (g_vk.waits) pi.pNext = &pid;
+#endif
             gx_vk_lock();
             const VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
             gx_vk_unlock();
+#ifdef HOST_WINDOW
+            if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) g_sent = id;
+#endif
             if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else driver_shown();
         }
         if (wants) shot(&p, fly);
@@ -593,8 +621,34 @@ static void *screen_main(void *x)
     return x;
 }
 #else
+#ifdef HOST_WINDOW
+/* In step with the monitor: the last picture is waited for until it is up, and that moment is the refresh. Where a driver can't say it, or nothing new was shown, the clock counts on. */
+static void *window_main(void *x)
+{
+    const PFN_vkWaitForPresentKHR shown = g_vk.waits ? (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(g_vk.dev, "vkWaitForPresentKHR") : NULL;
+    int64_t at = (int64_t)host_clock_ns(0);
+    uint64_t seen = 0;
+    host_log("[pic] pictures %s\n", shown ? "in step with the monitor" : "by the clock");
+    while (!g_stop) {
+        const int64_t step = 1000000000ll / window_hz();
+        int up = 0;
+        if (shown && g_sent && g_sent != seen && g_win.chain) up = shown(g_vk.dev, g_win.chain, g_sent, 100000000ull) == VK_SUCCESS;      /* only this thread makes a chain or ends it */
+        seen = g_sent;
+        int64_t now = (int64_t)host_clock_ns(0);
+        at += step;
+        if (!up && at > now) { host_sleep_ns((uint64_t)(at - now)); now = at; }
+        const int64_t off = now - at;                               /* a little is this thread waking up late, more is a refresh missed */
+        at = off > step / 2 || off < -step / 2 ? now : up ? at + off / 8 : at;
+        refresh(at);
+    }
+    return x;
+}
+#endif
 static void *screen_main(void *x)
 {
+#ifdef HOST_WINDOW
+    if (window_wanted()) return window_main(x);
+#endif
     const char *e = getenv("SM64_HOST_HZ");
     const int64_t step = 1000000000ll / (e && atoi(e) > 0 ? atoi(e) : 60);
     int64_t at = (int64_t)host_clock_ns(0);

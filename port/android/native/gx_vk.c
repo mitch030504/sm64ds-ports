@@ -231,13 +231,22 @@ static int extension_has(const char *name)
 int gx_vk_open(void)
 {
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "SM64DS", .apiVersion = VK_API_VERSION_1_1};
-    static const char *const surface[] = {"VK_KHR_surface",
+    const char *surface[8] = {"VK_KHR_surface",
 #ifdef __ANDROID__
-        "VK_KHR_android_surface",
+        "VK_KHR_android_surface"
 #endif
     };
-    VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app, .enabledExtensionCount = sizeof surface / sizeof *surface, .ppEnabledExtensionNames = surface};
-    uint32_t n = 1;
+    uint32_t n = 256, ns = 1;
+#ifdef __ANDROID__
+    ns = 2;
+#elif defined HOST_WINDOW                                 /* whichever kind of window SDL opened */
+    static const char *const kinds[] = {"VK_KHR_wayland_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface"};
+    static VkExtensionProperties there[256];
+    if (vkEnumerateInstanceExtensionProperties(NULL, &n, there) < 0) n = 0;
+    for (size_t k = 0; k < sizeof kinds / sizeof *kinds; ++k) for (uint32_t i = 0; i < n; ++i) if (!strcmp(there[i].extensionName, kinds[k])) { surface[ns++] = kinds[k]; break; }
+#endif
+    VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app, .enabledExtensionCount = ns, .ppEnabledExtensionNames = surface};
+    n = 1;
     driver_open();
     if (vkCreateInstance(&ii, NULL, &g_vk.inst) != VK_SUCCESS || (vkEnumeratePhysicalDevices(g_vk.inst, &n, &g_vk.phys) < 0) || !n) { host_log("[gx] no Vulkan here\n"); return 0; }
     VkPhysicalDeviceProperties pr;
@@ -256,10 +265,18 @@ int gx_vk_open(void)
     vkGetPhysicalDeviceFeatures(g_vk.phys, &can);
     VkPhysicalDeviceFeatures f = {.samplerAnisotropy = can.samplerAnisotropy};
     g_aniso = !can.samplerAnisotropy ? 0 : pr.limits.maxSamplerAnisotropy < 8 ? pr.limits.maxSamplerAnisotropy : 8;
-    const char *const ext[] = {"VK_KHR_swapchain"};
+    const char *const ext[] = {"VK_KHR_swapchain", "VK_KHR_present_id", "VK_KHR_present_wait"};
     g_vk.windows = extension_has(ext[0]);
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &q, .pEnabledFeatures = &f,
                              .enabledExtensionCount = (uint32_t)g_vk.windows, .ppEnabledExtensionNames = ext};
+#ifdef HOST_WINDOW
+    VkPhysicalDevicePresentWaitFeaturesKHR pw = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+    VkPhysicalDevicePresentIdFeaturesKHR pn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, .pNext = &pw};
+    if (g_vk.windows && extension_has(ext[1]) && extension_has(ext[2])) {
+        vkGetPhysicalDeviceFeatures2(g_vk.phys, &(VkPhysicalDeviceFeatures2){VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &pn});
+        if ((g_vk.waits = pw.presentWait && pn.presentId)) { di.enabledExtensionCount = 3; di.pNext = &pn; }
+    }
+#endif
     if (vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev) != VK_SUCCESS) { host_log("[gx] the graphics chip can't be used\n"); return 0; }
     vkGetDeviceQueue(g_vk.dev, g_vk.family, 0, &g_vk.queue);
     static const VkFormat depth[] = {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT};      /* one of them is always there */

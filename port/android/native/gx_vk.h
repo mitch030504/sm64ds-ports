@@ -10,6 +10,7 @@ typedef struct {
     VkDevice dev;
     uint32_t family;
     VkQueue queue;
+    int waits;                                      /* it says when a picture is on the screen (VK_KHR_present_wait) */
     int windows;                                    /* it can show pictures in a window (VK_KHR_swapchain) */
 } GxDevice;
 extern GxDevice g_vk;

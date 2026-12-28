@@ -389,6 +389,7 @@ void HOOK_tick_picture(Cpu *c)
     const int rate = (int)CALL(c, AT_set_rate), refreshes = (int)(len * 1e9 / (double)period + 0.5);
     int n = refreshes;
     if (rate > 0 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
+    while (n > 8) n = (n + 1) / 2;                                            /* a monitor beyond 240 Hz: each picture stays for more than one refresh */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
     spent_all += spent; cost_all += cost;
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
