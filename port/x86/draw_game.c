@@ -386,9 +386,15 @@ void HOOK_tick_picture(Cpu *c)
     const int no = !g_at || !g_kept || !g_level ? LEVEL : !L32(AT_tick_waits) ? DRAWN : !pic_refresh(&last, &period, &waiting) ? REFRESH : !x86_call(c, AT_tick_owns, 0, NULL) ? TURN : 0;
     if (no) { ++why[no]; return; }
     const double len = (double)L64(AT_tick_len) / 1e7, spent = (double)(i64)(win_now() - L64(AT_tick_t0)) / 1e7;
-    const int rate = (int)CALL(c, AT_set_rate), refreshes = (int)(len * 1e9 / (double)period + 0.5);
+    const int rate = (int)CALL(c, AT_set_rate);
+    /* 144 Hz is 4.8 refreshes a tick: 5, 5, 5, 5, 4. Always 5 would fill the row until the game waits for it. Close to a whole number it is that one: the period is measured */
+    static double owed;
+    const double exact = len * 1e9 / (double)period;
+    owed = fabs(exact - floor(exact + 0.5)) < 0.1 ? 0 : owed + exact - floor(exact);
+    const int refreshes = owed == 0 ? (int)(exact + 0.5) : (int)exact + (owed >= 1);
+    if (owed >= 1) owed -= 1;
     int n = refreshes;
-    if (rate > 0 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
+    if (rate > 0 && rate * (double)period < 0.99e9 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
     while (n > 8) n = (n + 1) / 2;                                            /* a monitor beyond 240 Hz: each picture stays for more than one refresh */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
     spent_all += spent; cost_all += cost;
