@@ -18,10 +18,11 @@ stamp = base + "\n" + open(dev + "/game.id").read().strip()
 if made(out) == stamp: sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
 from cc import BASE, clang, jobs, lib, link, native, run, src, x86
 
 OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STATICLIB"] + ["-I" + d for d in (
-    x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")]
+    x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")] + getattr(cc, "FLAGS", [])
 
 
 def build(job):
@@ -42,10 +43,11 @@ def build_all(todo):
 
 def ours(d):
     flags = OURS + ["-I" + d]
-    return [(p, flags, d) for p in ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host picture gx_vk driver moves second sound clip testaid".split()]]
+    return [(p, flags, d) for p in getattr(cc, "FILES", None) or ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host picture gx_vk driver moves second sound clip testaid".split()]]
 
 
 def finish(d, objs):
+    if hasattr(cc, "finish"): cc.finish(d, objs); shutil.rmtree(d + "/obj"); return
     link([d + "/base.o"] + objs, d + "/game.so.new", ["-Wl,-z,defs", "-Wl,-soname,game.so"] + [lib + n for n in "libcurl.a libssl.a libcrypto.a libc++_static.a libc++abi.a libunwind.a".split()] +
          "-L{} -lvulkan -landroid -llog -laaudio -lz".format(lib).split())
     os.replace(d + "/game.so.new", d + "/game.so")
@@ -70,7 +72,7 @@ else:
         open(part + "/translated", "w").close()
     game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
     objs = build_all(game + ours(part))
-    run([dev + "/usr/bin/ld.lld", "-r", "-o", part + "/base.o"] + objs[:len(game)])
+    run(getattr(cc, "LD", [dev + "/usr/bin/ld.lld"]) + ["-r", "-o", part + "/base.o"] + objs[:len(game)])
     finish(part, objs[len(game):])
     os.remove(part + "/translated")
     for j in game: os.remove(j[0])

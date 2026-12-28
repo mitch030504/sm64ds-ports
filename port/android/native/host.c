@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <sys/syscall.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -172,7 +173,7 @@ void host_shake(float strength, float seconds)
 }
 /* Android sees a core that is busy for part of a tick and clocks it low, and then pictures are left out for want of time. So it is told what a tick took (Android 13 and newer). */
 static int32_t g_worker[8]; static size_t g_workers;
-void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)gettid(); pthread_mutex_unlock(&g_lock); }
+void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)syscall(SYS_gettid); pthread_mutex_unlock(&g_lock); }
 #ifdef __ANDROID__
 void host_work(int64_t took, int64_t may)
 {

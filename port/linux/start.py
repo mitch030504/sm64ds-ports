@@ -1,0 +1,181 @@
+"""port/linux/start.py: what the AppImage starts. The first time it gets Tango's release and the player's own cartridge dump and makes the game out of them; after that it is Tango's launcher, and behind its Play button the game.
+start.py [LAUNCHER OPTIONS] | prepare [ROM.nds] (without a window) | play (what the launcher starts as "the game").
+All of it stands in ROOT, ~/.local/share/sm64ds-ports: kit/ is the game's folder as on Windows, with the saves; game/ the translated game; launcher/ Tango's launcher made ready for Linux. DEV is this AppImage's inside (build.sh)."""
+import ctypes, os, queue, shutil, subprocess, sys, threading
+
+dev = os.path.abspath(__file__).rsplit("/src/port/", 1)[0]
+tools, hook = dev + "/src/port/linux/tools", dev + "/launcher/hook.dll"
+root = os.environ.get("SM64DS_ROOT") or (os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")) + "/sm64ds-ports"
+kit, game, launcher, cache = (root + "/" + n for n in ("kit", "game", "launcher", "cache"))
+NAME = "Super Mario 64 DS"
+certs = next((p for p in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem") if os.path.exists(p)), None)
+if certs: os.environ.setdefault("SSL_CERT_FILE", certs)
+
+
+class Failed(Exception): pass
+
+
+def stamp(*files): return " ".join("%d %d" % (os.stat(f).st_size, os.stat(f).st_mtime_ns) for f in files)
+def read(p):
+    try:
+        with open(p) as f: return f.read()
+    except OSError: return None
+
+
+def tool(say, what, name, *args):
+    """one of the tools beside cc.py; its lines "at N of M" move the bar"""
+    env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": cache + "/zig", "ZIG_LOCAL_CACHE_DIR": cache + "/zig", "PYTHONDONTWRITEBYTECODE": "1"}
+    p = subprocess.Popen(["nice", sys.executable, tools + "/" + name + ".py", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    last = []
+    for l in p.stdout:
+        w = l.split()
+        if len(w) == 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
+        else: last = (last + [l])[-40:]
+    if p.wait() not in (0, 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
+    return p.returncode
+
+
+def fit():
+    """Tango's launcher, made ready for Linux: as android/tools/fit.py, but with its own window, and the drawing libraries it was built with"""
+    made = read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe")
+    if read(launcher + "/made") == made: return
+    sys.path.insert(0, dev + "/src/port/x86/launcher"); sys.dont_write_bytecode = True
+    import unpack
+    new = launcher + ".new"; shutil.rmtree(new, ignore_errors=True)
+    unpack.main(kit + "/SM64DSLauncher.exe", new, cache)
+    for f in os.listdir(dev + "/launcher"): shutil.copy(dev + "/launcher/" + f, new)
+    r = subprocess.run([dev + "/dotnet/dotnet", hook, new + "/SM64DSLauncher.Ava.dll"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"})
+    if r.returncode: raise Failed("This version of Tango's launcher is not known yet.\n\n" + r.stdout[-1500:])
+    with open(new + "/made", "w") as f: f.write(made)
+    shutil.rmtree(launcher, ignore_errors=True); os.rename(new, launcher)
+
+
+def settings():
+    """the launcher starts our game. An update of Tango's brings its own file back"""
+    import json
+    p = kit + "/launcher_config.json"
+    try: old = json.loads((read(p) or "{}").lstrip("\ufeff"))
+    except ValueError: old = {}
+    if old.get("GameExeRelativePath") != "sm64ds":
+        with open(p + ".part", "w") as f: json.dump({**old, "GameExeRelativePath": "sm64ds"}, f, indent=2)
+        os.replace(p + ".part", p)
+    with open(kit + "/sm64ds.part", "w") as f: f.write('#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" play "$@"\n')
+    os.chmod(kit + "/sm64ds.part", 0o755); os.replace(kit + "/sm64ds.part", kit + "/sm64ds")
+
+
+def prepare(say, rom=None):
+    os.makedirs(cache, exist_ok=True); os.makedirs(cache + "/none", exist_ok=True)
+    if tool(say, "Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3 and rom: raise Failed("That is not the European version of Super Mario 64 DS.")
+    say("Preparing the launcher", 0, 0); fit(); settings()
+    tool(say, "Preparing the game for this computer. Once per version, a few minutes", "translate", dev, kit, game)
+    subprocess.run(["rm", "-rf", cache + "/zig"])                          # half a gigabyte nobody needs any more
+
+
+def european(p):
+    try:
+        with open(p, "rb") as f: return f.read(16)[12:] == b"ASMP"
+    except OSError: return False
+
+
+def has_rom():
+    place = kit + "/PLACE YOUR ROM HERE"
+    return os.path.isdir(kit + "/extracted/dsd") or os.path.isdir(place) and any(n.lower().endswith(".nds") for n in os.listdir(place))
+
+
+def ready():
+    """nothing to do, as nearly always"""
+    try: return has_rom() and read(launcher + "/made") == read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe") and \
+            read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe") + "\n" + read(dev + "/game.id").strip()
+    except OSError: return False
+
+
+def window():
+    """prepare() with something to look at; False: the player closed it"""
+    import tkinter as tk
+    from tkinter import filedialog, ttk
+    w = tk.Tk(className="sm64ds-ports"); w.title(NAME); w.resizable(False, False)
+    f = ttk.Frame(w, padding=24); f.grid()
+    text = ttk.Label(f, wraplength=460, justify="left"); text.grid(sticky="w", columnspan=2)
+    bar = ttk.Progressbar(f, length=460); go = ttk.Button(f)
+    news, done = queue.Queue(), []
+
+    def work(rom):
+        go.grid_remove(); bar.grid(row=1, pady=(16, 0), columnspan=2); bar.configure(mode="indeterminate"); bar.start()
+
+        def run():
+            try: prepare(lambda *a: news.put(a), rom); news.put(None)
+            except Failed as e: news.put(str(e))
+            except Exception as e: news.put("Something went wrong: %s" % e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def choose():
+        p = filedialog.askopenfilename(parent=w, title="Your cartridge dump", initialdir=os.path.expanduser("~"), filetypes=[("Nintendo DS", "*.nds *.NDS"), ("All files", "*")])
+        if not p: return
+        if european(p): work(p)
+        else: text.configure(text="That file is not the European version of Super Mario 64 DS. The port only works with that one.")
+
+    def look():
+        while not news.empty():
+            n = news.get()
+            if n is None: done.append(1); w.destroy(); return
+            if isinstance(n, str):
+                bar.stop(); bar.grid_remove(); text.configure(text=n); go.configure(text="Try again", command=lambda: work(None) if has_rom() else choose()); go.grid(row=2, pady=(16, 0), sticky="e", column=1); break
+            what, at, of = n
+            if of: bar.stop(); bar.configure(mode="determinate", maximum=of, value=at)
+            else: bar.configure(mode="indeterminate"); bar.start()
+            text.configure(text=what + ".")
+        w.after(100, look)
+    if has_rom(): work(None)
+    else:
+        text.configure(text="This gets Tango's PC port of Super Mario 64 DS (100 MB) from tangos.dev and prepares it for this computer. That takes a few minutes, once per version.\n\n"
+                            "You need your own cartridge dump: the European version, a .nds file.")
+        go.configure(text="Choose your .nds file", command=choose); go.grid(row=2, pady=(16, 0), sticky="e", column=1)
+    w.after(100, look); w.mainloop()
+    return bool(done)
+
+
+def fastest():
+    """of all monitors: the picture rates the launcher offers go up to it"""
+    try:
+        s = ctypes.CDLL(dev + "/lib/libSDL2-2.0.so.0")
+        class Mode(ctypes.Structure): _fields_ = [("format", ctypes.c_uint32), ("w", ctypes.c_int), ("h", ctypes.c_int), ("hz", ctypes.c_int), ("data", ctypes.c_void_p)]
+        if s.SDL_InitSubSystem(0x20): return 0
+        m = Mode(); hz = max((m.hz for i in range(s.SDL_GetNumVideoDisplays()) if not s.SDL_GetDesktopDisplayMode(i, ctypes.byref(m))), default=0)
+        s.SDL_QuitSubSystem(0x20)
+        return hz
+    except OSError: return 0
+
+
+def downloads():
+    try: p = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip()
+    except OSError: p = ""
+    return p if os.path.isdir(p) else os.path.expanduser("~")
+
+
+def play():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DOTNET_") and k != "SM64DS_KIT"}
+    env.update(LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
+    if certs: env.setdefault("CURL_CA_BUNDLE", certs)
+    log = os.open(root + "/last-game.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(log, 2)
+    os.chdir(kit); os.execve(game + "/walk_window", [game + "/walk_window", game, kit], env)
+
+
+def main(args):
+    os.umask(0o077)                                                        # the launcher's sign-in is for this user only
+    os.makedirs(root, exist_ok=True)
+    if args[:1] == ["play"]: play()
+    if args[:1] == ["prepare"]:
+        try: prepare(lambda what, at, of: print(what, at, "of", of, flush=True), args[1] if args[1:] else None)
+        except Failed as e: sys.exit(str(e))
+        return 0
+    env = {**os.environ, "SM64DS_DEV": dev, "SM64DS_KIT": kit, "SM64DS_ASSET_ROOT": "Z:" + kit, "DOTNET_ROOT": dev + "/dotnet", "DOTNET_STARTUP_HOOKS": hook, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1",
+           "LD_LIBRARY_PATH": launcher + ":" + dev + "/lib", "SM64DS_REPORTS": downloads(), "SM64DS_SCREEN_HZ": str(fastest())}
+    while True:
+        if not ready() and not window(): return 1
+        settings()
+        was = stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe")
+        rc = subprocess.run([dev + "/dotnet/dotnet", launcher + "/SM64DSLauncher.Ava.dll", *args], env=env).returncode
+        if was == stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe"): return rc      # updated: the same again with the new version
+
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

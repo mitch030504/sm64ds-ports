@@ -45,7 +45,9 @@ def european(p):
 if not os.path.exists(kit + "/walk_window.exe"): release()
 place = kit + "/PLACE YOUR ROM HERE"
 if os.path.isdir(kit + "/extracted/dsd") or os.path.isdir(place) and any(n.lower().endswith(".nds") for n in os.listdir(place)): sys.exit()
-for n in sorted(os.listdir(outside)):
+if os.path.isfile(outside): names = [os.path.basename(outside)]; outside = os.path.dirname(outside)            # a desktop: the player chose the file itself
+else: names = sorted(os.listdir(outside))
+for n in names:
     if n.lower().endswith(".nds") and european(os.path.join(outside, n)):
         import shutil
         os.makedirs(place, exist_ok=True)

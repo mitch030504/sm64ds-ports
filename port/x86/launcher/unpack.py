@@ -32,7 +32,7 @@ def entries(d):
 
 
 def arm(b):
-    if os.uname().machine == "x86_64" and "ANDROID_ROOT" in os.environ: return b
+    if os.uname().machine == "x86_64": return b
     e = struct.unpack_from("<I", b, 60)[0]
     return b[:e + 4] + struct.pack("<H", 0xAA64) + b[e + 6:] if struct.unpack_from("<H", b, e + 4)[0] == 0x8664 else b
 
@@ -47,7 +47,7 @@ def natives(deps, out, cache):
             zipfile.ZipFile(io.BytesIO(b)).testzip()
             with open(keep + ".part", "wb") as f: f.write(b)
             os.replace(keep + ".part", keep)
-        with open(os.path.join(out, f"lib{name}.so"), "wb") as f: f.write(zipfile.ZipFile(keep).read(f"runtimes/linux-arm64/native/lib{name}.so"))
+        with open(os.path.join(out, f"lib{name}.so"), "wb") as f: f.write(zipfile.ZipFile(keep).read(f"runtimes/linux-{'x64' if os.uname().machine == 'x86_64' else 'arm64'}/native/lib{name}.so"))
 
 
 def main(exe, out, cache=None):
