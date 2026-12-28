@@ -173,7 +173,7 @@ def shortcuts():
 
 def play():
     env = {k: v for k, v in os.environ.items() if not k.startswith("DOTNET_") and k != "SM64DS_KIT"}
-    env.update(LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
+    env.update(SM64DS_DEV=dev, LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
     if certs: env.setdefault("CURL_CA_BUNDLE", certs)
     log = os.open(root + "/last-game.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(log, 2)
     os.chdir(kit); os.execve(game + "/walk_window", [game + "/walk_window", game, kit], env)
