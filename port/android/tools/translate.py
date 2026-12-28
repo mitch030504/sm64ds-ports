@@ -1,12 +1,25 @@
 """port/android/tools/translate.py DEV KIT OUT: on Android: the game for the walk_window.exe in the folder KIT, translated and built in OUT.part; OUT appears when all of it worked.
 DEV is what build/dev.sh packed: usr (clang, lld, Python, capstone), inc, lib, src, spv. DEV/base.id says what the translation is made with: another one, or another walk_window.exe, and the game is made anew.
 DEV/game.id is for our own files: when only those are new, they are built and linked with OUT/base.o, the translated game, in seconds. Goes on where it was stopped. A line "at N of M" for each file done."""
-import os, shutil, sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from cc import BASE, clang, dev, jobs, lib, link, native, run, src, x86
+import os, sys
 
-kit, out = (os.path.abspath(p) for p in sys.argv[2:4])
+dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
 part = out + ".part"
+
+
+def made(d):
+    try: return open(d + "/made").read()
+    except OSError: return None
+
+
+exe = os.stat(kit + "/walk_window.exe")
+base = "%s %d %d" % (open(dev + "/base.id").read().strip(), exe.st_size, exe.st_mtime_ns)
+stamp = base + "\n" + open(dev + "/game.id").read().strip()
+if made(out) == stamp: sys.exit()
+import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from cc import BASE, clang, jobs, lib, link, native, run, src, x86
+
 OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STATICLIB"] + ["-I" + d for d in (
     x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")]
 
@@ -18,11 +31,6 @@ def build(job):
         run(clang + flags + ["-c", path, "-o", o + ".new"])
         os.replace(o + ".new", o)
     return o
-
-
-def made(d):
-    try: return open(d + "/made").read()
-    except OSError: return None
 
 
 def build_all(todo):
@@ -49,10 +57,6 @@ def write(d, what):
     os.replace(d + "/made.new", d + "/made")
 
 
-exe = os.stat(kit + "/walk_window.exe")
-base = "%s %d %d" % (open(dev + "/base.id").read().strip(), exe.st_size, exe.st_mtime_ns)
-stamp = base + "\n" + open(dev + "/game.id").read().strip()
-if made(out) == stamp: sys.exit()
 if (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
     shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
     finish(out, build_all(ours(out)))

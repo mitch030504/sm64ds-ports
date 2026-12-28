@@ -17,6 +17,8 @@ using Avalonia.Input.Raw;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Platform.Storage.FileIO;
+using Avalonia.Rendering;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -26,7 +28,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
 {
     const int W = 1440, H = 1080, Pictures = 4096, Events = 64;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    static uint* link;                       // Link in link.h: 0 front, 1 serial, 2 taken, 3 in, 4 out, 5 text, 6 screen, 7 home, from 8 on the events, behind them 4 for Go
+    static uint* link;                       // Link in link.h: 0 front, 1 serial, 2 taken, 3 in, 4 out, 5 text, 6 screen, 7 home, from 8 on the events, behind them 4 for Go, 1 looks
     static MethodInfo[] calls = Array.Empty<MethodInfo>();
     static object? shown;
     static string before = "";
@@ -40,12 +42,34 @@ public static unsafe class AvaloniaX11PlatformExtensions
         MemoryMappedFile.CreateFromFile(at, FileMode.Open).CreateViewAccessor().SafeMemoryMappedViewHandle.AcquirePointer(ref p);
         link = (uint*)p;
         b.UseStandardRuntimePlatformSubsystem().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false, FrameBufferFormat = PixelFormat.Rgba8888 });
+        b.AfterSetup(_ =>
+        {
+            AvaloniaLocator.CurrentMutable.Bind<IRenderLoop>().ToConstant(RenderLoop.FromTimer(beat));
+            typeof(AvaloniaHeadlessPlatform).GetProperty("Compositor", Any | BindingFlags.Static)!.SetValue(null, new Compositor(Chip.Start()));
+        });
         b.AfterSetup(_ => AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>().ToConstant(new Phone.Factory()));
         // not before: on a slow start the first post would make the timer's thread the one that owns the windows
-        b.AfterSetup(_ => clock = new Timer(_ => Dispatcher.UIThread.Post(Step, DispatcherPriority.Input), null, 0, 10));
+        b.AfterSetup(_ => clock = new Timer(_ => { if (Interlocked.Exchange(ref due, 1) == 0) Dispatcher.UIThread.Post(Turn, DispatcherPriority.Input); }, null, 0, every));
         return b;
     }
     static Timer? clock;
+    static int due, every = 5;
+
+    // Avalonia draws and moves things on when this ticks: when the app has the last picture, up to 60 times a second; while nobody looks only so that nothing waits forever
+    sealed class Beat : IRenderTimer { public Action<TimeSpan>? Tick { get; set; } public bool RunsInBackground => false; }
+    static readonly Beat beat = new();
+    static long ticked;
+    static void Turn()
+    {
+        due = 0;
+        Step();
+        var seen = Seen();
+        if (every != (seen ? 5 : 100)) clock?.Change(0, every = seen ? 5 : 100);
+        if (Environment.TickCount64 - ticked < (seen ? 15 : 500) || seen && !Taken()) return;
+        ticked = Environment.TickCount64;
+        beat.Tick?.Invoke(TimeSpan.FromMilliseconds(ticked));
+        if (Chip.New) Step();
+    }
 
     static object Impl(TopLevel w) => typeof(TopLevel).GetProperty("PlatformImpl", Any)!.GetValue(w)!;
     static object? Call(Window w, string name, params object?[] a)
@@ -61,6 +85,16 @@ public static unsafe class AvaloniaX11PlatformExtensions
         var s = Math.Min(1.6, Math.Min(W / Math.Max(w.ClientSize.Width, 1), H / Math.Max(w.ClientSize.Height, 1)));
         return (s, (int)(W - w.ClientSize.Width * s) / 2, (int)(H - w.ClientSize.Height * s) / 2);
     }
+
+    // does anybody look (native/link.h, looks); during the game nobody does
+    static bool Seen()
+    {
+        var n = Volatile.Read(ref link[8 + Events * 4 + 4]);
+        if (n != looks) { looks = n; lookedAt = Environment.TickCount64; }
+        return Environment.TickCount64 - lookedAt < 500;
+    }
+    static uint looks;
+    static long lookedAt = Environment.TickCount64;
 
     static void Step()
     {
@@ -124,9 +158,17 @@ public static unsafe class AvaloniaX11PlatformExtensions
         return (uint)Math.Clamp(p.Y * s + y, 1, H);
     }
 
+    static bool Taken() => Volatile.Read(ref link[2]) == link[1] || Environment.TickCount64 - drawn >= 200;       // the panel has the last one
     static void Draw(List<Window> all)
     {
-        if (Volatile.Read(ref link[2]) != link[1] && Environment.TickCount64 - drawn < 200) return;  // the panel has not taken the last one yet
+        if (!Taken()) return;
+        if (Chip.On)
+        {
+            if (!Chip.New && all.Count == count) return;
+            Chip.New = false; count = all.Count;
+            Chip.Read(all.Select(w => { var (_, x, y) = Place(w); return (Impl(w), x, y); }), W, H, (uint*)((byte*)link + Pictures) + (1 - link[0] & 1) * W * H);
+            Show(); return;
+        }
         var top = Impl(all[^1]);
         // Headless keeps the last picture in a field and makes a new one for every change: the same object means that nothing is new
         var now = top.GetType().GetField("_lastRenderedFrame", Any)?.GetValue(top);
@@ -148,7 +190,12 @@ public static unsafe class AvaloniaX11PlatformExtensions
                 for (var x = 0; x < n; x++) if (from[x] >> 24 != 0) to[x] = from[x] | 0xFF000000u;
             }
         }
-        Volatile.Write(ref link[0], back);
+        Show();
+    }
+    static int count;
+    static void Show()
+    {
+        Volatile.Write(ref link[0], 1 - link[0] & 1);
         Volatile.Write(ref link[1], link[1] + 1);
         drawn = Environment.TickCount64;
     }

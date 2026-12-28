@@ -13,5 +13,6 @@ typedef struct {
     _Atomic uint32_t home;                      /* the first page is shown with nothing over it: back leaves the app */
     struct { uint32_t message, w, l, none; } event[LINK_EVENTS];
     _Atomic uint32_t aims, aim_at, aim_size, aim_slides;       /* the answer to LINK_GO: how many there were, the middle and the size (x | y << 16), 1: a slider, which left and right move */
+    _Atomic uint32_t looks;                     /* counts on with every look the app takes for a picture: standing still, nobody sees the launcher, and it does next to nothing */
 } Link;
 #endif

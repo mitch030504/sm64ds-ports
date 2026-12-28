@@ -1,6 +1,6 @@
 """port/android/tools/fit.py DEV KIT OUT ID: Tango's launcher out of KIT/SM64DSLauncher.exe made ready for Android in the folder OUT: its own files
 (unpack.py), the few places that ask for Windows (hook.dll), our screen and libraries for it (DEV/launcher)"""
-import os, runpy, shutil, subprocess, sys
+import os, sys
 
 dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
 here, new = dev + "/src/port/x86/launcher", out + ".new"
@@ -9,6 +9,7 @@ stamp = "%s %d %d" % (sys.argv[4].strip(), os.stat(exe).st_size, os.stat(exe).st
 try:
     if open(out + "/made").read() == stamp: sys.exit()
 except OSError: pass
+import runpy, shutil, subprocess                                          # not above: this runs at every start, nearly always with nothing to do
 shutil.rmtree(new, ignore_errors=True)
 unpack = runpy.run_path(here + "/unpack.py")
 unpack["main"](exe, new)

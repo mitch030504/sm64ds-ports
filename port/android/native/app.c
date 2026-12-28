@@ -139,15 +139,15 @@ static int unpack_dev(void)
 /* one of our Python programs: translate.py makes the game, fetch.py fetches it, fit.py makes the launcher, for what stands in KIT; both know when there is nothing to do */
 static int make(const char *name, const char *kit, const char *to)
 {
-    char dev[600], p[700], log[600], py[700], env[5][1300];
+    char dev[600], p[700], log[600], py[700], env[4][1300];
     if (!*g_id && unpack_dev()) return -1;
     snprintf(dev, sizeof dev, "%s/dev", g_in); snprintf(log, sizeof log, "%s/translate.log", g_out);
     snprintf(py, sizeof py, "%s/usr/bin/python3", dev); snprintf(p, sizeof p, "%s/src/port/android/tools/%s", dev, name);
-    snprintf(env[0], 1300, "LD_LIBRARY_PATH=%s/usr/lib:%s/ssl", dev, dev); snprintf(env[1], 1300, "PYTHONHOME=%s/usr", dev); snprintf(env[2], 1300, "LIBCAPSTONE_PATH=%s/usr/lib", dev); snprintf(env[3], 1300, "PYTHONDONTWRITEBYTECODE=1");
-    snprintf(env[4], 1300, "SSL_CERT_FILE=%s/trusted.pem", g_in);
+    snprintf(env[0], 1300, "LD_LIBRARY_PATH=%s/usr/lib:%s/ssl", dev, dev); snprintf(env[1], 1300, "PYTHONHOME=%s/usr", dev); snprintf(env[2], 1300, "LIBCAPSTONE_PATH=%s/usr/lib", dev);
+    snprintf(env[3], 1300, "SSL_CERT_FILE=%s/trusted.pem", g_in);
     char size[24]; snprintf(size, sizeof size, "%ux%u", g_screen & 0xFFFF, g_screen >> 16);
-    char *argv[] = {"/system/bin/env", env[0], env[1], env[2], env[3], env[4], py, p, NULL, NULL, NULL, NULL, NULL};
-    char **a = argv + 8;
+    char *argv[] = {"/system/bin/env", env[0], env[1], env[2], env[3], py, p, NULL, NULL, NULL, NULL, NULL};
+    char **a = argv + 7;
     if (!strcmp(name, "fetch.py")) { *a++ = (char *)kit; *a = (char *)to; }
     else if (to) { *a++ = dev; *a++ = (char *)kit; *a++ = (char *)to; *a = g_id; }
     else { *a++ = (char *)kit; *a = size; }
@@ -448,6 +448,7 @@ static jint picture(JNIEnv *e, jclass c, jobject bitmap)
     (void)c;
     Link *const l = g_link;
     void *to; AndroidBitmapInfo i;
+    if (l) atomic_fetch_add(&l->looks, 1);
     if (!l || !g_drawn) return 0;
     const uint32_t n = atomic_load(&l->serial);
     if (n == atomic_load(&l->taken)) return 1;
