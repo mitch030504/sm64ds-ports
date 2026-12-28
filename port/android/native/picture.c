@@ -366,7 +366,7 @@ void pic_rate(int hz)
 }
 #else
 void pic_surface(void *window, int w, int h) { (void)window; g_w = w; g_h = h; }
-void pic_rate(int hz) { g_hz = hz; }
+void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
 #endif
 
 /* what the row shows next, once more if the window is a new one; 0: nothing new */

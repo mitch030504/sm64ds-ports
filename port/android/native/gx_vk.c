@@ -414,7 +414,7 @@ static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, co
     VkPipeline p;
     const uint64_t t0 = host_clock_ns(0);
     VK(vkCreateGraphicsPipelines(g_vk.dev, g_cache, 1, &ci, NULL, &p));
-    g_pipe_ns += host_clock_ns(0) - t0;
+    g_pipe_ns += host_clock_ns(0) - t0; (void)g_pipe_ns;
     if (g_npipe == (int)(sizeof g_pipe / sizeof *g_pipe)) host_fatal("too many pipelines");
     g_pipe[g_npipe++] = (Pipe){key, *is, p};
     pthread_mutex_unlock(&g_pipe_lock);
