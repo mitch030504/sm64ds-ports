@@ -51,8 +51,9 @@ typedef struct {                   /* PortGpuFrame, word for word */
     float fog_rgb[3];
     uint32_t fog_tab, retired;
     int32_t nretired, keep;
+    uint32_t others, nothers;      /* draw_game.c's: a second list, a layer over the picture */
 } Frame;
-_Static_assert(sizeof(Frame) == 29 * 4, "update Frame from port_host.h");
+_Static_assert(sizeof(Frame) == 31 * 4, "update Frame from port_host.h");
 
 typedef struct {
     uint32_t id, w, h;
@@ -62,7 +63,7 @@ typedef struct {
     VkDescriptorPool pool;
     VkDescriptorSet set[3][16];    /* by TextureFilter and wrap bits, each when it is first used */
 } Tex;
-enum { K_OPAQUE, K_TL, K_TLOP, K_MASK, K_SHADOW, K_CLEAR };   /* K_TL: no pixel can be opaque; K_TLOP: some can */
+enum { K_OPAQUE, K_TL, K_TLOP, K_MASK, K_SHADOW, K_CLEAR, K_LAYERZ, K_LAYER };   /* K_TL: no pixel can be opaque; K_TLOP: some can; K_LAYER: other players, K_LAYERZ: only their depth */
 typedef struct { uint8_t kind, prog, fog, eq, dw, pid, wrap, cull; uint32_t first, count; Tex *t; VkDescriptorSet set; } Draw;
 
 struct GxScene {
@@ -688,18 +689,21 @@ static int list_make(GxScene *s, const Frame *f)
     uint32_t n = 0;
     int was_mask = 0, groups = 0, later = 0;
     s->ndraw = 0;
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 3; ++pass) {
         Draw *d = NULL;
-        if (pass && !later) break;
-        for (uint32_t i = 0, t = f->tris; i < f->count; ++i, t += TRI) {
+        const int layer = pass == 2;
+        if (pass == 1 && !later) continue;
+        if (layer && f->nothers) draw_new(s)->kind = K_CLEAR;
+        const uint32_t first = s->ndraw, count = layer ? f->nothers : f->count;
+        for (uint32_t i = 0, t = layer ? f->others : f->tris; i < count; ++i, t += TRI) {
             const int tl = ld8(t + T_TL) != 0, mode = ld8(t + T_MODE), pid = ld8(t + T_POLYID) & 63;
-            if (tl != pass) {
+            if (!layer && tl != pass) {
                 later |= tl;
                 continue;
             }
-            if (!pass && mode == 3) continue;
+            if (pass != 1 && mode == 3) continue;
             const int mask = mode == 3 && !pid;
-            if (pass) {
+            if (pass == 1) {
                 if (mask && !was_mask && groups++) {
                     draw_new(s)->kind = K_CLEAR;
                     d = NULL;
@@ -720,10 +724,10 @@ static int list_make(GxScene *s, const Frame *f)
                 }
             }
             const uint8_t alpha = ld8(t + T_ALPHA);
-            const uint8_t kind = !pass ? K_OPAQUE : mode == 3 ? mask ? K_MASK : K_SHADOW : alpha == 0 || alpha >= 31 ? K_TLOP : K_TL;
+            const uint8_t kind = layer ? K_LAYERZ : !pass ? K_OPAQUE : mode == 3 ? mask ? K_MASK : K_SHADOW : alpha == 0 || alpha >= 31 ? K_TLOP : K_TL;
             uint8_t toon = mode == 2 && f->toon ? f->toon == 1 ? 1 : 3 : 0;
             if (toon && f->toon_blend && f32at(f->toon_blend + 31 * 4) > 0.5f) ++toon;
-            const uint8_t fog = f->fog && kind <= K_TLOP && ld8(t + T_FOG);
+            const uint8_t fog = f->fog && (layer || kind <= K_TLOP) && ld8(t + T_FOG);
             const uint8_t eq = mode != 3 && ld8(t + T_EQ), dw = kind <= K_TLOP && ld8(t + T_DTL), wrap = x ? ld8(t + T_WRAP) & 15 : 0;
             if (!d || d->kind != kind || d->prog != toon || d->fog != fog || d->eq != eq || d->dw != dw || d->pid != pid ||
                 d->wrap != wrap || d->t != x || d->cull != cull) {
@@ -737,6 +741,11 @@ static int list_make(GxScene *s, const Frame *f)
             tri_put(f, t, &vtx[n], x, eq);
             n += 3;
             d->count += 3;
+        }
+        for (uint32_t i = first, end = s->ndraw; layer && i < end; ++i) {     /* once more, now that it is known which pixels are in front */
+            Draw *o = draw_new(s);
+            *o = s->draw[i];
+            o->kind = K_LAYER;
         }
     }
     return 1;
@@ -755,7 +764,7 @@ static int scene_load(GxScene *s, uint32_t at)
     Frame f;
     if (!mem_ok(at, sizeof f)) return 0;
     memcpy(&f, mem_at(at, sizeof f), sizeof f);
-    if (f.w <= 0 || f.h <= 0 || f.w > 8192 || f.h > 8192 || !mem_ok(f.tris, (uint64_t)f.count * TRI)) return 0;
+    if (f.w <= 0 || f.h <= 0 || f.w > 8192 || f.h > 8192 || !mem_ok(f.tris, (uint64_t)f.count * TRI) || (f.nothers && !mem_ok(f.others, (uint64_t)f.nothers * TRI))) return 0;
     for (uint32_t i = 0; i < s->ntex; ++i) tex_drop(s->tex[i]);
     s->ntex = 0;
     if (f.gen != g_gen) {
@@ -764,7 +773,7 @@ static int scene_load(GxScene *s, uint32_t at)
     }
     for (int32_t i = 0; i < f.nretired; ++i) tex_forget(ld32(f.retired + 4 * (uint32_t)i));
     s->filter = f.filter < 0 || f.filter > 2 ? 0 : f.filter;
-    const VkDeviceSize need = (VkDeviceSize)(f.count ? f.count : 1) * 3 * sizeof(Vert);
+    const VkDeviceSize need = ((VkDeviceSize)f.count + f.nothers + 1) * 3 * sizeof(Vert);
     if (s->vtx.size < need) {
         gx_buffer_free(&s->vtx);
         gx_buffer(&s->vtx, need + need / 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -833,6 +842,17 @@ static void draw_run(const GxScene *s, VkCommandBuffer c, int soft, const Draw *
             SET(2, d->prog, d->fog, cull, 1, nearer, d->pid, 0xFF, 0x7F, VK_COMPARE_OP_ALWAYS, KEEP, KEEP, REPL);
             DRAW();
         }
+        break;
+    /* Another player is solid in itself and see-through as a whole: the nearest pixel of all of them, once. */
+    case K_LAYERZ:
+        SET(4, 0, 0, cull, 1, nearer, 0, 0, 0, all, KEEP, KEEP, KEEP);
+        DRAW();
+        break;
+    case K_LAYER:
+        SET(1, d->prog, d->fog, cull, 0, VK_COMPARE_OP_GREATER_OR_EQUAL, 0x80, 0x80, 0x80, VK_COMPARE_OP_NOT_EQUAL, KEEP, KEEP, REPL);
+        DRAW();
+        SET(2, d->prog, d->fog, cull, 0, VK_COMPARE_OP_GREATER_OR_EQUAL, 0x80, 0x80, 0x80, VK_COMPARE_OP_NOT_EQUAL, KEEP, KEEP, REPL);
+        DRAW();
         break;
     case K_MASK:
         SET(4, 0, 0, cull, 0, nearer, 0x80, 0xFF, 0x80, VK_COMPARE_OP_ALWAYS, KEEP, REPL, KEEP);

@@ -58,17 +58,17 @@ void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) tick_ends
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
 enum { KEEP_RETIRED = 512, SPARE = 384 };                    /* in g_at: textures that are gone, room for a call */
 typedef struct { u32 tris, count, fb, cover; i32 stride, w, h, clip[4], wdepth; u32 clear, filter, generation, toon_shade, toon_rgb, toon_blend, fog_on; float fog_wscale;
-    i32 fog_shift; u32 fog_offset; float fog_rgb[3]; u32 fog_tab, retired; i32 nretired, keep; } Frame;                               /* PortGpuFrame */
+    i32 fog_shift; u32 fog_offset; float fog_rgb[3]; u32 fog_tab, retired; i32 nretired, keep; u32 others, nothers; } Frame;             /* PortGpuFrame, and the other players */
 typedef struct { u32 fb; i32 stride, w, h, dst[4], fade, white; } Show;                                                                 /* PortGpuCard */
 typedef struct { u32 fb; i32 stride, w, h, fade, white, slot; } Compose;                                                                /* PortGpuCompose */
 typedef struct { i32 slot, w, h, dst[4]; } Held;                                                                                        /* PortGpuShow */
 typedef struct { u32 fb, cover; i32 stride, w, h, rect[4]; u32 outside; i32 fade, white; u32 mask; i32 mask_stride, shown3d, clear; } Settle; /* PortGpuSettle */
-_Static_assert(sizeof(Frame) == 116 && sizeof(Settle) == 64, "port_host.h");
+_Static_assert(sizeof(Frame) == 124 && sizeof(Settle) == 64, "port_host.h");
 #define F(o) L32(f + (o))                                   /* GxGpuFrame of 1.3.6 */
 enum { F_TRIS = 0, F_COUNT = 4, F_FB = 8, F_COVER = 0x10, F_STRIDE = 0x18, F_CW = 0x1C, F_CH = 0x20, F_PX = 0x24, F_PY = 0x28, F_PW = 0x2C, F_PH = 0x30, F_CLIP = 0x34,
     F_WDEPTH = 0x4C, F_FILTER = 0x50, F_GENERATION = 0x54, F_CLEAR = 0x58, F_TOON = 0x5C, F_FOG_ON = 0x68, F_FOG_RGB = 0x78, F_FOG_TAB = 0x84, F_FULL = 0x10C, F_PROBE = 0x110,
     F_PLANES = 0x114, F_AA = 0x11C, F_PRE_NEEDED = 0x120, F_PRE = 0x124, F_OUT = 0x128, F_KEEP = 0x12C, F_SETTLE = 0x130, F_OUTSIDE = 0x13C, F_NGRIDS = 0x144, F_PROBE_GRIDS = 0x150,
-    F_LATE = 0x154, F_PROBE_DEFER = 0x15C, F_FINISH = 0x160, F_PRE_READ = 0x164, F_PRE_ARG = 0x168, F_NEW = 0x16C, F_END = 0x1A8 };
+    F_LATE = 0x154, F_PROBE_DEFER = 0x15C, F_FINISH = 0x160, F_PRE_READ = 0x164, F_PRE_ARG = 0x168, F_OTHERS = 0x16C, F_NOTHERS = 0x170, F_NEW = 0x174, F_END = 0x1A8 };
 static struct { i32 fade, white; u32 mask; i32 mask_stride, shown3d, clear; } g_card, g_tick;      /* what the 2D says about the picture */
 static int g_kept, g_kept_w, g_kept_h, g_ok[3], g_in_on, g_in_fade, g_in_white;
 static int card_ok(void) { return (int)w2c_port_gpu_card_ok(NULL); }
@@ -118,7 +118,7 @@ static u32 draw(Cpu *c, u32 f)
         return !F(F_FULL) ? 0 : F(F_KEEP) && card_ok() && !F(F_AA) && whole ? 3 : 2;
     }
     if (!F(F_FULL) || F(F_NGRIDS)) return 0;
-    for (u32 o = F_NEW + 0x10; o < F_END; o += 4) { static u8 said[F_END]; if (F(o) && !said[o]++) fprintf(stderr, "[draw] a picture with %x at +%x\n", F(o), o); }
+    for (u32 o = F_NEW; o < F_END; o += 4) { static u8 said[F_END]; if (F(o) && !said[o]++) fprintf(stderr, "[draw] a picture with %x at +%x\n", F(o), o); }
     if (F(F_KEEP) && (!card_ok() || F(F_AA) || F(F_PRE) || F(F_PRE_NEEDED) || !whole)) {
         static int said; if (!said++) fprintf(stderr, "[draw] a picture that was to stay on the chip is drawn by the processor: card %d aa %d pre %x %d whole %d\n", card_ok(), F(F_AA), F(F_PRE), F(F_PRE_NEEDED), whole);
         return 0;
@@ -128,7 +128,7 @@ static u32 draw(Cpu *c, u32 f)
     Frame g = {.tris = F(F_TRIS), .count = F(F_COUNT), .fb = F(F_FB), .cover = F(F_COVER), .stride = (i32)F(F_STRIDE), .w = (i32)F(F_CW), .h = (i32)F(F_CH), .wdepth = (i32)F(F_WDEPTH),
         .clear = F(F_CLEAR), .filter = F(F_FILTER), .generation = F(F_GENERATION), .toon_shade = F(F_TOON), .toon_rgb = F(F_TOON + 4), .toon_blend = F(F_TOON + 8),
         .fog_on = F(F_FOG_ON), .fog_wscale = LF(f + F_FOG_ON + 4), .fog_shift = (i32)F(F_FOG_ON + 8), .fog_offset = F(F_FOG_ON + 12), .fog_tab = f + F_FOG_TAB, .retired = g_at + KEEP_RETIRED,
-        .keep = F(F_KEEP) != 0};
+        .keep = F(F_KEEP) != 0, .others = F(F_OTHERS), .nothers = F(F_OTHERS) ? F(F_NOTHERS) : 0};       /* others: the players of an online world who are not in the party, see-through (gx_set_ghost_layer) */
     if (g_mine.in) g.wdepth = (i32)g_tw.wdepth; else if (!g_between) g_tw.wdepth = (u32)g.wdepth;          /* found out triangle by triangle */
     pic_look(g_soft, (int)CALL(c, AT_set_filter)); pic_rate((int)CALL(c, AT_set_rate));
     const i32 px = (i32)F(F_PX), py = (i32)F(F_PY), px1 = px + (i32)F(F_PW), py1 = py + (i32)F(F_PH), *k = (const i32 *)AT(f + F_CLIP);

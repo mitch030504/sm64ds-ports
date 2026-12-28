@@ -6,6 +6,7 @@ layout(location = 2) in uvec4 i_col;      // rgb 0..255, a: the polygon's alpha 
 layout(location = 0) out vec2 o_uv;
 layout(location = 1) noperspective out vec3 o_col;
 layout(location = 2) flat out float o_alpha;
+invariant gl_Position;                    // other players are drawn twice, the second time where the first left its depth (gx_vk.c, K_LAYER)
 void main()
 {
     gl_Position = i_clip;
