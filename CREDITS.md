@@ -41,6 +41,8 @@ retroeddy, mintp0p, Lilith, Zenn, Béla, mbwolt, AshurathDR, BlazeTendo and dark
   zlib license: `port/third_party/SDL3`.
 - **stb_image** and **stb_image_write** (https://github.com/nothings/stb), by Sean Barrett,
   public domain or MIT: `port/third_party/stb`.
+- **libadrenotools** (https://github.com/bylaws/libadrenotools), by Billy Laws, BSD 2-Clause:
+  `port/third_party/adrenotools`, only in the Android app.
 
 ## Nintendo
 Super Mario 64 DS is by Nintendo EAD. This repo holds none of Nintendo's code, art or data; the
