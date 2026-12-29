@@ -89,15 +89,16 @@ int ios_app(int x) { return 2 * x + 1; }
         else { const int bad = go(mem, s, sizeof s); [self say:[NSString stringWithFormat:@"library made on Linux: %@ (%s)", bad ? @"WRONG" : @"works", s]]; }
         if (!scene_start(mem)) [self say:@"renderer: no Vulkan"];
         else {
-            [self say:[NSString stringWithFormat:@"renderer: %@", scene_save([self at:@"scene.ppm"].fileSystemRepresentation) ? @"drew the test picture" : @"NO PICTURE"]];
+            const uint64_t t1 = host_clock_ns(0); const int drew = scene_save([self at:@"scene.ppm"].fileSystemRepresentation);
+            [self say:[NSString stringWithFormat:@"renderer: %@ after %.1f s", drew ? @"drew the test picture" : @"NO PICTURE", (double)(host_clock_ns(0) - t1) / 1e9]];
             for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:[self at:@""] error:nil]) if ([f.pathExtension.lowercaseString isEqual:@"nds"]) [self rom:[NSURL fileURLWithPath:[self at:f]]];
             __block CALayer *layer;
             dispatch_sync(dispatch_get_main_queue(), ^{ layer = self->view.layer; });
             pic_surface((__bridge void *)layer, w, h);
             for (int k = 0, cubes = 12; k < 3; ++k, cubes *= 10) {
-                const uint64_t t0 = host_clock_ns(0); uint64_t t = t0; int made = 0;
-                for (; t - t0 < 4000000000ull; ++made) { scene_show((float)(t - t0) / 1e9f, cubes); t = host_clock_ns(0); }
-                [self say:[NSString stringWithFormat:@"%d triangles, %dx%d: %.1f pictures a second (60 at most)", cubes * 12, w, h, made * 1e9 / (double)(t - t0)]];
+                const uint64_t t0 = host_clock_ns(0); uint64_t t = t0; const uint32_t was = pic_shown();
+                while (t - t0 < 4000000000ull) { scene_show((float)(t - t0) / 1e9f, cubes); t = host_clock_ns(0); }
+                [self say:[NSString stringWithFormat:@"%d triangles, %dx%d: %.1f pictures a second (60 at most)", cubes * 12, w, h, (pic_shown() - was) * 1e9 / (double)(t - t0)]];
             }
         }
     }

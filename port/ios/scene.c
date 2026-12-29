@@ -100,7 +100,8 @@ int scene_save(const char *ppm)
     static uint32_t px[SCENE_W * SCENE_H];
     volatile int stop = 0;
     pthread_t t; pthread_create(&t, NULL, feed, (void *)&stop);
-    const int got = pic_take(px, SCENE_W, SCENE_H);
+    int got = 0;
+    for (int k = 0; k < 15 && !got; ++k) got = pic_take(px, SCENE_W, SCENE_H);      /* the first one waits for its shaders */
     stop = 1; pthread_join(t, NULL);
     FILE *f = got ? fopen(ppm, "wb") : NULL;
     if (!f) return 0;

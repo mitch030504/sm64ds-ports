@@ -539,6 +539,7 @@ static void done_up(int fly)                                        /* the chip 
 }
 
 static struct { unsigned shown, idle; int64_t t0; } g_n;
+static uint32_t g_up_n; uint32_t pic_shown(void) { return __atomic_load_n(&g_up_n, __ATOMIC_RELAXED); }
 static void refresh(int64_t at)                                     /* once for every refresh of the screen */
 {
     const int64_t d = at - g_last;
@@ -604,7 +605,7 @@ static void refresh(int64_t at)                                     /* once for 
 #ifdef HOST_WINDOW
             if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) g_sent = id;
 #endif
-            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else driver_shown();
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else { __atomic_add_fetch(&g_up_n, 1, __ATOMIC_RELAXED); driver_shown(); }
         }
         if (wants) shot(&p, fly);
     }

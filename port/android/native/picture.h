@@ -10,6 +10,7 @@ int pic_refresh(int64_t *last, int64_t *period, int *waiting);      /* the last 
 void pic_hold(int refreshes);                       /* the pictures made from now on: each is up for so many refreshes, if the next one is there by then */
 int pic_take(uint32_t *to, int w, int h);            /* the next picture shown, B8G8R8A8 from the top down, without the phone's buttons; 0: none came */
 uint32_t pic_made(void);                            /* pictures the game has made */
+uint32_t pic_shown(void);                           /* those that went to the screen */
 int pic_there(void);                                /* a screen is there to be seen */
 void pic_stop(void);
 int pic_snap(uint32_t to, uint32_t from, int stride, int w, int y0, int y1);   /* copies rows of the 2D, and knows which are empty; 0: not done */
