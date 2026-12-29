@@ -818,6 +818,14 @@ u32 w2c_port_present(P *p, u32 src, u32 sw, u32 sh, u32 stride_u, u32 dx, u32 dy
     return waited;
 }
 
+/* 2D that the 3D shows through (compose.frag): such a pixel, and it over d */
+static int sheer(uint32_t o) { return o >> 29 == 6; }
+static uint32_t through(uint32_t o, uint32_t d)
+{
+    uint32_t out = 0xFF000000u;
+    for (int k = 0; k < 3; ++k) { const uint32_t v = ((o >> 5 * k & 31) * 255 / 31 * (o >> 16 & 31) + (d >> 8 * k & 255) * (o >> 24 & 31)) / 16; out |= (v > 255 ? 255 : v) << 8 * k; }
+    return out;
+}
 static uint32_t faded(uint32_t c, int fade, int white)
 {
     uint32_t out = 0xFF000000u;
@@ -846,12 +854,13 @@ u32 w2c_port_gpu_settle(P *p, u32 at)
         uint32_t *d = (uint32_t *)(void *)mem_at(s.fb + 4 * (u32)(y * s.stride), 4);
         for (int x = 0; x < w; ++x) {
             const int cov = px[x] >> 24 != 0, in = x >= s.rect[0] && x < s.rect[0] + s.rect[2] && y >= s.rect[1] && y < s.rect[1] + s.rect[3];
-            const uint32_t o = d[x], mode = o >> 24;
-            uint32_t c = mode == 0xFF || (mode == 0xFE && !cov) ? o : cov ? px[x] : in ? clear : s.outside;
+            const uint32_t o = d[x], mode = o >> 24, under = cov ? px[x] : in ? clear : s.outside;
+            const int two = mode == 0xFF || (mode == 0xFE && !cov) || sheer(o);
+            const uint32_t c = sheer(o) ? through(o, under) : two ? o : under;
             int take = 1;
             if (s.mask) {
                 const int code = ld8(s.mask + (u32)(y * s.mask_stride + x)), three = code & (s.clear_opaque || (s.shown3d && cov) ? 1 : 2);
-                take = mode == 0xFF || (mode == 0xFE && !cov) ? code >> 2 & 1 : three != 0;
+                take = two ? code >> 2 & 1 : three != 0;
             }
             d[x] = fade && take ? faded(c, fade, s.white) : c | 0xFF000000u;
             if (s.cover) st8(s.cover + (u32)(y * s.stride + x), (uint8_t)cov);

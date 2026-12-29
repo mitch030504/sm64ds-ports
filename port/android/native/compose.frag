@@ -1,6 +1,7 @@
 #version 450
 // The picture on the screen: the 3D as sharp as the screen is, the game's 2D over it. The rule is Tango's (hal/gpu_raster.cpp, cp_combine and
-// cp_fade; port_host.h, PortGpuCard): the 2D's top byte says FF in front, FE only where the 3D drew nothing, anything else: the 3D.
+// cp_fade; port_host.h, PortGpuCard): the 2D's top byte says FF in front, FE only where the 3D drew nothing,
+// C0 to DF the 3D shows through: so many sixteenths of it, those of the 2D in the next byte, then its colour, 5 bits each. Anything else: the 3D.
 layout(location = 0) in vec2 i_uv;
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 1) readonly buffer Over { uint px[]; } O;       // the 2D, its brightness mask (a byte each), two sheets of text
@@ -33,24 +34,29 @@ vec3 one(ivec2 p, vec4 s)
     p = clamp(p, ivec2(0), S.size - 1);
     uint i = uint(p.y * S.size.x + p.x), all = uint(S.size.x * S.size.y), o = O.px[i], mode = o >> 24;
     if ((S.how & 1) != 0) return rgb(o);
-    float own = mode == 0xFFu ? 1.0 : mode == 0xFEu ? 1.0 - s.a : 0.0;                 // how much of it is the 2D's
+    bool sheer = (o >> 29) == 6u;
+    uint base = all + ((S.how & 2) != 0 ? (all + 3u) >> 2 : 0u);
+    vec3 over = rgb(o);
+    if (sheer) {
+        vec4 t = text_at(base, p, S.name);
+        over = min(vec3(o >> 10 & 31u, o >> 5 & 31u, o & 31u) / 31.0 * float(o >> 16 & 31u) / 16.0 + (s.rgb * (1.0 - t.a) + t.rgb) * float(mode & 31u) / 16.0, 1.0);
+    }
+    float own = mode == 0xFFu || sheer ? 1.0 : mode == 0xFEu ? 1.0 - s.a : 0.0;                 // how much of it is the 2D's
     vec3 back = mode == 0xFEu ? S.clear.rgb : vec3(0.0);                              // the 3D's edge is mixed with what lay behind it
-    vec3 three = mode == 0xFFu ? vec3(0.0) : s.rgb - back * own, two = rgb(o) * own;
-    uint base = all;
+    vec3 three = mode == 0xFFu || sheer ? vec3(0.0) : s.rgb - back * own, two = over * own;
     if ((S.how & 2) != 0) {
         uint m = O.px[all + (i >> 2)] >> (8u * (i & 3u)) & 255u;
         if (S.fade > 0.0) {
             float dim = mix((m & uint(S.code >> 8)) != 0u ? 1.0 : 0.0, (m & uint(S.code & 255)) != 0u ? 1.0 : 0.0, s.a);
             three = mix(three, faded(three + 0.0), dim) + (S.white != 0 ? -S.fade * own * dim : 0.0);
-            if ((m & 4u) != 0u) two = faded(rgb(o)) * own;
+            if ((m & 4u) != 0u) two = faded(over) * own;
         }
-        base += (all + 3u) >> 2;
     } else if (S.fade > 0.0) {
         three = S.white != 0 ? three + ((1.0 - own) - three) * S.fade : three * (1.0 - S.fade);
-        two = faded(rgb(o)) * own;
+        two = faded(over) * own;
     }
     vec3 c = three + two;
-    if (mode != 0xFFu) { vec4 t = text_at(base, p, S.name); c = c * (1.0 - t.a) + t.rgb; }
+    if (mode != 0xFFu && !sheer) { vec4 t = text_at(base, p, S.name); c = c * (1.0 - t.a) + t.rgb; }
     vec4 t = text_at(base + all, p, S.chat);
     return c * (1.0 - t.a) + t.rgb;
 }
