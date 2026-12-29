@@ -25,6 +25,7 @@ def read(p):
 def tool(say, what, name, *args):
     """one of the tools beside cc.py; its lines "at N of M" move the bar"""
     env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": cache + "/zig", "ZIG_LOCAL_CACHE_DIR": cache + "/zig", "PYTHONDONTWRITEBYTECODE": "1"}
+    say(what, 0, 0)
     p = subprocess.Popen(["nice", sys.executable, os.path.join(tools, name + ".py"), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     last = []
     for l in p.stdout:
@@ -80,7 +81,7 @@ def iphone(say, rom=None):
     if not os.path.isdir(kit + "/extracted/dsd"): tool(say, "Unpacking your cartridge dump", kit + "/extract_assets")
     tool(say, "Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
     subprocess.run(["rm", "-rf", cache + "/zig"])
-    say("Packing", 0, 0); tool(say, "Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
+    tool(say, "Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
     return "Your app is ready: %s\n\nInstall it from a computer with Sideloadly or a similar program and your own Apple ID. The game is in it: keep the file to yourself." % new
 
 
