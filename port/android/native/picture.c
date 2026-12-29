@@ -215,7 +215,7 @@ static Over *over(u32 fb, int stride, int w, int h, int fade, int between)
 enum { FLIGHT = 2 };
 typedef struct { int32_t name[4], chat[4]; float clear[4]; int32_t size[2]; float grow[2], fade; int32_t white, code, how; } Say;
 _Static_assert(sizeof(Say) == 80, "compose.frag");
-static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore got, drawn; VkDescriptorSet set; GxTarget three; uint64_t frame; int clocked; } g_fly[FLIGHT];
+static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore got; VkDescriptorSet set; GxTarget three; uint64_t frame; int clocked; } g_fly[FLIGHT];
 static VkCommandPool g_pool;
 static VkDescriptorSetLayout g_layout_set;
 static VkPipelineLayout g_layout;
@@ -292,7 +292,6 @@ static void screen_start(void)
         VK(vkAllocateCommandBuffers(g_vk.dev, &ca, &g_fly[i].cb));
         VK(vkCreateFence(g_vk.dev, &fi, NULL, &g_fly[i].fence));
         VK(vkCreateSemaphore(g_vk.dev, &se, NULL, &g_fly[i].got));
-        VK(vkCreateSemaphore(g_vk.dev, &se, NULL, &g_fly[i].drawn));
         VK(vkAllocateDescriptorSets(g_vk.dev, &ai, &g_fly[i].set));
     }
 }
@@ -325,7 +324,7 @@ static void finish(VkCommandBuffer cb, const Way *y, VkFramebuffer fb, uint32_t 
 }
 
 /* ---- the window: Android's surface comes and goes */
-static struct { VkSurfaceKHR s; VkSwapchainKHR chain; uint32_t n, w, h; VkImage img[8]; VkImageView view[8]; VkFramebuffer fb[8]; int bad; } g_win;
+static struct { VkSurfaceKHR s; VkSwapchainKHR chain; uint32_t n, w, h; VkImage img[8]; VkImageView view[8]; VkFramebuffer fb[8]; VkSemaphore drawn[8]; int bad; } g_win;      /* drawn: one per image, only an image that comes back is surely through with its own */
 static pthread_mutex_t g_win_lock = PTHREAD_MUTEX_INITIALIZER;      /* around every use of g_win: pic_surface waits for the picture that is being drawn */
 #ifdef HOST_WINDOW
 static uint64_t g_sent;                                             /* the last picture given to this window's chain, 0: none yet */
@@ -338,6 +337,7 @@ static void chain_free(void)
     gx_vk_lock(); vkDeviceWaitIdle(g_vk.dev); gx_vk_unlock();
     for (uint32_t i = 0; i < g_win.n; ++i) { vkDestroyFramebuffer(g_vk.dev, g_win.fb[i], NULL); vkDestroyImageView(g_vk.dev, g_win.view[i], NULL); }
     vkDestroySwapchainKHR(g_vk.dev, g_win.chain, NULL);
+    for (uint32_t i = 0; i < g_win.n; ++i) vkDestroySemaphore(g_vk.dev, g_win.drawn[i], NULL);
     g_win.chain = VK_NULL_HANDLE; g_win.n = 0;
 }
 
@@ -369,6 +369,7 @@ static int chain_make(void)
         const VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_win.img[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = is.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VK(vkCreateImageView(g_vk.dev, &vi, NULL, &g_win.view[i]));
         g_win.fb[i] = frame_make(&g_way[0], g_win.view[i], e.width, e.height);
+        VK(vkCreateSemaphore(g_vk.dev, &(VkSemaphoreCreateInfo){VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .flags = 0}, NULL, &g_win.drawn[i]));
     }
     g_win.w = e.width; g_win.h = e.height; g_win.bad = 0;
 #ifdef HOST_WINDOW
@@ -609,9 +610,9 @@ static void refresh(int64_t at)                                     /* once for 
         if (g_clock) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly + 1); g_fly[fly].clocked = p.scene != NULL; }
         VK(vkEndCommandBuffer(cb));
         VK(vkResetFences(g_vk.dev, 1, &g_fly[fly].fence));
-        gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_fly[fly].drawn : VK_NULL_HANDLE, g_fly[fly].fence);
+        gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_win.drawn[i] : VK_NULL_HANDLE, g_fly[fly].fence);
         if (got) {
-            VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_fly[fly].drawn, .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
+            VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_win.drawn[i], .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
 #ifdef HOST_WINDOW
             const uint64_t id = g_sent + 1;
             const VkPresentIdKHR pid = {VK_STRUCTURE_TYPE_PRESENT_ID_KHR, .swapchainCount = 1, .pPresentIds = &id};
