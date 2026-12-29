@@ -29,10 +29,12 @@ final class Second implements DisplayManager.DisplayListener {
             if (d.getDisplayId() != mine && (d.getFlags() & Display.FLAG_PRIVATE) == 0 && d.getState() != Display.STATE_OFF) return d;
         return null;
     }
-    private static File no(Context c) { return new File(c.getFilesDir(), "second.off"); }
-    static boolean wanted(Context c) { return !no(c).exists(); }
-    static boolean want(Context c, boolean on) {
-        try { return on ? no(c).delete() || !no(c).exists() : no(c).createNewFile() || no(c).exists(); } catch (IOException e) { return false; }
+    /** Choices of the player: usual unless the file is there. */
+    static final String OFF = "second.off", UP = "counters.up";              // one screen only; lives and stars on the first one
+    static boolean usual(Context c, String not) { return !new File(c.getFilesDir(), not).exists(); }
+    static boolean usual(Context c, String not, boolean on) {
+        File f = new File(c.getFilesDir(), not);
+        try { return on ? f.delete() || !f.exists() : f.createNewFile() || f.exists(); } catch (IOException e) { return false; }
     }
 
     void start() { on.getSystemService(DisplayManager.class).registerDisplayListener(this, null); look(); }
@@ -40,7 +42,7 @@ final class Second implements DisplayManager.DisplayListener {
     private void close() { if (window != null) { Window w = window; window = null; w.dismiss(); } }
     /** Android 16 and later only allow it to the app in use, and a new screen's own desktop may be that for a moment: Game asks again when it is its turn. */
     void look() {
-        Display d = wanted(on) ? find(on) : null;
+        Display d = usual(on, OFF) ? find(on) : null;
         if (window != null && (d == null || d.getDisplayId() != window.getDisplay().getDisplayId())) close();
         if (d == null || window != null) return;
         Window w = new Window(on, d);

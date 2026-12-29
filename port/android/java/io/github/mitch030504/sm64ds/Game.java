@@ -47,7 +47,11 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         second = new Second(this);
-        if (Second.wanted(this) && Second.find(this) != null) try { Os.setenv("SM64DS_ONE_SCREEN_MENUS", "0", true); } catch (ErrnoException e) { }          // the DS's own menus, on both screens
+        if (Second.usual(this, Second.OFF) && Second.find(this) != null) try {          // as on the DS: its own menus on both screens, the one after a star and the counters of lives and stars on the lower one
+            Os.setenv("SM64DS_ONE_SCREEN_MENUS", "0", true);
+            Os.setenv("SM64DS_SAVE_MENU_ON_TOP", "0", true);
+            if (Second.usual(this, Second.UP)) Os.setenv("SM64DS_ADV_HUD_TOP", "0", true);
+        } catch (ErrnoException e) { }
         App.start(this, true);
         downloads = App.downloads(this, "screenshots", "image/png");
         bindService(new Intent(this, Stay.class), launcher, BIND_AUTO_CREATE | BIND_IMPORTANT);            // the launcher waits below: without it the game ends

@@ -131,7 +131,7 @@ final class Controls extends View {
     private boolean online() { return (state & 8) != 0; }
     private boolean there(Knob k) {
         if (edit) return true;
-        if (k.bit == MORE) return true;
+        if (k.bit == MORE) return !padUsed;                       // a gamepad opens it by holding Back
         if (padUsed) return false;
         if (page() && (k.bit == STICK || k.bit == Keys.A)) return true;
         if (!k.on && ((k.bit & 15) == 0 || (level() ? !online() || (k.bit & (Keys.UP | Keys.DOWN)) == 0 : !shownInMenus))) return false;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
