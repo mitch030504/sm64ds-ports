@@ -1,5 +1,5 @@
 """port/linux/start.py: what the AppImage starts. The first time it gets Tango's release and the player's own cartridge dump and makes the game out of them; after that it is Tango's launcher, and behind its Play button the game.
-start.py [LAUNCHER OPTIONS] | prepare [ROM.nds] (without a window) | play (what the launcher starts as "the game") | shortcuts (its "make shortcuts").
+start.py [LAUNCHER OPTIONS] | prepare [ROM.nds] (without a window) | play (what the launcher starts as "the game") | shortcuts (its "make shortcuts") | saves (its "back up or restore saves").
 All of it stands in ROOT, ~/.local/share/sm64ds-ports: kit/ is the game's folder as on Windows, with the saves; game/ the translated game; launcher/ Tango's launcher made ready for Linux. DEV is this AppImage's inside (build.sh)."""
 import ctypes, os, queue, shutil, subprocess, sys, threading
 
@@ -184,12 +184,16 @@ def main(args):
     os.makedirs(root, exist_ok=True)
     if args[:1] == ["play"]: play()
     if args[:1] == ["shortcuts"]: shortcuts(); return 0
+    if args[:1] == ["saves"]:
+        sys.path.insert(0, dev + "/src/port/linux"); sys.dont_write_bytecode = True
+        import saves
+        saves.window(kit); return 0
     if args[:1] == ["prepare"]:
         try: prepare(lambda what, at, of: print(what, at, "of", of, flush=True), args[1] if args[1:] else None)
         except Failed as e: sys.exit(str(e))
         return 0
     env = {**os.environ, "SM64DS_DEV": dev, "SM64DS_KIT": kit, "SM64DS_ASSET_ROOT": "Z:" + kit, "DOTNET_ROOT": dev + "/dotnet", "DOTNET_STARTUP_HOOKS": hook, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1",
-           "LD_LIBRARY_PATH": launcher + ":" + dev + "/lib", "SM64DS_REPORTS": downloads(), "SM64DS_SHORTCUTS": dev + "/bin/shortcuts", "SM64DS_SCREEN_HZ": str(fastest())}
+           "LD_LIBRARY_PATH": launcher + ":" + dev + "/lib", "SM64DS_REPORTS": downloads(), "SM64DS_SHORTCUTS": dev + "/bin/shortcuts", "SM64DS_SAVES": dev + "/bin/saves", "SM64DS_SCREEN_HZ": str(fastest())}
     while True:
         if not ready() and not window(): return 1
         settings()

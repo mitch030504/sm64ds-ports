@@ -1,4 +1,4 @@
-// Three things for Tango's launcher on Linux.
+// What is done for Tango's launcher on Linux.
 //  * Loaded by .NET before it (DOTNET_STARTUP_HOOKS): the launcher works on the folder it stands in; here its own files stand apart from the
 //    game's, so SM64DS_KIT says which folder is the game's.
 //  * Loaded like that it also does what the launcher leaves to Windows: "add to Steam", and F6 for a report, which stays on this device.
@@ -25,6 +25,7 @@ internal static class StartupHook
         // the picture rates it offers go up to the fastest the screen can do, which it asks Windows for
         if (int.TryParse(Environment.GetEnvironmentVariable("SM64DS_SCREEN_HZ"), out var hz) && Assembly.GetEntryAssembly()?.GetType("SM64DSLauncher.Ava.MonitorInfo")?.GetField("FastestOverride") is { } fastest)
             fastest.SetValue(null, (Func<int?>)(() => hz));
+        if (Environment.GetEnvironmentVariable("SM64DS_SAVES") != null) _ = Task.Run(SavesButton);
         if (Reports == null) return;
         Environment.SetEnvironmentVariable("SM64DS_F6_PID", Environment.ProcessId.ToString());       // win_ui.c, report_key
         f6 = PosixSignalRegistration.Create((PosixSignal)10, c => { c.Cancel = true; OnScreen(() => _ = Report()); });
@@ -77,6 +78,43 @@ internal static class StartupHook
         if (ok) Directory.CreateDirectory(made);                                                     // or it finds no user, and says so at the end of its page
         Process.Start("zenity", new[] { ok ? "--info" : "--error", "--no-markup", "--width=480", "--title=SM64DS VR", "--text=" + (ok ? "It is in your Steam library." : said.Split('\n')[^1]) });
         return false;
+    }
+
+    // The desktop's launcher: a button of ours in its settings, under the one for the play logs, opens linux/saves.py.
+    static async Task SavesButton()
+    {
+        try
+        {
+            object? window = null;
+            for (var i = 0; i < 300 && window == null; i++)
+            {
+                await Task.Delay(200);
+                var app = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Avalonia.Application")).FirstOrDefault(t => t != null)?.GetProperty("Current")!.GetValue(null);
+                if (app != null && Get(app, "ApplicationLifetime") is { } life) window = Get(life, "MainWindow");
+            }
+            if (window == null) return;
+            OnScreen(() =>
+            {
+                try
+                {
+                    object beside = Get(Get(window, "SettingsPage")!, "OpenPlaylogs")!, ours = Activator.CreateInstance(beside.GetType())!;
+                    ((System.Collections.IList)Get(ours, "Classes")!).Add("plain");
+                    beside.GetType().GetProperty("Content")!.SetValue(ours, "back up or restore saves");
+                    var click = beside.GetType().GetEvent("Click")!;
+                    click.AddEventHandler(ours, Delegate.CreateDelegate(click.EventHandlerType!, typeof(StartupHook).GetMethod(nameof(OpenSaves), Any)!));
+                    var all = (System.Collections.IList)Get(Get(beside, "Parent")!, "Children")!;
+                    all.Insert(all.IndexOf(beside) + 1, ours);
+                }
+                catch (Exception e) { Console.Error.WriteLine("the button for the saves: " + e); }
+            });
+        }
+        catch (Exception e) { Console.Error.WriteLine("the button for the saves: " + e); }
+    }
+    static Process? saves;
+    static void OpenSaves(object? sender, EventArgs e)
+    {
+        if (saves is { HasExited: false }) return;
+        try { saves = Process.Start(Environment.GetEnvironmentVariable("SM64DS_SAVES")!); } catch (Exception x) { Console.Error.WriteLine("saves: " + x.Message); }
     }
 
     static void OnScreen(Action what)

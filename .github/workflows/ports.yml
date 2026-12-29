@@ -50,6 +50,8 @@ jobs:
         run: J=4 port/x86/ci/check.sh "$RUNNER_TEMP/check"
       - name: Tests of the Android app
         run: port/android/build/test.sh
+      - name: The desktop's backup of saves
+        run: python3 port/linux/saves.py --test
       - name: Steam Frame AppImage
         run: port/x86/launcher/make-appimage.sh "$RUNNER_TEMP/SM64DS-VR-aarch64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

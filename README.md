@@ -124,6 +124,8 @@ The flat game in a window or fullscreen, with Tango's launcher, settings and mod
 After that the same file opens the launcher straight away. In its settings, "make shortcuts" puts it in the menu and on the desktop. Nothing has to be installed, but the graphics driver needs Vulkan 1.1.
 Everything stands in `~/.local/share/sm64ds-ports` (about 500 MB, your saves in `kit/save`); delete that folder to remove it.
 
+To move or keep your saves, use "back up or restore saves" in the launcher's settings: a backup is one .zip, which the Android version takes too, and a restore can be undone. It also takes a .zip of the Windows version's `save` folder, or just its `sm64ds.sav`. Progress in Adventure Online is not in it; Tango's server keeps it.
+
 - Pictures are shown in step with the monitor, up to 240 different ones a second
 - On the first start the launcher asks if it may send reports to Tango. Please choose **Don't send**: a fault in this version is most likely ours
 - "add to Steam" in the launcher does not work here yet: add the AppImage in Steam as a non-Steam game
