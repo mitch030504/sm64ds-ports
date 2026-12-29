@@ -10,6 +10,8 @@ extern struct Calls {
     void (*wheel)(int); int (*state)(void);
 } g_game;
 extern BOOL g_on;
+NSString *setup_home(void);                              /* setup.m: where kit/ and game/ are, made on this device */
+void *setup_game(UIViewController *on); void setup_url(NSURL *u);
 void app_tap(int vk);                                    /* a key, down and up */
 
 @interface Controls : UIView                             /* over the picture: stick, buttons, camera, stylus */

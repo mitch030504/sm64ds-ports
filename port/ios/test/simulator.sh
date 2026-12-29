@@ -1,5 +1,5 @@
 #!/bin/bash
-# [NO_SOUND=1] [SIM_IOS=18.6] port/ios/test/simulator.sh: on a Mac with an Apple chip: simulator.tar (the app) and own/ (test/lib.py's), both here in the current folder, run in Apple's simulator. Pictures, logs and what our program heard: seen/.
+# [NO_SOUND=1] [SIM_IOS=18.6] [INSIDE=1: the game made on a computer and put into the app] port/ios/test/simulator.sh: on a Mac with an Apple chip: simulator.tar (the app) and own/ (test/lib.py's), both here in the current folder, run in Apple's simulator. Pictures, logs and what our program heard: seen/.
 set -exo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 app=io.github.mitch030504.sm64ds; mkdir -p seen; tar xf simulator.tar; a=simulator/SM64DS.app
@@ -7,8 +7,11 @@ app=io.github.mitch030504.sm64ds; mkdir -p seen; tar xf simulator.tar; a=simulat
 id=$(xcrun simctl list devices available -j | python3 -c 'import json, os, re, sys; l = [([int(m[1]), int(m[2])], d["udid"]) for r, l in json.load(sys.stdin)["devices"].items() if (m := re.fullmatch(r".*iOS-(\d+)-(\d+)", r)) for d in l if re.fullmatch(r"iPhone \d+( Pro)?", d["name"])]; w = os.environ.get("SIM_IOS"); v, u = max(x for x in l if not w or x[0] == [int(n) for n in w.split(".")]); print("iOS", v, file=sys.stderr); print(u)')
 xcrun simctl list devices available | grep "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
 codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
-mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib $a
-xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"
+if [ -n "${INSIDE:-}" ]; then mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib
+else cp "$here/more.py" $a/dev/src/port/android/tools/; echo 'import more; more.own(globals())' >> $a/dev/src/port/android/tools/cc.py; fi; codesign -s - -f $a
+xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; h="${d%/Documents}/Library/Application Support/sm64ds"
+[ -n "${INSIDE:-}" ] || { mkdir -p "$h/kit/extracted/dsd"; cp own/own/kit/* "$h/kit/"; }       # as if Tango's release and the cartridge were there: the app makes our program out of the .exe
+ [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"
 after() {                                                  # also when a step fails
     set +e; cp -r "$d/save" "$d/last-game.log" seen/
     pgrep -x SM64DS > /dev/null || { echo "THE APP IS GONE"; sleep 15; }                     # its report takes a while
@@ -18,7 +21,7 @@ after() {                                                  # also when a step fa
 trap after EXIT
 shot() { for i in $(seq 90); do grep -q " keys $1 " "$d/save/log.txt" 2> /dev/null && break; sleep .5; done; sleep "$2"; xcrun simctl io "$id" screenshot "seen/$3.png"; }      # so long after our program heard that many keys
 SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app
-for i in $(seq 30); do [ -s "$d/save/own.txt" ] && break; sleep 1; done; ls -la "$d"
+for i in $(seq 240); do [ $i != 6 ] || xcrun simctl io "$id" screenshot seen/making.png; [ -s "$d/save/own.txt" ] && break; sleep 1; done; ls -la "$d"
 shot 1 2 level; shot 2 2.5 keyboard; shot 5 4 panel
 cp "$d/save/now.txt" seen/before.txt; xcrun simctl launch "$id" com.apple.Preferences; sleep 8; cp "$d/save/now.txt" seen/away.txt; xcrun simctl launch "$id" $app; sleep 6; xcrun simctl io "$id" screenshot seen/back.png        # to the background and back
 cp "$d/save/now.txt" seen/again.txt; tail -40 "$d/last-game.log"

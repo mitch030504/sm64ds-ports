@@ -1,4 +1,4 @@
-// port/ios/app.m -- the iPhone's app around the game. The game itself is not in it: port/ios/tools/ipa.py makes it on the player's computer out of the player's own files and puts it in (game.dylib, game/, kit/).
+// port/ios/app.m -- the iPhone's app around the game. The game itself is not in it: setup.m makes it on the iPhone out of the player's own files. Or, for tests, tools/ipa.py on a computer, which puts it in (game.dylib, game/, kit/).
 // Documents, which the Files app shows, is the game's folder: save/ and settings.json are the player's, the rest are links into the app. Also there: last-game.log, and env.txt with NAME=VALUE lines for tests.
 #import <AVFAudio/AVFAudio.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -107,13 +107,15 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
 }
 - (void)start:(CAMetalLayer *)layer width:(int)wide height:(int)high hz:(int)hz
 {
-    NSString *here = docs(), *app = NSBundle.mainBundle.bundlePath, *game = [app stringByAppendingPathComponent:@"game"]; char line[4096];
+    NSString *here = docs(), *app = NSBundle.mainBundle.bundlePath; char line[4096];
     if (chdir(here.fileSystemRepresentation)) { [self fail:@"No folder for the game."]; return; }
     if (!getenv("SM64_STDERR") && freopen("last-game.log", "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
-    void *const l = dlopen("@rpath/game.dylib", RTLD_NOW);
+    const BOOL inside = !access([app stringByAppendingPathComponent:@"Frameworks/game.dylib"].fileSystemRepresentation, F_OK);
+    void *const l = inside ? dlopen("@rpath/game.dylib", RTLD_NOW) : setup_game(self);
+    NSString *const from = inside ? app : setup_home(), *const game = [from stringByAppendingPathComponent:@"game"];
     if (!l) {
         fprintf(stderr, "[app] %s\n", dlerror());
-        [self fail:access([app stringByAppendingPathComponent:@"Frameworks/game.dylib"].fileSystemRepresentation, F_OK) ? @"There is no game in this app yet.\n\nIt is made on your computer, out of your own copy of Super Mario 64 DS.\nHow: github.com/mitch030504/sm64ds-ports" : @"The game in this app does not fit it. Make both anew on your computer, with the same version."];
+        [self fail:!inside ? @"This app was built without what makes the game." : @"The game in this app does not fit it. Make both anew on your computer, with the same version."];
         return;
     }
     const struct { const char *name; void *to; } want[] = {{"host_pad", &g_game.pad}, {"host_press", &g_game.press}, {"host_letter", &g_game.letter}, {"screen_mouse", &g_game.mouse}, {"host_mouse_by", &g_game.by}, {"host_away", &g_game.away}, {"host_quit", &g_game.quit},
@@ -122,7 +124,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
     int (*const run)(int, char **) = (int (*)(int, char **))dlsym(l, "main");
     void (**const left)(void) = dlsym(l, "host_leave"); void (**const ask)(const char *, const char *) = dlsym(l, "host_ask");
     if (!run || !left || !ask) { [self fail:@"The game in this app is not whole."]; return; }
-    if (!link_kit([app stringByAppendingPathComponent:@"kit"], here)) { [self fail:@"The game's files could not be laid out. Is there enough free space?"]; return; }
+    if (!link_kit([from stringByAppendingPathComponent:@"kit"], here)) { [self fail:@"The game's files could not be laid out. Is there enough free space?"]; return; }
     *left = ended; *ask = order;
 #if TARGET_OS_SIMULATOR
     setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);       // the simulator's Metal ends the app over them
@@ -173,8 +175,10 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)o
 {
     UIApplication.sharedApplication.idleTimerDisabled = YES;
+    for (UIOpenURLContext *c in o.URLContexts) setup_url(c.URL);
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene]; self.window.rootViewController = [Screen new]; [self.window makeKeyAndVisible];
 }
+- (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)all { for (UIOpenURLContext *c in all) setup_url(c.URL); }
 - (void)sceneWillResignActive:(UIScene *)s { [(Screen *)self.window.rootViewController away:YES]; }
 - (void)sceneDidBecomeActive:(UIScene *)s { [(Screen *)self.window.rootViewController away:NO]; }
 - (void)sceneDidEnterBackground:(UIScene *)s { [(Screen *)self.window.rootViewController rest:YES]; }

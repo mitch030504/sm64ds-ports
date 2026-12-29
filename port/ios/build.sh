@@ -51,15 +51,32 @@ tools)                                                          # tools OUT SDK 
     cmake -G Ninja -S src/llvm -B "$sdk-build" $c "${cc[@]}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$min -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DLLVM_HOST_TRIPLE="$t" -DLLVM_NATIVE_TOOL_DIR="$O/host/bin" \
         -DCMAKE_MACOSX_BUNDLE=OFF -DLLVM_ENABLE_BACKTRACES=OFF -DLLVM_ENABLE_CRASH_OVERRIDES=OFF -DLLVM_BUILD_TOOLS=OFF -DCLANG_BUILD_TOOLS=OFF -DLLD_BUILD_TOOLS=OFF -DLLVM_EXTERNAL_PROJECTS=maker -DLLVM_EXTERNAL_MAKER_SOURCE_DIR="$here/make"
     ninja -C "$sdk-build" maker clang-resource-headers & w=$!; while kill -0 $w 2> /dev/null; do [ $SECONDS -lt $end ] || { kill -INT $w; wait $w || true; echo "not done yet: once more"; exit 75; }; sleep 5; done; wait $w
-    rm -rf "${sdk:?}"; mkdir -p "$sdk/clang"; cp -L "$sdk-build/lib/libmaker.dylib" "$sdk/"; xcrun strip -x "$sdk/libmaker.dylib"; cp -r "$sdk-build"/lib/clang/*/include "$sdk/clang/"; cp src/llvm/LICENSE.TXT "$sdk/LLVM-LICENSE.txt"
+    rm -rf "${sdk:?}"; mkdir -p "$sdk/clang"; cp -L "$sdk-build/lib/libmaker.dylib" "$sdk/"; xcrun strip -x "$sdk/libmaker.dylib"; codesign -s - -f "$sdk/libmaker.dylib"; cp -r "$sdk-build"/lib/clang/*/include "$sdk/clang/"; cp src/llvm/LICENSE.TXT "$sdk/LLVM-LICENSE.txt"
     ls -la "$sdk"; xcrun otool -L "$sdk/libmaker.dylib"; xcrun nm -gU "$sdk/libmaker.dylib" | grep _tool_;;
-shell)                                                          # shell OUT NEEDS NET MOLTENVK: OUT/simulator/SM64DS.app and OUT/SM64DS-iphone.ipa. NEEDS: what game.dylib looks for in the app (tools/needs.sh)
-    out=$2 needs=$3 net=$4 mvk=$5; mkdir -p "$out"; u=(); while read -r x; do u+=("-Wl,-u,$x"); done < "$needs"
+maker)                                                          # maker OUT: what else the app needs to make and sign the game: Python (OUT/Python.xcframework), capstone (OUT/SDK/libcapstone.dylib), zsign's source
+    mkdir -p "$2"; cd "$2"; O=$PWD
+    get() { [ -e "$1" ] || { curl -sSfL --retry 3 -o "$1.part" "$3"; echo "$2  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
+    get python.tar.gz 6325ff19b7ec06d0d90b882903d24000ff6935f1e8936674a100c6115cca26f2 https://github.com/beeware/Python-Apple-support/releases/download/3.14-b16/Python-3.14-iOS-support.b16.tar.gz
+    get capstone.tar.gz 0429af292ddc604d3c9344696807e281d5e728db029f00e6a4ea9e3bff1aac9e "$(curl -sSf https://pypi.org/pypi/capstone/5.0.9/json | python3 -c 'import json, sys; print(next(u["url"] for u in json.load(sys.stdin)["urls"] if u["packagetype"] == "sdist"))')"
+    [ -d zsign ] || { git init -q zsign; git -C zsign fetch -q --depth 1 https://github.com/zhlynn/zsign 9299685bab7ef99827e06e5dfda93af747386590; git -C zsign checkout -q FETCH_HEAD; }          # v1.1.3
+    [ -d Python.xcframework ] || tar xzf python.tar.gz
+    [ -d capstone ] || { mkdir capstone; tar xzf capstone.tar.gz -C capstone --strip-components 1; }
+    for sdk in iphoneos iphonesimulator; do [ -e "$sdk/libcapstone.dylib" ] || { cmake -S capstone/src -B "c-$sdk" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$min -DCMAKE_BUILD_TYPE=Release -DCMAKE_MACOSX_BUNDLE=OFF \
+        -DBUILD_SHARED_LIBS=ON -DCAPSTONE_BUILD_SHARED_LIBS=ON -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_X86_SUPPORT=ON -DCAPSTONE_BUILD_CSTOOL=OFF -DCAPSTONE_BUILD_TESTS=OFF -DCMAKE_INSTALL_NAME_DIR=@rpath > /dev/null
+        cmake --build "c-$sdk" -j "$(sysctl -n hw.ncpu)" > /dev/null; mkdir -p "$sdk"; cp -L "$(find "c-$sdk" -name 'libcapstone*.dylib' | head -1)" "$sdk/libcapstone.dylib"; }; done; ls -la iphone*;;
+shell)                                                          # shell OUT NEEDS NET MOLTENVK MAKER DEV TOOLS: OUT/simulator/SM64DS.app and OUT/SM64DS-iphone.ipa. MAKER: the part above; DEV: phone/pack.sh's folder; TOOLS: the part tools (TOOLS/SDK/libmaker.dylib). NEEDS: what game.dylib looks for in the app (tools/needs.sh)
+    out=$2 needs=$3 net=$4 mvk=$5 k=$6 dev=$7 tools=$8; mkdir -p "$out"; u=(); while read -r x; do u+=("-Wl,-u,$x"); done < "$needs"
     make() {                                                    # SDK TARGET SLICE APP
-        rm -rf "$4"; mkdir -p "$4/Frameworks"
-        xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys}.m "$n/sound.c" "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
+        rm -rf "$4"; mkdir -p "$4/Frameworks"; t=$(mktemp -d); py=$k/Python.xcframework/ios-arm64; [ "$1" = iphoneos ] || py=$k/Python.xcframework/ios-arm64_x86_64-simulator
+        for x in "$here/phone/sign.cpp" "$k"/zsign/src/{openssl,macho,archo,signing}.cpp "$k"/zsign/src/common/{fs,util,log,sha,json}.cpp; do xcrun -sdk "$1" clang++ -target "$2" -std=c++17 -O2 -w -I"$k/zsign/src" -I"$k/zsign/src/common" -I"$net/$1/include" -c "$x" -o "$t/$(basename "$x" .cpp).o"; done
+        xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys,setup}.m "$n/sound.c" "$t"/*.o -F"$py" -framework Python "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
             -framework UIKit -framework Foundation -framework QuartzCore -framework Metal -framework IOSurface -framework CoreGraphics -framework GameController -framework AVFAudio -framework AudioToolbox -framework Security -framework CoreFoundation -framework SystemConfiguration \
             -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
+        # ---- what makes the game: our C and the translator, Python with its binary modules as libraries (an .fwork file says where each is), the compiler
+        cp -r "$dev" "$4/dev"; cp -r "$tools/$1/clang" "$4/dev/clang"; cp "$tools/$1/libmaker.dylib" "$k/$1/libcapstone.dylib" "$4/Frameworks/"; cp -r "$py/Python.framework" "$4/Frameworks/"; rm -rf "$4/Frameworks/Python.framework/Headers"
+        l=$py/lib-arm64/python3.14; (cd "$l"; find . -type f ! -name '*.so' ! -name '*.pyc' ! -path '*/config-*') | while read -r x; do mkdir -p "$4/dev/python/$(dirname "$x")"; cp "$l/$x" "$4/dev/python/$x"; done; mkdir -p "$4/dev/python/lib-dynload"
+        for x in "$l"/lib-dynload/*.so; do m=$(basename "$x" .so); b=${m%%.*}; case $b in _test* | xx* | _xx* | _codecs_* | _sqlite3 | _dbm | _ctypes_test) continue;; esac; cp "$x" "$4/Frameworks/py$b.dylib"; echo "Frameworks/py$b.dylib" > "$4/dev/python/lib-dynload/$m.fwork"; done
+        cp "$tools/$1/LLVM-LICENSE.txt" "$4/"; cp "$k/zsign/LICENSE" "$4/zsign-LICENSE.txt"; cp "$k/capstone/LICENSE.TXT" "$4/capstone-LICENSE.txt"; cp "$dev/python/LICENSE.txt" "$4/Python-LICENSE.txt"
         cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/$1"/*-LICENSE.txt "$4/"; cp "$port/../LICENSE" "$here"/icon/*.png "$4/"
         plutil -convert binary1 -o "$4/Info.plist" "$here/app.plist"; plutil -replace CFBundleShortVersionString -string "$(cat "$port/x86/launcher/version")" "$4/Info.plist"
     }

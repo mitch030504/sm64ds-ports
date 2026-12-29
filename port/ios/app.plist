@@ -9,6 +9,7 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon60</string></array></dict></dict>
 <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon76</string><string>Icon83.5</string></array></dict></dict>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>certificate</string><key>CFBundleURLSchemes</key><array><string>sm64ds-ports</string></array></dict></array>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>MinimumOSVersion</key><string>16.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
