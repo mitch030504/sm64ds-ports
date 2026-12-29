@@ -116,7 +116,7 @@ static void one(const SDL_Event *e)
         break;
     case SDL_KEYDOWN: case SDL_KEYUP: {
         const int vk = vk_of(e->key.keysym.scancode);
-        if (down && host_state() & 4 && !(e->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && host_vk_letter((u32)vk, 0)) break;       /* its letter comes as SDL_TEXTINPUT, by the player's own layout */
+        if (down && host_state() & 4 && !(e->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && host_vk_letter((u32)vk, 0) >= 32) break;       /* its letter comes as SDL_TEXTINPUT, by the player's own layout; Backspace, Tab, Enter and Esc never do */
         if (vk) host_press(vk, down);
         break; }
     case SDL_TEXTINPUT:
