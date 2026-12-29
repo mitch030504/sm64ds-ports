@@ -61,7 +61,8 @@ jobs:
           gh release download v1.4.2 -R KhronosGroup/MoltenVK -p MoltenVK-all.tar
           echo "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276  MoltenVK-all.tar" | shasum -a 256 -c; tar xf MoltenVK-all.tar
           xcodebuild -version; time port/ios/build.sh net net; port/ios/build.sh maker maker; tar xzf dev.tar.gz
-          run=$(gh run list -R "$GITHUB_REPOSITORY" -w ios-tools -s success -L 1 --json databaseId -q '.[0].databaseId'); for x in iphoneos iphonesimulator; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools-$x -D tools/$x; done
+          run=$(gh run list -R "$GITHUB_REPOSITORY" -w ios-tools -s success -L 1 --json databaseId -q '.[0].databaseId'); [ -n "$run" ] || for x in iphoneos iphonesimulator; do mkdir -p tools/$x/clang/include; touch tools/$x/{libmaker.dylib,LLVM-LICENSE.txt}; done      # TEMPORARY, to see that the rest compiles
+          [ -z "$run" ] || for x in iphoneos iphonesimulator; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools-$x -D tools/$x; done
           port/ios/build.sh shell out own/device/needs.txt net MoltenVK "$PWD/maker" "$PWD/dev" "$PWD/tools"
           python3 port/ios/tools/ipa.py out/SM64DS-iphone.ipa own/device own/own/kit out/own.ipa; ls -lR out
           tar cf simulator.tar -C out simulator
