@@ -32,8 +32,9 @@ typedef struct {                                                                
     int32_t fade, white;
     uint32_t mask;
     int32_t mask_stride, shown3d, clear_opaque;
+    uint32_t sink;                                                                                           /* 0, or where the 3D alone goes as well */
 } Settle;
-_Static_assert(sizeof(Card) == 40 && sizeof(Compose) == 28 && sizeof(Show) == 28 && sizeof(Settle) == 64, "port_host.h");
+_Static_assert(sizeof(Card) == 40 && sizeof(Compose) == 28 && sizeof(Show) == 28 && sizeof(Settle) == 68, "port_host.h");
 
 #define VK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) host_fatal("Vulkan: %s: %d", #x, (int)r_); } while (0)
 static const uint32_t full_vert[] =
@@ -846,7 +847,8 @@ u32 w2c_port_gpu_settle(P *p, u32 at)
     memcpy(&s, mem_at(at, sizeof s), sizeof s);
     gx_scene_size(g_new->s, &w, &h);
     if (s.w != w || s.h != h || s.stride < s.w || !mem_ok(s.fb, 4ull * (u32)s.stride * (u32)s.h) ||
-        (s.cover && !mem_ok(s.cover, (uint64_t)s.stride * (u32)s.h)) || (s.mask && !mem_ok(s.mask, (uint64_t)(u32)s.mask_stride * (u32)s.h))) return 0;
+        (s.cover && !mem_ok(s.cover, (uint64_t)s.stride * (u32)s.h)) || (s.mask && !mem_ok(s.mask, (uint64_t)(u32)s.mask_stride * (u32)s.h)) ||
+        (s.sink && !mem_ok(s.sink, 4ull * (u32)s.stride * (u32)s.h))) return 0;
     const uint32_t *px = gx_scene_read(g_new->s, &w, &h);
     const uint32_t clear = 0xFF000000u | gx_scene_clear(g_new->s);
     const int fade = clamp_fade(s.fade);
@@ -855,6 +857,7 @@ u32 w2c_port_gpu_settle(P *p, u32 at)
         for (int x = 0; x < w; ++x) {
             const int cov = px[x] >> 24 != 0, in = x >= s.rect[0] && x < s.rect[0] + s.rect[2] && y >= s.rect[1] && y < s.rect[1] + s.rect[3];
             const uint32_t o = d[x], mode = o >> 24, under = cov ? px[x] : in ? clear : s.outside;
+            if (s.sink) st32(s.sink + 4 * (u32)(y * s.stride + x), under | 0xFF000000u);
             const int two = mode == 0xFF || (mode == 0xFE && !cov) || sheer(o);
             const uint32_t c = sheer(o) ? through(o, under) : two ? o : under;
             int take = 1;

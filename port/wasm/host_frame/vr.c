@@ -29,8 +29,9 @@ typedef struct {                                                                
     int32_t fade, white;
     uint32_t mask;
     int32_t mask_stride, shown3d, clear_opaque;
+    uint32_t sink;                                                                                           /* 0, or where the 3D alone goes as well */
 } Settle;
-_Static_assert(sizeof(VrScene) == 17 * 4 && sizeof(Card) == 40 && sizeof(Compose) == 28 && sizeof(Show) == 28 && sizeof(Settle) == 64, "update from port_host.h");
+_Static_assert(sizeof(VrScene) == 17 * 4 && sizeof(Card) == 40 && sizeof(Compose) == 28 && sizeof(Show) == 28 && sizeof(Settle) == 68, "update from port_host.h");
 
 static int g_state;                /* 0 not tried, 1 ready, -1 no */
 static GxScene *g_flat;
@@ -478,7 +479,8 @@ u32 w2c_port_gpu_settle(P *p, u32 at)
     if (g_state <= 0 || !mem_ok(at, sizeof s)) return 0;
     memcpy(&s, mem_at(at, sizeof s), sizeof s);
     if (s.w != g_kept_w || s.h != g_kept_h || s.stride < s.w || !mem_ok(s.fb, 4ull * (u32)s.stride * (u32)s.h) ||
-        (s.cover && !mem_ok(s.cover, (uint64_t)s.stride * (u32)s.h)) || (s.mask && !mem_ok(s.mask, (uint64_t)(u32)s.mask_stride * (u32)s.h))) return 0;
+        (s.cover && !mem_ok(s.cover, (uint64_t)s.stride * (u32)s.h)) || (s.mask && !mem_ok(s.mask, (uint64_t)(u32)s.mask_stride * (u32)s.h)) ||
+        (s.sink && !mem_ok(s.sink, 4ull * (u32)s.stride * (u32)s.h))) return 0;
     const uint32_t *px = gx_scene_flat(g_flat, &w, &h);
     const uint32_t clear = 0xFF000000u | gx_scene_clear(g_flat);
     const int fade = clamp_fade(s.fade);
@@ -488,6 +490,7 @@ u32 w2c_port_gpu_settle(P *p, u32 at)
         for (int x = 0; x < w; ++x) {
             const int cov = px[x] >> 24 != 0, in = x >= s.rect[0] && x < s.rect[0] + s.rect[2] && y >= s.rect[1] && y < s.rect[1] + s.rect[3];
             const uint32_t o = d[x], mode = o >> 24, under = cov ? px[x] : in ? clear : s.outside;
+            if (s.sink) st32(s.sink + 4 * (u32)(y * s.stride + x), under | 0xFF000000u);
             const int two = mode == 0xFF || (mode == 0xFE && !cov) || sheer(o);
             const uint32_t c = sheer(o) ? through(o, under) : two ? o : under;
             int take = 1;

@@ -350,12 +350,12 @@ typedef struct { i32 view[12]; float proj[2]; i32 kind, wipe, between; } Scene; 
 typedef struct { u32 fb; i32 stride, w, h, dst[4], fade, white; } Show;                                                                 /* PortGpuCard */
 typedef struct { u32 fb; i32 stride, w, h, fade, white, slot; } Compose;                                                                /* PortGpuCompose */
 typedef struct { i32 slot, w, h, dst[4]; } Held;                                                                                        /* PortGpuShow */
-typedef struct { u32 fb, cover; i32 stride, w, h, rect[4]; u32 outside; i32 fade, white; u32 mask; i32 mask_stride, shown3d, clear; } Settle; /* PortGpuSettle */
-_Static_assert(sizeof(Frame) == 116 && sizeof(Scene) == 68 && sizeof(Settle) == 64, "port_host.h");
+typedef struct { u32 fb, cover; i32 stride, w, h, rect[4]; u32 outside; i32 fade, white; u32 mask; i32 mask_stride, shown3d, clear; u32 sink; } Settle; /* PortGpuSettle */
+_Static_assert(sizeof(Frame) == 116 && sizeof(Scene) == 68 && sizeof(Settle) == 68, "port_host.h");
 #define F(o) L32(f + (o))                                   /* GxGpuFrame of 1.3.6 */
 enum { F_TRIS = 0, F_COUNT = 4, F_FB = 8, F_COVER = 0x10, F_STRIDE = 0x18, F_CW = 0x1C, F_CH = 0x20, F_PX = 0x24, F_PY = 0x28, F_PW = 0x2C, F_PH = 0x30, F_CLIP = 0x34,
     F_WDEPTH = 0x4C, F_FILTER = 0x50, F_GENERATION = 0x54, F_CLEAR = 0x58, F_TOON = 0x5C, F_FOG_ON = 0x68, F_FOG_RGB = 0x78, F_FOG_TAB = 0x84, F_FULL = 0x10C, F_PROBE = 0x110,
-    F_PLANES = 0x114, F_AA = 0x11C, F_PRE_NEEDED = 0x120, F_PRE = 0x124, F_OUT = 0x128, F_KEEP = 0x12C, F_SETTLE = 0x130, F_OUTSIDE = 0x13C, F_NGRIDS = 0x144, F_PROBE_GRIDS = 0x150,
+    F_PLANES = 0x114, F_AA = 0x11C, F_PRE_NEEDED = 0x120, F_PRE = 0x124, F_OUT = 0x128, F_KEEP = 0x12C, F_SETTLE = 0x130, F_SINK = 0x138, F_OUTSIDE = 0x13C, F_NGRIDS = 0x144, F_PROBE_GRIDS = 0x150,
     F_LATE = 0x154, F_PROBE_DEFER = 0x15C, F_FINISH = 0x160, F_PRE_READ = 0x164, F_PRE_ARG = 0x168, F_NEW = 0x16C, F_END = 0x1A8 };
 static struct { i32 fade, white; u32 mask; i32 mask_stride, shown3d, clear; } g_card, g_tick;      /* what the 2D says about the picture */
 static int g_kept, g_kept_w, g_kept_h, g_ok[3], g_in_on, g_in_fade, g_in_white;
@@ -410,11 +410,11 @@ static u32 draw(Cpu *c, u32 f)
     if (F(F_SETTLE) == 1) {                                 /* the overlay is in fb: make it the finished picture, in place */
         if (!g_kept) return 0;
         const Settle s = {F(F_FB), F(F_COVER), (i32)F(F_STRIDE), (i32)F(F_CW), (i32)F(F_CH), {(i32)F(F_PX), (i32)F(F_PY), (i32)F(F_PW), (i32)F(F_PH)}, F(F_OUTSIDE),
-                          g_card.fade, g_card.white, g_card.mask, g_card.mask_stride, g_card.shown3d, g_card.clear};
+                          g_card.fade, g_card.white, g_card.mask, g_card.mask_stride, g_card.shown3d, g_card.clear, F(F_SINK)};
         memcpy(AT(g_at), &s, sizeof s);
         AWAY(w2c_port_gpu_settle(NULL, g_at));
         g_kept = 0; memset(&g_card, 0, sizeof g_card);
-        if (F(F_OUT)) S32(F(F_OUT) + 4, 0);
+        if (F(F_OUT)) { S32(F(F_OUT) + 4, 0); S32(F(F_OUT) + 0x18, r_ && F(F_SINK)); }        /* without the 3D alone, black counters over a settled picture (after a star) are lost between two ticks */
         return r_ != 0;
     }
     if (F(F_PLANES) || F(F_SETTLE) || F(F_FINISH) || F(F_PROBE_GRIDS) || F(F_PROBE_DEFER)) return 0;
