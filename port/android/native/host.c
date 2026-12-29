@@ -5,7 +5,9 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#ifndef __APPLE__
 #include <sys/syscall.h>
+#endif
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -18,7 +20,11 @@
 #include "run.h"
 #include "host_x86.h"
 
+#ifdef X86_MOVES
+w2c_sm64 g_inst;                                  /* host_start */
+#else
 w2c_sm64 g_inst = {{(uint8_t *)X86_AT, 1ull << 32}};
+#endif
 int g_trace;
 
 /* ---------------------------------------------------------------- what the shared files ask for (host.h) */
@@ -34,6 +40,9 @@ uint64_t host_now_ns(void) { return host_clock_ns(0); }
 /* before the program sees its environment */
 void host_start(void)
 {
+#ifdef X86_MOVES
+    g_inst = (w2c_sm64){{(uint8_t *)X86_AT, 1ull << 32}};
+#endif
     if (!host_on()) return;
     two_start();
     setenv("SM64DS_PAD_BACKEND", "xinput", 0);        /* the SDL inside the program wants a real Windows */
@@ -173,8 +182,12 @@ void host_shake(float strength, float seconds)
     if (&host_ask && host_ask) host_ask("shake ", t);
 }
 /* Android sees a core that is busy for part of a tick and clocks it low, and then pictures are left out for want of time. So it is told what a tick took (Android 13 and newer). */
+#ifdef __APPLE__
+void host_worker(void) { }
+#else
 static int32_t g_worker[8]; static size_t g_workers;
 void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)syscall(SYS_gettid); pthread_mutex_unlock(&g_lock); }
+#endif
 #ifdef __ANDROID__
 void host_work(int64_t took, int64_t may)
 {

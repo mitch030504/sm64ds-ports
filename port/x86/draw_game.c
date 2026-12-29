@@ -137,6 +137,9 @@ static u32 draw(Cpu *c, u32 f)
     for (u32 i = 0; i < 3; ++i) g.fog_rgb[i] = LF(f + F_FOG_RGB + 4 * i);
     const u32 a[2] = {g.retired, 256};
     g.nretired = (i32)own(c, ORIG_gx_retired, 2, a);
+#ifdef LISTS_TEST                                          /* S=-DLISTS_TEST build-lib.sh DIR: a line per tick's picture, to compare two builds: how many triangles, and their corners */
+    if (!g_between) { u64 h = 14695981039346656037ull; for (u32 i = 0; i < g.count; ++i) for (u32 o = 0; o < 168; o += 4) h = (h ^ L32(g.tris + 204 * i + o)) * 1099511628211ull; fprintf(stderr, "[lists] %u %016llx\n", g.count, (unsigned long long)h); }
+#endif
     memcpy(AT(g_at), &g, sizeof g);
     if (!AWAY(w2c_port_gpu_draw(NULL, g_at))) return 0;
     const u32 out = F(F_OUT);

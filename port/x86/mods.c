@@ -1,6 +1,20 @@
 /* port/x86/mods.c -- mods that are programs (mods/NAME/plugin/X.dll). mod.sh makes a library for this processor from the DLL, once; here it is put
    where a DLL would be. Some mods also write into the game's own code. A jump over a function's start is followed; a function changed inside is made
    anew from the bytes that stand there now (mod.sh live), and takes the old one's place. */
+#include "plain.h"
+#ifdef PLAIN                                                 /* iOS runs nothing that is made there: mods without a program of their own work, the others are not there */
+#include <stddef.h>
+#include "run.h"
+void mods_init(const char *app, const char *kit) { (void)app; (void)kit; }
+u32 mod_load(Cpu *c, const char *name) { (void)c; (void)name; return 0; }
+u32 mod_find(const char *name) { (void)name; return 0; }
+u32 mod_function(u32 base, u32 name) { (void)base; (void)name; return 0; }
+u32 mod_base(u32 a) { (void)a; return 0; }
+const char *mod_path(u32 base) { (void)base; return NULL; }
+const char *mod_name(u32 a) { (void)a; return NULL; }
+const Entry *mod_entry(u32 to) { (void)to; return NULL; }
+void x86_code_changed(u32 at, u32 n) { (void)at; (void)n; }
+#else
 #include <dlfcn.h>
 #include <errno.h>
 #include <openssl/sha.h>
@@ -214,3 +228,4 @@ void x86_code_changed(u32 at, u32 n)
         a = e > a ? e : end;
     }
 }
+#endif

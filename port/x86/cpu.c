@@ -9,11 +9,22 @@
 extern const u32 x86_text[2], x86_patched[];
 void (*x86_trap)(Cpu *, u32);
 
+#ifdef X86_MOVES                                 /* iOS says where the 4 GB go. cpu.h has it as a constant (an address then is one register and an addition), which it is once x86_map was here */
+u8 *x86_at_now __asm__(X86_MOVES);
+int x86_map(void)
+{
+    void *const m = mmap(NULL, 1ull << 32, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (m == MAP_FAILED) return -1;
+    x86_at_now = m;
+    return 0;
+}
+#else
 int x86_map(void)
 {
     void *const at = (void *)X86_AT;
     return mmap(at, 1ull << 32, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) == at ? 0 : -1;
 }
+#endif
 
 const Entry *x86_find(const Entry *t, u32 n, u32 to)
 {

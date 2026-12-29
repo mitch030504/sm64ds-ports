@@ -13,7 +13,10 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include "plain.h"
+#ifndef PLAIN
 #include <sys/syscall.h>
+#endif
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -412,8 +415,10 @@ W(CreateProcessA, 10)
 {
     const char *l = a[1] ? STR(a[1]) : STR(a[0]); int n = 0; size_t o = 0;
     if (!strcasestr(l, "walk_window")) { fprintf(stderr, "[win] not started: %s\n", l); return win_error(2); }
+#ifndef PLAIN
     const ssize_t r = readlink("/proc/self/exe", g_self, sizeof g_self - 1); if (r < 0) return host_error();
     g_self[r] = 0;
+#endif
     if (!getenv("X86_DIR")) { fprintf(stderr, "[win] X86_DIR is not set: can't start again\n"); return win_error(2); }
     g_next[n++] = g_self; g_next[n++] = getenv("X86_DIR"); g_next[n++] = win_dir;
     for (int first = 1; *l; first = 0) {
@@ -439,7 +444,7 @@ void win_next(void)                                            /* the last thing
     for (int i = 0; i < n; ++i) if (!ITS(environ[i])) e[k++] = environ[i];
     for (int i = 0; i < g_envs; ++i) if (ITS(g_env[i])) e[k++] = g_env[i];
     #undef ITS
-#ifdef __ANDROID__                                             /* there it lives in the app, which has to start the new one: android/native/play.c, app.c. shortcut: the Quest app (quest/main.c) does not look for it yet, there the launcher comes back instead */
+#if defined __ANDROID__ || defined PLAIN                       /* there it lives in the app, which has to start the new one: android/native/play.c, app.c. shortcut: the Quest app (quest/main.c) does not look for it yet, there the launcher comes back instead */
     char p[700], q[700];
     const char *const d = getenv("SM64DS_SCREEN"); if (!d) return;
     snprintf(p, sizeof p, "%s/again.part", d); snprintf(q, sizeof q, "%s/again", d);

@@ -64,9 +64,9 @@ typedef struct {
     uint32_t button;
     int pad;               /* 0, or 1 for the second controller */
     int on;
-} Entry;
+} Input;
 
-static Entry *g_e;
+static Input *g_e;
 static int g_n;
 static uint32_t g_shown;
 static int g_clock;                     /* SM64_HOST_CLOCK */
@@ -108,7 +108,7 @@ static void parse(const char *script)
 {
     char *s = strdup(script), *save = NULL;
     for (char *t = strtok_r(s, " \t\n;", &save); t; t = strtok_r(NULL, " \t\n;", &save)) {
-        Entry e;
+        Input e;
         memset(&e, 0, sizeof e);
         char *what = strchr(t, ':');
         unsigned a, b;
@@ -348,7 +348,7 @@ uint32_t aid_present(const uint32_t *px, int w, int h, int pitch)
     second_test(now);
 #endif
     for (int i = 0; i < g_n; ++i) {
-        Entry *e = &g_e[i];
+        Input *e = &g_e[i];
         int on = now >= e->from && now < e->to;
         if (e->kind == K_WIN) continue;      /* aid_window */
         if (e->kind == K_DRAG && on && e->on) host_mouse_by(e->x, e->y);

@@ -4,17 +4,19 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
-#include <linux/futex.h>
 #include <pthread.h>
 #include <sched.h>
-#include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/syscall.h>
 #include <time.h>
 #include "fiber.h"
+#include "plain.h"
+#ifndef PLAIN
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include "run.h"
 #include "host_x86.h"
@@ -67,7 +69,7 @@ void win_enter(void)
     if (first) g_first = 1;
     while (g_held || (first ? g_let : mine != g_now || (g_first && !g_let))) {
         const struct timespec t = in(first || !g_main_has ? 200000 : 2000000);
-        if (pthread_cond_timedwait(&g_c, &g_m, &t) == ETIMEDOUT) x86_want = 1;       /* the one that runs lets go at its next loop */
+        if (cond_by(&g_c, &g_m, &t) == ETIMEDOUT) x86_want = 1;       /* the one that runs lets go at its next loop */
     }
     if (first) g_first = 0; else { ++g_now; g_let = 0; }
     g_held = 1; g_main_has = first;
@@ -87,16 +89,30 @@ void yield(Cpu *c) { (void)c; if (win_loose()) return; const int e = errno; leav
 
 /* anything a thread can wait for counts this up when it changes */
 static u32 g_change;
+#ifdef PLAIN
+static pthread_mutex_t g_change_m = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_change_c;        /* the last lock anybody takes */
+static void changed(void) { pthread_mutex_lock(&g_change_m); __atomic_add_fetch(&g_change, 1, __ATOMIC_SEQ_CST); pthread_cond_broadcast(&g_change_c); pthread_mutex_unlock(&g_change_m); }
+#else
 static void changed(void) { __atomic_add_fetch(&g_change, 1, __ATOMIC_SEQ_CST); syscall(SYS_futex, &g_change, FUTEX_WAKE_PRIVATE, INT_MAX, 0, 0, 0); }
+#endif
 /* waits until something changed since `seen`, or until `until` (0: for ever) */
 static void change_wait(u32 seen, u64 until)
 {
+#ifdef PLAIN
+    const u64 now = win_now(); const struct timespec t = in(until > now && until != ~0ull ? (until - now) * 100 : 0);
+    win_leave();
+    pthread_mutex_lock(&g_change_m);
+    while (g_change == seen) if (until == ~0ull) pthread_cond_wait(&g_change_c, &g_change_m); else if (cond_by(&g_change_c, &g_change_m, &t) == ETIMEDOUT) break;
+    pthread_mutex_unlock(&g_change_m);
+    win_enter();
+#else
     struct timespec t, *p = NULL;
     const u64 now = win_now();
     if (until != ~0ull) { const u64 d = until > now ? (until - now) * 100 : 0; t.tv_sec = (time_t)(d / 1000000000u); t.tv_nsec = (long)(d % 1000000000u); p = &t; }
     win_leave();
     syscall(SYS_futex, &g_change, FUTEX_WAIT_PRIVATE, seen, p, 0, 0);
     win_enter();
+#endif
 }
 
 /* ---------------------------------------------------------------- time */
@@ -143,7 +159,47 @@ static u32 g_from[PAGES];                                     /* the start of th
 static const u32 TOP = 0x7FFE0000u;
 static int linux_prot(u32 p) { switch (p & 0xFF) { case 1: return PROT_NONE; case 2: case 0x20: case 0x10: return PROT_READ; default: return PROT_READ | PROT_WRITE; } }
 static u8 small_prot(u32 p) { return (u8)(p & 0xFF); }
-static void set_pages(u32 p, u32 n, u32 prot) { memset(g_prot + p, small_prot(prot), n); mprotect(AT(p << 12), (size_t)n << 12, prot & 0x100 ? PROT_NONE : linux_prot(prot)); }
+/* Which pages were written to since the last look: such pages are read-only until somebody does (on_fault). Threads without the turn write too,
+   so a page and its mark change together, under a lock a signal may take: whoever has it touches none of the program's memory. */
+static int g_watch_lock;
+static void watch_lock(void) { while (__atomic_exchange_n(&g_watch_lock, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
+static void watch_unlock(void) { __atomic_store_n(&g_watch_lock, 0, __ATOMIC_RELEASE); }
+#ifdef PLAIN
+static u8 g_want[PAGES];                                      /* NOT, READ, WRITE */
+static void show(u32 p, u32 n)                                /* the processor's pages as g_want and g_watch have them; with the lock */
+{
+    static const int prot[] = {PROT_NONE, PROT_READ, PROT_READ | PROT_WRITE};
+    const u32 end = (p + n + IN_ONE - 1) / IN_ONE;
+    for (u32 g = p / IN_ONE; g < end; ) {
+        const int l = page_level(g_want + g * IN_ONE, g_watch + g * IN_ONE); u32 e = g + 1;
+        while (e < end && page_level(g_want + e * IN_ONE, g_watch + e * IN_ONE) == l) ++e;
+        mprotect(AT(g * HOST_PAGE), (size_t)(e - g) * HOST_PAGE, prot[l]); g = e;
+    }
+}
+static void protect(u32 p, u32 n, int prot) { watch_lock(); memset(g_want + p, prot & PROT_WRITE ? WRITE : prot & PROT_READ ? READ : NOT, n); show(p, n); watch_unlock(); }
+static void wipe_piece(u32 p, u32 n)                          /* less than a page of the processor's: its neighbours stay as they are */
+{
+    const u32 g = p / IN_ONE * IN_ONE;
+    mprotect(AT(g << 12), HOST_PAGE, PROT_READ | PROT_WRITE); memset(AT(p << 12), 0, (size_t)n << 12);
+    for (u32 k = g; k < g + IN_ONE; ++k) if (g_watch[k] == 1) g_watch[k] = 2;       /* a write in the meantime was not seen */
+}
+static void wipe(u32 p, u32 n)                                /* closed, and zeros for the next one */
+{
+    watch_lock();
+    for (u32 k = p, e; k < p + n; k = e) {
+        e = (k / IN_ONE + 1) * IN_ONE;
+        if (k % IN_ONE || p + n < e) { if (e > p + n) e = p + n; wipe_piece(k, e - k); continue; }
+        e = (p + n) / IN_ONE * IN_ONE;
+        if (mmap(AT(k << 12), (size_t)(e - k) << 12, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED) { perror("[win] memory given back"); abort(); }
+    }
+    memset(g_watch + p, 0, n); memset(g_want + p, NOT, n); show(p, n);
+    watch_unlock();
+}
+#else
+static void protect(u32 p, u32 n, int prot) { mprotect(AT(p << 12), (size_t)n << 12, prot); }
+static void wipe(u32 p, u32 n) { mmap(AT(p << 12), (size_t)n << 12, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0); }       /* the next one finds zeros */
+#endif
+static void set_pages(u32 p, u32 n, u32 prot) { memset(g_prot + p, small_prot(prot), n); protect(p, n, prot & 0x100 ? PROT_NONE : linux_prot(prot)); }
 u32 win_alloc(u32 at, u32 size, u32 how, u32 prot)
 {
     if (!size) return win_error(87);
@@ -178,16 +234,20 @@ W(VirtualFree, 3)
     if (g_state[p] == FREE) return win_error(487);
     if (a[2] & 0x8000) { const u32 f = g_from[p]; for (n = 0; p + n < PAGES && g_state[p + n] != FREE && g_from[p + n] == f; ++n) ; }
     else { n = ((a[0] & 4095) + a[1] + 4095) >> 12; if (!a[1]) { const u32 f = g_from[p]; for (n = 0; p + n < PAGES && g_state[p + n] != FREE && g_from[p + n] == f; ++n) ; } }
-    if (n) mmap(AT(p << 12), (size_t)n << 12, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);       /* the next one finds zeros */
+    if (n) wipe(p, n);
     memset(g_state + p, a[2] & 0x8000 ? FREE : KEPT, n);
     return 1;
 }
+static void watch_again(u32 p, u32 n);
 W(VirtualProtect, 4)
 {
     const u32 p = a[0] >> 12, n = ((a[0] & 4095) + a[1] + 4095) >> 12;
     for (u32 k = p; k < p + n; ++k) if (g_state[k] != USED) return win_error(487);
     const u32 was = g_prot[p];
     set_pages(p, n, a[2]);
+#ifndef PLAIN
+    if (linux_prot(a[2]) & PROT_WRITE) for (u32 q = p; q < p + n; ++q) if (g_watch[q] == 1) watch_again(q, 1);        /* its first write still has to be seen */
+#endif
     if (a[3]) S32(a[3], was);
     if (linux_prot(a[2]) == PROT_READ && linux_prot(was) & PROT_WRITE) x86_code_changed(a[0], a[1]);        /* closed again: done writing */
     return 1;
@@ -219,11 +279,18 @@ int win_readable(u32 at, u32 n)
 }
 W(IsBadReadPtr, 2) { return a[1] && !win_readable(a[0], a[1]); }
 W(ReadProcessMemory, 5) { if (!win_readable(a[1], a[3])) return win_error(299); memcpy(AT(a[2]), AT(a[1]), a[3]); if (a[4]) S32(a[4], a[3]); return 1; }
-/* Which pages were written to since the last look: such pages are read-only until somebody does (on_fault). Threads without the turn write too,
-   so a page and its mark change together, under a lock a signal may take: whoever has it touches none of the program's memory. */
-static int g_watch_lock;
-static void watch_lock(void) { while (__atomic_exchange_n(&g_watch_lock, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
-static void watch_unlock(void) { __atomic_store_n(&g_watch_lock, 0, __ATOMIC_RELEASE); }
+#ifdef PLAIN
+static void watch_again(u32 p, u32 n) { watch_lock(); memset(g_watch + p, 1, n); show(p, n); watch_unlock(); }
+static int watch_fault(u32 p)                    /* 1: it may write now */
+{
+    watch_lock();
+    const u32 g = p / IN_ONE * IN_ONE;
+    const int ok = g_state[p] == USED && linux_prot(g_prot[p]) & PROT_WRITE && (g_watch[p] || g_want[p] == WRITE);      /* open already: another thread was first */
+    if (ok) { for (u32 k = g; k < g + IN_ONE; ++k) if (g_watch[k] == 1) { g_watch[k] = 2; g_want[k] = WRITE; } show(g, IN_ONE); }
+    watch_unlock();
+    return ok;
+}
+#else
 static void watch_again(u32 p, u32 n) { watch_lock(); mprotect(AT(p << 12), (size_t)n << 12, PROT_READ); memset(g_watch + p, 1, n); watch_unlock(); }
 static int watch_fault(u32 p)                    /* 1: it may write now */
 {
@@ -233,6 +300,7 @@ static int watch_fault(u32 p)                    /* 1: it may write now */
     watch_unlock();
     return ok;
 }
+#endif
 W(GetWriteWatch, 6)
 {
     const u32 p = a[1] >> 12, n = (a[2] + 4095) >> 12, room = L32(a[4]); u32 k = 0;
@@ -376,10 +444,10 @@ static int ready(u32 h, u64 *due)
     default: return -1;
     }
 }
-static u32 wait(const u32 *h, u32 n, int all, u32 ms)
+static u32 wait_for(const u32 *h, u32 n, int all, u32 ms)
 {
     const u64 end = ms == ~0u ? ~0ull : win_now() + ms * 10000ull;
-    if (all && n > 1) { for (u32 k = 0; k < n; ++k) { const u64 now = win_now(); const u32 r = wait(h + k, 1, 0, ms == ~0u ? ms : end > now ? (u32)((end - now) / 10000) : 0); if (r) return r; } return 0; }       /* shortcut: takes them one by one, and keeps the first ones when a later one is too late */
+    if (all && n > 1) { for (u32 k = 0; k < n; ++k) { const u64 now = win_now(); const u32 r = wait_for(h + k, 1, 0, ms == ~0u ? ms : end > now ? (u32)((end - now) / 10000) : 0); if (r) return r; } return 0; }       /* shortcut: takes them one by one, and keeps the first ones when a later one is too late */
     for (;;) {
         const u32 seen = __atomic_load_n(&g_change, __ATOMIC_SEQ_CST);
         u64 until = end;
@@ -388,11 +456,11 @@ static u32 wait(const u32 *h, u32 n, int all, u32 ms)
         change_wait(seen, until);
     }
 }
-W(WaitForSingleObject, 2) { return wait(a, 1, 0, a[1]); }
-W(WaitForSingleObjectEx, 3) { return wait(a, 1, 0, a[1]); }
-W(WaitForMultipleObjects, 4) { return wait((const u32 *)AT(a[1]), a[0], (int)a[2], a[3]); }
-W(WaitForMultipleObjectsEx, 5) { return wait((const u32 *)AT(a[1]), a[0], (int)a[2], a[3]); }
-W(MsgWaitForMultipleObjects, 5) { const u32 r = a[0] ? wait((const u32 *)AT(a[1]), a[0], 0, a[3] < 5 ? a[3] : 5) : 258; return r == 258 ? a[0] : r; }
+W(WaitForSingleObject, 2) { return wait_for(a, 1, 0, a[1]); }
+W(WaitForSingleObjectEx, 3) { return wait_for(a, 1, 0, a[1]); }
+W(WaitForMultipleObjects, 4) { return wait_for((const u32 *)AT(a[1]), a[0], (int)a[2], a[3]); }
+W(WaitForMultipleObjectsEx, 5) { return wait_for((const u32 *)AT(a[1]), a[0], (int)a[2], a[3]); }
+W(MsgWaitForMultipleObjects, 5) { const u32 r = a[0] ? wait_for((const u32 *)AT(a[1]), a[0], 0, a[3] < 5 ? a[3] : 5) : 258; return r == 258 ? a[0] : r; }
 static void nap(u64 ns) { struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)}; win_leave(); if (ns) nanosleep(&t, NULL); else sched_yield(); win_enter(); }
 W(Sleep, 1) { nap(a[0] * 1000000ull); return 0; }
 W(SleepEx, 2) { nap(a[0] * 1000000ull); return 0; }
@@ -491,19 +559,33 @@ static void thread_end(u32 code)
 /* The headset gives a game its cores 5 to 7 (xr.c); 7 is a quarter faster: for the game's own thread alone, from its first level on. What it starts goes where there is room. */
 void win_core(int first)
 {
-#if !defined __aarch64__ || defined __ANDROID__
-    (void)first; return;                                                     /* a PC, and Android, place the threads themselves. shortcut: any other ARM Linux is taken for the headset */
-#endif
+#if !defined __aarch64__ || defined __ANDROID__ || defined __APPLE__
+    (void)first;                                                             /* a PC, Android and iOS place the threads themselves. shortcut: any other ARM Linux is taken for the headset */
+#else
     cpu_set_t s; CPU_ZERO(&s);
     for (int k = first; k < 8; ++k) CPU_SET(k, &s);
     sched_setaffinity(0, sizeof s, &s);
+#endif
 }
+#ifdef PLAIN                                                  /* iOS gives an app few addresses, and the program takes 4 GB of them */
+enum { STACK = 16 << 20, FIBER_STACK = 4 << 20, MAIN_STACK = 64 << 20 };
+#else
+enum { STACK = 64 << 20, FIBER_STACK = 16 << 20, MAIN_STACK = 512 << 20 };
+#endif
+#ifndef MAP_STACK
+#define MAP_STACK 0
+#endif
 static void signal_stack(void) { stack_t s = {.ss_sp = malloc(65536 * 4), .ss_size = 65536 * 4}; sigaltstack(&s, NULL); }
 static void *thread_main(void *p)
 {
     me = p; signal_stack(); if (host_on()) win_core(5);
     win_enter();
-    char n[16]; snprintf(n, sizeof n, "%.15s", x86_name(me->start) + (x86_name(me->start)[0] == '?')); if (n[0]) pthread_setname_np(pthread_self(), n);
+    char n[16]; snprintf(n, sizeof n, "%.15s", x86_name(me->start) + (x86_name(me->start)[0] == '?')); 
+#ifdef __APPLE__
+    pthread_setname_np(n);
+#else
+    if (n[0]) pthread_setname_np(pthread_self(), n);
+#endif
     callbacks(me->now, 2);
     const u32 r = CALL(me->now, me->start, me->arg);
     thread_end(r);
@@ -515,7 +597,7 @@ static u32 thread_start(u32 stack, u32 f, u32 arg, u32 id)
     if (!t) return win_error(8);
     t->start = f; t->arg = arg; t->handle = object(H_THREAD); ++OB(t->handle)->refs; OB(t->handle)->code = 259; OB(t->handle)->owner = t->id;
     if (id) S32(id, t->id);
-    pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64u << 20); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, STACK); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     const u32 h = t->handle;
     if (pthread_create(&t->p, &at, thread_main, t)) { win_close(h); return win_error(8); }
     return h;
@@ -563,7 +645,7 @@ W(CreateFiber, 3)
     Fiber *f; const u32 at = fiber_new(a[2], &f), n = ((a[0] ? a[0] : 0x100000u) + 0xFFFFu) & ~0xFFFFu, s = win_alloc(0, n, 0x3000, 4);
     if (!s) return 0;
     f->start = a[1]; f->cpu.esp = s + n - 64; f->cpu.cw = 0x27F; f->cpu.mxcsr = 0x1F80; f->list = ~0u; f->base = s + n; f->limit = s;
-    const size_t room = 16u << 20;
+    const size_t room = FIBER_STACK;
     f->stack = mmap(NULL, room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
     fiber_ready(&f->u, f->stack, room, fiber_main);
     return at;
@@ -586,7 +668,7 @@ W(DeleteFiber, 1)
 {
     const u32 k = L32(a[0] + 4); Fiber *f = g_fiber[k];
     if (!f) return 0;
-    if (f->stack) { munmap(f->stack, 16u << 20); w_VirtualFree(c, (const u32[]){f->limit, 0, 0x8000}); }
+    if (f->stack) { munmap(f->stack, FIBER_STACK); w_VirtualFree(c, (const u32[]){f->limit, 0, 0x8000}); }
     free(f); g_fiber[k] = NULL; heap_put(a[0]);
     return 0;
 }
@@ -618,11 +700,16 @@ W(EncodePointer, 1) { return a[0]; }
 W(DecodePointer, 1) { return a[0]; }
 W(IsProcessorFeaturePresent, 1) { return a[0] == 10 || a[0] == 6 || a[0] == 13; }       /* SSE2, SSE, SSE3; not "fail fast" */
 /* the processor stopped at an address: a page that is watched, a stray pointer of the program, or a mistake of ours */
+#ifdef __APPLE__
+enum { PROTECTED_IS_BUS = 1 };
+#else
+enum { PROTECTED_IS_BUS = 0 };
+#endif
 static void on_fault(int s, siginfo_t *i, void *u)
 {
     (void)u;
     const u64 at = (u64)(uintptr_t)i->si_addr - X86_AT;
-    if (s == SIGSEGV && at < 1ull << 32) {
+    if ((s == SIGSEGV || (PROTECTED_IS_BUS && s == SIGBUS)) && at < 1ull << 32) {
         const u32 p = (u32)(at >> 12);
         if (watch_fault(p)) return;
         if (me) {
@@ -630,7 +717,7 @@ static void on_fault(int s, siginfo_t *i, void *u)
             static _Thread_local int deep;
             if (deep++ < 3) {
                 if (win_verbose) { fprintf(stderr, "[win] the program touched %08x\n", (u32)at); x86_where(c); }
-                sigset_t none; sigemptyset(&none); sigaddset(&none, SIGSEGV); pthread_sigmask(SIG_UNBLOCK, &none, NULL);
+                sigset_t none; sigemptyset(&none); sigaddset(&none, SIGSEGV); sigaddset(&none, SIGBUS); pthread_sigmask(SIG_UNBLOCK, &none, NULL);
                 c->esp -= 0x8000;                              /* the function's own variables lie under c->esp: stay clear of them */
                 const u32 e = c->esp -= 8; S32(e, 0); S32(e + 4, (u32)at);
                 deep = 0;
@@ -648,11 +735,24 @@ W(GetNativeSystemInfo, 1) { return w_GetSystemInfo(c, a); }
 W(GetProcessAffinityMask, 3) { S32(a[1], 1); S32(a[2], 1); return 1; }
 W(SetProcessAffinityMask, 2) { return 1; }
 W(SetThreadAffinityMask, 2) { return 1; }
-static u32 memory_info(u32 at, u32 n) { u32 pages = 0, all; FILE *f = fopen("/proc/self/statm", "r"); if (f) { if (fscanf(f, "%u %u", &all, &pages) != 2) pages = 0; fclose(f); } memset(AT(at), 0, n); S32(at, n); for (u32 k = 8; k < n && k <= 12; k += 4) S32(at + k, pages * 4096); if (n >= 40) S32(at + 32, pages * 4096); return 1; }
+static u32 memory_info(u32 at, u32 n)
+{
+    u32 pages = 0;
+#ifndef PLAIN
+    u32 all; FILE *f = fopen("/proc/self/statm", "r"); if (f) { if (fscanf(f, "%u %u", &all, &pages) != 2) pages = 0; fclose(f); }
+#endif
+    memset(AT(at), 0, n); S32(at, n); for (u32 k = 8; k < n && k <= 12; k += 4) S32(at + k, pages * 4096); if (n >= 40) S32(at + 32, pages * 4096); return 1;
+}
 W(K32GetProcessMemoryInfo, 3) { return memory_info(a[1], a[2]); }
 W(GetProcessMemoryInfo, 3) { return memory_info(a[1], a[2]); }
 W(GetProcessIoCounters, 2) { memset(AT(a[1]), 0, 48); return 1; }
-W(GlobalMemoryStatusEx, 1) { const u64 all = (u64)sysconf(_SC_PHYS_PAGES) * 4096, left = (u64)sysconf(_SC_AVPHYS_PAGES) * 4096; S32(a[0] + 4, (u32)(100 - left * 100 / all)); S64(a[0] + 8, all); S64(a[0] + 16, left); S64(a[0] + 24, all); S64(a[0] + 32, left); S64(a[0] + 40, 0x7FFE0000u); S64(a[0] + 48, 0x40000000u); S64(a[0] + 56, 0); return 1; }
+#ifndef _SC_AVPHYS_PAGES                                     /* iOS does not say: a quarter */
+#define _SC_AVPHYS_PAGES _SC_PHYS_PAGES
+enum { LEFT = 4 };
+#else
+enum { LEFT = 1 };
+#endif
+W(GlobalMemoryStatusEx, 1) { const u64 page = (u64)sysconf(_SC_PAGESIZE), all = (u64)sysconf(_SC_PHYS_PAGES) * page, left = (u64)sysconf(_SC_AVPHYS_PAGES) * page / LEFT; S32(a[0] + 4, (u32)(100 - left * 100 / all)); S64(a[0] + 8, all); S64(a[0] + 16, left); S64(a[0] + 24, all); S64(a[0] + 32, left); S64(a[0] + 40, 0x7FFE0000u); S64(a[0] + 48, 0x40000000u); S64(a[0] + 56, 0); return 1; }
 W(CreateToolhelp32Snapshot, 2) { return ~0u; }
 W(Thread32First, 2) { return 0; }
 W(Thread32Next, 2) { return 0; }
@@ -740,6 +840,37 @@ static void watch_test(Cpu *c)
     fprintf(stderr, "watched pages: %s, %d writes unseen\n", lost ? "WRONG" : "ok", lost);
     if (lost) done(1);
 }
+/* pieces of all sizes come, are written to, closed, opened, given back in part and whole: what was written stays, new pages are zero, a write to a watched page is never missed */
+static void page_test(Cpu *c)
+{
+    enum { N = 24, MOST = 40, ROUNDS = 60000 };
+    static struct { u32 at, n; int watch; u8 used[MOST], v[MOST], wrote[MOST]; } b[N]; u32 r = 12345; int bad = 0;
+    const u32 l[4] = {0, 8192, 0x3000, 4}, list = w_VirtualAlloc(c, l);
+    #define R(k) (r ^= r << 13, r ^= r >> 17, r ^= r << 5, r % (u32)(k))
+    for (int i = 0; i < ROUNDS; ++i) {
+        const u32 k = R(N), what = R(8); typeof(*b) *const p = &b[k];
+        if (!p->at) {
+            memset(p, 0, sizeof *p); p->n = 1 + R(MOST); p->watch = !R(3); const int all = p->watch || R(2);
+            p->at = w_VirtualAlloc(c, (const u32[]){0, p->n << 12, (all ? 0x3000 : 0x2000) | (p->watch ? 0x200000u : 0), 4}); if (all) memset(p->used, 1, p->n);
+            continue;
+        }
+        const u32 q = R(p->n), n = 1 + R(p->n - q), at = p->at + (q << 12);
+        if (what < 4) { for (u32 j = q; j < q + n; ++j) if (p->used[j]) { p->v[j] = (u8)R(256); p->wrote[j] = 1; S8(p->at + (j << 12) + 77 * p->v[j] % 4096u, 1); S8(p->at + (j << 12) + 4095, p->v[j]); S8(p->at + (j << 12) + 77 * p->v[j] % 4096u, 0); } }
+        else if (what == 4 && !p->watch) { w_VirtualAlloc(c, (const u32[]){at, n << 12, 0x1000, 4}); memset(p->used + q, 1, n); }
+        else if (what == 5 && !p->watch) { w_VirtualFree(c, (const u32[]){at, n << 12, 0x4000}); memset(p->used + q, 0, n); memset(p->v + q, 0, n); }
+        else if (what == 6 && p->used[q]) { w_VirtualProtect(c, (const u32[]){at, 1, 2, 0}); bad += L8(at + 4095) != p->v[q]; w_VirtualProtect(c, (const u32[]){at, 1, 4, 0}); }
+        else if (what == 7 && !R(4)) { w_VirtualFree(c, (const u32[]){p->at, 0, 0x8000}); p->at = 0; continue; }
+        if (p->watch) {
+            S32(list + 4096, MOST); w_GetWriteWatch(c, (const u32[]){1, p->at, p->n << 12, list, list + 4096, 0});
+            for (u32 j = 0; j < L32(list + 4096); ++j) p->wrote[(L32(list + 4 * j) - p->at) >> 12] = 0;
+            for (u32 j = 0; j < p->n; ++j) bad += p->wrote[j];
+        }
+        for (u32 j = 0; j < p->n; ++j) if (p->used[j]) { bad += L8(p->at + (j << 12) + 4095) != p->v[j]; for (u32 z = 0; z < 4088; z += 511) bad += L8(p->at + (j << 12) + z) != 0; }
+    }
+    #undef R
+    fprintf(stderr, "pages: %s, %d wrong\n", bad ? "WRONG" : "ok", bad);
+    if (bad) done(1);
+}
 /* four threads call functions by their addresses at once ("return N" ones, whose answer is known): each gets the one it asked for */
 static u32 ct_at[256], ct_n; static int ct_bad;
 static void *call_many(void *x)
@@ -774,7 +905,7 @@ static void *run(void *p)
     me = thread_new(stack > 0x800000u ? stack : 0x800000u); me->main = 1; me->handle = object(H_THREAD); ++OB(me->handle)->refs;
     x86_guard(x86_base);
 #ifdef NET_TEST                              /* X=-DNET_TEST build-lib.sh DIR; then as always: win_net.c checks itself and stops */
-    watch_test(me->now); call_test();
+    watch_test(me->now); page_test(me->now); call_test();
     u32 net_test(Cpu *); done(net_test(me->now));
 #endif
     callbacks(me->now, 1);
@@ -791,12 +922,12 @@ void x86_guard(u32 base)
 /* ---- ROWS OF A PICTURE ON THREE CORES. ntr::gx_parallel_rows's own threads would take turns here (win_enter); its rows are each their
    own, so they may run at once: two helpers do a part each without the turn, and ask for one only around a Windows function. */
 enum { HELPERS = 2 };
-static struct { sem_t go; Thread *t; int y0, y1; } g_help[HELPERS]; static sem_t g_helped; static u32 g_rows_fn, g_rows_ctx;
+static struct { Sem go; Thread *t; int y0, y1; } g_help[HELPERS]; static Sem g_helped; static u32 g_rows_fn, g_rows_ctx;
 static void *help_main(void *x)
 {
     const long k = (long)x; me = g_help[k].t; me->loose = 1; if (host_on()) win_core(5);
     host_worker();
-    for (;;) { while (sem_wait(&g_help[k].go)) { } const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_post(&g_helped); }
+    for (;;) { sem_take(&g_help[k].go); const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_give(&g_helped); }
     return NULL;
 }
 void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, y1), ctx, switch) */
@@ -805,15 +936,15 @@ void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, 
     const int rows = (i32)L32(c->esp + 4), least = (i32)L32(c->esp + 8);
     if (busy || rows < least || rows < 3 || L32(AT_par_serial) || win_loose()) { ORIG_parallel_rows(c); return; }
     if (!there) {
-        there = 1; sem_init(&g_helped, 0, 0);
-        for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_init(&g_help[k].go, 0, 0); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; }
+        there = 1; sem_make(&g_helped);
+        for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_make(&g_help[k].go); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; }
     }
     if (!there) { ORIG_parallel_rows(c); return; }
     busy = 1; g_rows_fn = L32(c->esp + 12); g_rows_ctx = L32(c->esp + 16);
-    for (int k = 0; k < HELPERS; ++k) { g_help[k].y0 = rows * (k + 1) / (HELPERS + 1); g_help[k].y1 = rows * (k + 2) / (HELPERS + 1); sem_post(&g_help[k].go); }
+    for (int k = 0; k < HELPERS; ++k) { g_help[k].y0 = rows * (k + 1) / (HELPERS + 1); g_help[k].y1 = rows * (k + 2) / (HELPERS + 1); sem_give(&g_help[k].go); }
     const u32 a[3] = {g_rows_ctx, 0, (u32)(rows / (HELPERS + 1))};
     x86_call(c, g_rows_fn, 3, a);
-    win_leave(); for (int k = 0; k < HELPERS; ++k) while (sem_wait(&g_helped)) { } win_enter();
+    win_leave(); for (int k = 0; k < HELPERS; ++k) sem_take(&g_helped); win_enter();
     busy = 0; c->esp += 4;
 }
 #ifdef HOOK_bright_rows
@@ -835,13 +966,21 @@ void HOOK_bright_rows(Cpu *c)
 }
 #endif
 
+static int start(char **argv, int argc);
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage: %s TRANSLATED-DIR GAME-DIR [ARGUMENTS]\n", argv[0]); return 2; }
     clock_gettime(CLOCK_MONOTONIC, &g_t0);
-    pthread_condattr_t ca; pthread_condattr_init(&ca); pthread_condattr_setclock(&ca, CLOCK_MONOTONIC); pthread_cond_init(&g_c, &ca);
+    cond_make(&g_c);
+#ifdef PLAIN
+    cond_make(&g_change_c);
+#endif
     const char *v = getenv("X86_VERBOSE"); win_verbose = v ? atoi(v) : 0;
     if (x86_map()) { perror("the program's 4 GB"); return 1; }
+    return start(argv, argc);
+}
+static __attribute__((noinline)) int start(char **argv, int argc)        /* on its own: where X86_AT is found out while running, nothing may read it before x86_map */
+{
     char p[8192]; snprintf(p, sizeof p, "%s/names.txt", argv[1]); x86_names(p);
     snprintf(p, sizeof p, "%s/image.bin", argv[1]);
     const u32 b = x86_base >> 12, n = (x86_size + 4095) >> 12;
@@ -857,7 +996,7 @@ int main(int argc, char **argv)
     win_files_init(argc - 2, argv + 2);
     struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER};
     sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); signal(SIGPIPE, SIG_IGN);
-    pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 512u << 20);
+    pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, MAIN_STACK);
     if (pthread_create(&t, &at, run, NULL)) { perror("thread"); return 1; }
     pthread_join(t, NULL);
     return 0;

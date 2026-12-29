@@ -17,6 +17,10 @@ fi
 # -ffp-contract=off: a multiply and an add stay two roundings, as in the original
 # semantic-interposition, patchable-function-entry: no function is built into another, and each starts with room for a jump: a mod may change it (mods.c)
 F="-fPIC -std=gnu11 -fsemantic-interposition -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -I$here -I."
+# PLAIN=1: what iOS will run, on Linux (plain.h): the memory's place is found when it starts, and the rest of what iOS wants
+if [ -n "${PLAIN:-}" ]; then
+  sed 's|^#define X86_AT .*|extern u8 *const x86_at_const __asm__("x86_at");\n#define X86_MOVES "x86_at"\n#define X86_AT ((u64)(uintptr_t)x86_at_const)|' "$here/cpu.h" > cpu.h.new; cmp -s cpu.h.new cpu.h || cp cpu.h.new cpu.h; rm cpu.h.new; F="-DPLAIN -D_GNU_SOURCE= -Wno-macro-redefined -include cpu.h $F"
+fi
 { echo "cc = ${CC:-clang}"; echo "f = $F"
   echo 'rule c'; echo ' command = $cc $f $o -MMD -MF $out.d -c $in -o $out'; echo ' depfile = $out.d'; echo ' deps = gcc'; echo ' description = $in'
   echo 'rule so'; echo ' command = $cc -shared -Wl,-Bsymbolic -o $out $in -lm'; echo ' description = $out'

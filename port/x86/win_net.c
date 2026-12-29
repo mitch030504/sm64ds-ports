@@ -13,7 +13,10 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include "plain.h"
+#ifndef __APPLE__
 #include <sys/random.h>
+#endif
 #include <sys/socket.h>
 #include <unistd.h>
 #include "run.h"
