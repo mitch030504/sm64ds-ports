@@ -429,6 +429,20 @@ void pic_surface(void *window, int w, int h)                        /* window: i
     pthread_mutex_unlock(&g_win_lock);
 }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
+#elif defined __APPLE__
+void pic_surface(void *window, int w, int h)                        /* window: a CAMetalLayer, said once; NULL: its size */
+{
+    pthread_mutex_lock(&g_win_lock);
+    if (window && !g_win.s && g_vk.windows) {
+        const VkMetalSurfaceCreateInfoEXT ci = {VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT, .pLayer = window};
+        if (vkCreateMetalSurfaceEXT(g_vk.inst, &ci, NULL, &g_win.s) != VK_SUCCESS) host_log("[pic] no surface\n");
+        ++g_win_n; g_win.bad = 1;
+    }
+    if (w != g_w || h != g_h) g_win.bad = 1;
+    g_w = w; g_h = h;
+    pthread_mutex_unlock(&g_win_lock);
+}
+void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
 #else
 void pic_surface(void *window, int w, int h) { (void)window; g_w = w; g_h = h; }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }

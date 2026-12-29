@@ -32,7 +32,9 @@ void eh_jump(Cpu *c, u32 to) __attribute__((noreturn));
 void eh_go(Cpu *c);
 
 /* The program's 4 GB start here, so an address is one addition and no pointer has to be read first. */
+#ifndef X86_AT                     /* iOS puts the app itself there */
 #define X86_AT 0x100000000ull
+#endif
 #define AT(a) ((u8 *)(uintptr_t)(X86_AT + (u32)(a)))
 #define LOAD_(n, t) static inline t L##n(u32 a) { t v; memcpy(&v, AT(a), sizeof v); return v; } static inline void S##n(u32 a, u64 x) { t v = (t)x; memcpy(AT(a), &v, sizeof v); }
 LOAD_(8, u8) LOAD_(16, u16) LOAD_(32, u32) LOAD_(64, u64)

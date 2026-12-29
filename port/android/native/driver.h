@@ -9,6 +9,9 @@
 #ifdef __ANDROID__
 #include <vulkan/vulkan_android.h>
 #define VK_ANDROID(X) X(vkCreateAndroidSurfaceKHR)
+#elif defined __APPLE__
+#include <vulkan/vulkan_metal.h>
+#define VK_ANDROID(X) X(vkCreateMetalSurfaceEXT)
 #else
 #define VK_ANDROID(X) X(vkEnumerateInstanceExtensionProperties) X(vkGetDeviceProcAddr) X(vkGetPhysicalDeviceFeatures2)
 #endif
@@ -25,7 +28,11 @@
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPipelineCacheData) X(vkGetSwapchainImagesKHR) X(vkMapMemory) X(vkQueuePresentKHR) X(vkQueueSubmit) X(vkResetCommandBuffer) X(vkResetFences) \
     X(vkUpdateDescriptorSets) X(vkWaitForFences)
 #ifndef DRIVER_C
+#ifdef __APPLE__                    /* where C's names have a _ in front */
+#define X(f) extern PFN_##f f __asm__("_p_" #f);
+#else
 #define X(f) extern PFN_##f f __asm__("p_" #f);
+#endif
 VK_ALL(X)
 #undef X
 #endif
