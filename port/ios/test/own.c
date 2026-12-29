@@ -76,7 +76,7 @@ static void files(void)
 enum { WIDE = 256, HIGH = 192 };
 static unsigned g_px[WIDE * HIGH];
 static void box(int x, int y, int w, int h, unsigned c) { for (int j = y < 0 ? 0 : y; j < y + h && j < HIGH; ++j) for (int i = x < 0 ? 0 : x; i < x + w && i < WIDE; ++i) g_px[j * WIDE + i] = c; }
-static int g_x, g_y, g_held, g_keys, g_letter, g_quit;
+static int g_x, g_y, g_held, g_right, g_keys, g_letter, g_wheel, g_quit;
 /* what our layer asks the game (win_ui.c, PeekMessageA), under the names hooks.txt has: own.sh. The keys L, M, K and B change the answers: a level, a menu, something is to be written, the page for stick and A */
 int at_players[4], at_menu_on;
 static int g_typing, g_page;
@@ -90,7 +90,9 @@ int at_lobby_typing(void) { return 0; }
 static LRESULT CALLBACK window(HWND w, UINT m, WPARAM a, LPARAM b)
 {
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP) { g_x = (short)LOWORD(b); g_y = (short)HIWORD(b); if (m != WM_MOUSEMOVE) g_held = m == WM_LBUTTONDOWN; }
+    if (m == WM_RBUTTONDOWN || m == WM_RBUTTONUP) g_right = m == WM_RBUTTONDOWN;
     if (m == WM_KEYDOWN) { ++g_keys; at_players[0] ^= a == 'L'; at_menu_on ^= a == 'M'; g_typing ^= a == 'K'; g_page ^= a == 'B'; }
+    if (m == WM_MOUSEWHEEL) g_wheel += (short)HIWORD(a) / 120;
     if (m == WM_CHAR) g_letter = (int)a;
     if (m == WM_DESTROY || m == WM_CLOSE) g_quit = 1;
     return DefWindowProcA(w, m, a, b);
@@ -120,9 +122,19 @@ void WINAPI start(void)
         if (r.right && r.bottom) box(g_x * WIDE / r.right - 5, g_y * HIGH / r.bottom - 5, 10, 10, g_held ? 0xFF4040 : 0xC0C0C0);
         StretchDIBits(dc, 0, 0, r.right, r.bottom, 0, 0, WIDE, HIGH, g_px, &bi, DIB_RGB_COLORS, SRCCOPY);
         for (int k = 0; k < 4; ++k) if (out && g_wave[k].dwFlags & WHDR_DONE) { waveOutWrite(out, &g_wave[k], sizeof g_wave[k]); ++g_played; }
-        if (t % 60 == 59) {                                  /* what the outside may ask: the test of the app reads it */
-            g_said = 0; add("pictures "); number(t + 1); add(" sounds "); number(g_played); add(" pad "); number(pad ? s.Gamepad.wButtons : -1); add(" stick "); number(pad ? s.Gamepad.sThumbLX : 0); add(" "); number(pad ? s.Gamepad.sThumbLY : 0);
-            add(" mouse "); number(g_x); add(" "); number(g_y); add(" held "); number(g_held); add(" keys "); number(g_keys); add(" letter "); number(g_letter); add(" size "); number(r.right); add(" "); number(r.bottom); add("\r\n"); keep("save\\now.txt");
+        {                                                    /* save/log.txt: a line whenever something is heard. The test of the app reads it */
+            static int was[13]; static char all[60000]; static int n; int more = 0;
+            const int now[13] = {pad ? s.Gamepad.wButtons : -1, pad ? s.Gamepad.bLeftTrigger : 0, pad ? s.Gamepad.bRightTrigger : 0, pad ? s.Gamepad.sThumbLX : 0, pad ? s.Gamepad.sThumbLY : 0, g_x, g_y, g_held, g_right, g_keys, g_letter, at_players[0], g_wheel};
+            for (int k = 0; k < 13; ++k) { more |= now[k] != was[k]; was[k] = now[k]; }
+            if (more && n < 59000) {
+                static const char *const name[13] = {"pad ", " lt ", " rt ", " lx ", " ly ", " x ", " y ", " held ", " right ", " keys ", " letter ", " level ", " wheel "};
+                g_said = 0; for (int k = 0; k < 13; ++k) { add(name[k]); number(now[k]); } add("\r\n");
+                for (int k = 0; k < g_said; ++k) all[n++] = g_say[k];
+                DWORD wrote; const HANDLE f = CreateFileA("save\\log.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); WriteFile(f, all, (DWORD)n, &wrote, NULL); CloseHandle(f);
+            }
+        }
+        if (t % 60 == 59) {
+            g_said = 0; add("pictures "); number(t + 1); add(" sounds "); number(g_played); add(" size "); number(r.right); add(" "); number(r.bottom); add("\r\n"); keep("save\\now.txt");
         }
         Sleep(15);
     }

@@ -560,6 +560,9 @@ static void thread_end(u32 code)
 void win_core(int first)
 {
 #if !defined __aarch64__ || defined __ANDROID__ || defined __APPLE__
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);       /* the fast cores */
+#endif
     (void)first;                                                             /* a PC, Android and iOS place the threads themselves. shortcut: any other ARM Linux is taken for the headset */
 #else
     cpu_set_t s; CPU_ZERO(&s);
@@ -896,6 +899,9 @@ static void call_test(void)
 static void *run(void *p)
 {
     (void)p; signal_stack();
+#ifdef __APPLE__
+    win_core(0);
+#endif
     win_enter();
     const u32 pe = x86_base + L32(x86_base + 0x3C), stack = L32(pe + 24 + 72);
     g_tls = L32(pe + 24 + 96 + 72) ? x86_base + L32(pe + 24 + 96 + 72) : 0;

@@ -430,8 +430,12 @@ void pic_surface(void *window, int w, int h)                        /* window: i
 }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
 #elif defined __APPLE__
+u32 w2c_port_gpu_ready(P *p);
+/* away: an app that nobody sees must not use the graphics chip, iOS ends it for that. Who wants to draw waits. Both calls from the same thread */
+void pic_rest(int away) { static int on; if (on == away) return; on = away; if (away) { gx_vk_lock(); if (g_vk.dev) vkDeviceWaitIdle(g_vk.dev); } else gx_vk_unlock(); }
 void pic_surface(void *window, int w, int h)                        /* window: a CAMetalLayer, said once; NULL: its size */
 {
+    if (window) w2c_port_gpu_ready(NULL);
     pthread_mutex_lock(&g_win_lock);
     if (window && !g_win.s && g_vk.windows) {
         const VkMetalSurfaceCreateInfoEXT ci = {VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT, .pLayer = window};

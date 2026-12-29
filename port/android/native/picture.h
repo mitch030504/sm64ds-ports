@@ -3,6 +3,7 @@
 #define PICTURE_H
 #include <stdint.h>
 void pic_window(int *w, int *h);                    /* the screen's size in pixels */
+void pic_rest(int away);                           /* an iPhone: while the app is in the background nothing is drawn */
 void pic_surface(void *window, int w, int h);       /* Android: an ANativeWindow, or NULL: it goes, and nothing uses it when this is back */
 void pic_rate(int hz);                              /* the player's FrameRate: the screen is asked for as much */
 void pic_look(int soft, int filter);                /* AntiAliasing on; PresentFilter 0 points, 1 smooth, 2 sharp */

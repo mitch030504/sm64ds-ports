@@ -1,0 +1,31 @@
+/* port/ios/shell.h -- what the app's parts (app.m, controls.m, keys.m) know of each other and of the game (game.dylib, made on the player's computer: tools/cc.py) */
+#ifndef IOS_SHELL_H
+#define IOS_SHELL_H
+#import <UIKit/UIKit.h>
+#include "touch.h"
+
+/* the game's functions, touch.h and picture.h. NULL until it is loaded: nothing here is used before g_on */
+extern struct Calls {
+    void (*pad)(int, const HostPad *), (*press)(int, int), (*letter)(uint32_t), (*mouse)(int, int, int, int), (*by)(int, int), (*away)(int), (*quit)(void), (*pasted)(const char *), (*surface)(void *, int, int), (*rest)(int);
+    void (*wheel)(int); int (*state)(void);
+} g_game;
+extern BOOL g_on;
+void app_tap(int vk);                                    /* a key, down and up */
+
+@interface Controls : UIView                             /* over the picture: stick, buttons, camera, stylus */
+@property(nonatomic) CGFloat pixels;                     /* so many of the game's to one of ours */
+@property(nonatomic, readonly) CGFloat lastTouch;        /* how far down the last finger was outside a level */
+@property(nonatomic, copy) void (^keyboard)(void);       /* bring it up */
+- (void)step:(int)state;                                 /* touch.h, host_state(): once per picture */
+- (void)letGo;
+- (void)pad:(BOOL)used;                                  /* a gamepad takes over, or is gone */
+- (void)more;                                            /* the panel behind the three lines */
+- (void)say:(NSString *)s;
+@end
+
+/* keys.m */
+enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_START = 0x10, P_BACK = 0x20, P_L3 = 0x40, P_R3 = 0x80, P_LB = 0x100, P_RB = 0x200, P_A = 0x1000, P_B = 0x2000, P_X = 0x4000, P_Y = 0x8000 };     /* XInput's */
+int keys_vk(long hid);                                   /* a key of a real keyboard as Windows numbers it, 0: it has none */
+void keys_pads(Controls *c);                             /* from now on gamepads are heard */
+void keys_away(void);                                    /* nothing is held */
+#endif

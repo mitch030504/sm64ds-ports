@@ -1,6 +1,12 @@
-/* port/android/native/sound.c -- what the game and the launcher use of SDL's sound (sdl/SDL.h), on Android's AAudio: devices to play, what is queued (1) or what a callback gives, and one microphone that calls back (2). 16 bit only, which is all the game has. */
+/* port/android/native/sound.c -- what the game and the launcher use of SDL's sound (sdl/SDL.h), on Android's AAudio, and an iPhone's audio units (no microphone there): devices to play, what is queued (1) or what a callback gives, and one microphone that calls back (2). 16 bit only, which is all the game has. */
 #include <SDL.h>
+#ifdef __APPLE__
+#include <AudioToolbox/AudioToolbox.h>
+typedef AudioUnit Stream;
+#else
 #include <aaudio/AAudio.h>
+typedef AAudioStream *Stream;
+#endif
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -16,26 +22,48 @@ enum { RING = 1 << 18 };                     /* 1.4 s of stereo at 48 kHz; the g
 /* 1 plays, 2 is the microphone, 3 and 4 play as well: the launcher's music waits, open, while a video has its sound */
 enum { DEVS = 5 };
 #define DEV {.lock = PTHREAD_MUTEX_INITIALIZER}
-static struct Dev { AAudioStream *s; SDL_AudioSpec want; int on, lost; pthread_mutex_t lock; } g_dev[DEVS] = {DEV, DEV, DEV, DEV, DEV};
+static struct Dev { Stream s; SDL_AudioSpec want; int on, lost; pthread_mutex_t lock; } g_dev[DEVS] = {DEV, DEV, DEV, DEV, DEV};
 static int player(SDL_AudioDeviceID i) { return i && i < DEVS && i != 2; }
 static unsigned char g_ring[RING];
 static unsigned g_in, g_out;                 /* bytes ever written and taken: device 1 only, under its lock */
 
-static aaudio_data_callback_result_t data(AAudioStream *s, void *x, void *to, int32_t frames)
+static void fill(struct Dev *d, void *to, unsigned frames)
 {
-    (void)s;
-    struct Dev *const d = x;
-    const unsigned n = (unsigned)frames * d->want.channels * 2;
-    if (d == &g_dev[2]) { d->want.callback(d->want.userdata, to, (int)n); return AAUDIO_CALLBACK_RESULT_CONTINUE; }
+    const unsigned n = frames * d->want.channels * 2;
+    if (d == &g_dev[2]) { d->want.callback(d->want.userdata, to, (int)n); return; }
     pthread_mutex_lock(&d->lock);
-    if (d->want.callback) { d->want.callback(d->want.userdata, to, (int)n); pthread_mutex_unlock(&d->lock); return AAUDIO_CALLBACK_RESULT_CONTINUE; }
+    if (d->want.callback) { d->want.callback(d->want.userdata, to, (int)n); pthread_mutex_unlock(&d->lock); return; }
     const unsigned have = g_in - g_out < n ? g_in - g_out : n, at = g_out % RING, first = have < RING - at ? have : RING - at;
     memcpy(to, g_ring + at, first); memcpy((unsigned char *)to + first, g_ring, have - first);
     g_out += have;
     pthread_mutex_unlock(&d->lock);
     memset((unsigned char *)to + have, 0, n - have);
-    return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
+#ifdef __APPLE__
+static OSStatus data(void *x, AudioUnitRenderActionFlags *f, const AudioTimeStamp *t, UInt32 bus, UInt32 frames, AudioBufferList *to) { (void)f; (void)t; (void)bus; fill(x, to->mBuffers[0].mData, frames); return noErr; }
+void sound_lost(void) { for (int i = 1; i < DEVS; ++i) g_dev[i].lost = 1; }          /* a phone call, or the app was away: made anew with the next use (app.m) */
+static void run(struct Dev *d, int on) { if (on) AudioOutputUnitStart(d->s); else AudioOutputUnitStop(d->s); }
+static void shut(struct Dev *d) { AudioOutputUnitStop(d->s); AudioUnitUninitialize(d->s); AudioComponentInstanceDispose(d->s); d->s = NULL; }
+static int make(struct Dev *d)
+{
+    const AudioComponentDescription what = {kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
+    const unsigned size = 2u * d->want.channels;
+    const AudioStreamBasicDescription form = {d->want.freq, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, size, 1, size, d->want.channels, 16, 0};
+    const AURenderCallbackStruct from = {data, d};
+    const AudioComponent c = AudioComponentFindNext(NULL, &what);
+    d->lost = 0;
+    if (!c || AudioComponentInstanceNew(c, &d->s)) { d->s = NULL; return SDL_SetError("no sound device"); }
+    OSStatus r = AudioUnitSetProperty(d->s, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &form, sizeof form);
+    if (!r) r = AudioUnitSetProperty(d->s, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &from, sizeof from);
+    if (!r) r = AudioUnitInitialize(d->s);
+    if (r) { shut(d); return SDL_SetError("the sound device says %d", (int)r); }
+    if (d->on) run(d, 1);
+    return 0;
+}
+#else
+static aaudio_data_callback_result_t data(AAudioStream *s, void *x, void *to, int32_t frames) { (void)s; fill(x, to, (unsigned)frames); return AAUDIO_CALLBACK_RESULT_CONTINUE; }
+static void run(struct Dev *d, int on) { (on ? AAudioStream_requestStart : AAudioStream_requestStop)(d->s); }        /* requestPause is for playing only */
+static void shut(struct Dev *d) { AAudioStream_close(d->s); d->s = NULL; }
 static void lost(AAudioStream *s, void *x, aaudio_result_t e) { (void)s; (void)e; ((struct Dev *)x)->lost = 1; }        /* another speaker: made anew with the next use, not from in here */
 
 static int make(struct Dev *d)
@@ -57,9 +85,10 @@ static int make(struct Dev *d)
         AAudioStream_close(d->s); d->s = NULL;
         return SDL_SetError("the sound device wants another format");
     }
-    if (d->on) AAudioStream_requestStart(d->s);
+    if (d->on) run(d, 1);
     return 0;
 }
+#endif
 /* the microphone, once the player has said yes: a device that hears nothing until then. shortcut: nobody asks yet (host_may_hear), Tango has switched voice chat off since 1.3 */
 __attribute__((weak)) int host_may_hear(int ask);
 static pthread_mutex_t g_mic = PTHREAD_MUTEX_INITIALIZER;
@@ -83,7 +112,7 @@ static int make_mic(struct Dev *d)
 static struct Dev *dev(SDL_AudioDeviceID i)
 {
     struct Dev *const d = i && i < DEVS ? &g_dev[i] : NULL;
-    if (d && d->lost) { if (d->s) AAudioStream_close(d->s); d->s = NULL; make(d); }
+    if (d && d->lost) { if (d->s) shut(d); make(d); }
     return d;
 }
 
@@ -101,13 +130,13 @@ SDL_AudioDeviceID SDL_OpenAudioDevice(const char *name, int capture, const SDL_A
     if (have) *have = *want;
     return i;
 }
-void SDL_CloseAudioDevice(SDL_AudioDeviceID i) { pthread_mutex_lock(&g_mic); if (i == 2) ++g_ask; struct Dev *const d = i && i < DEVS ? &g_dev[i] : NULL; if (d && d->s) AAudioStream_close(d->s); if (d) { d->s = NULL; d->lost = 0; } pthread_mutex_unlock(&g_mic); }
+void SDL_CloseAudioDevice(SDL_AudioDeviceID i) { pthread_mutex_lock(&g_mic); if (i == 2) ++g_ask; struct Dev *const d = i && i < DEVS ? &g_dev[i] : NULL; if (d && d->s) shut(d); if (d) d->lost = 0; pthread_mutex_unlock(&g_mic); }
 void SDL_PauseAudioDevice(SDL_AudioDeviceID i, int off)
 {
     struct Dev *const d = dev(i);
     if (!d || d->on == !off) return;
     d->on = !off;
-    if (d->s) (off ? AAudioStream_requestStop : AAudioStream_requestStart)(d->s);        /* requestPause is for playing only */
+    if (d->s) run(d, !off);
 }
 int SDL_QueueAudio(SDL_AudioDeviceID i, const void *p, Uint32 n)
 {

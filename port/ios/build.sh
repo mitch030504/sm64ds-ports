@@ -29,5 +29,29 @@ app)
     }
     make iphonesimulator arm64-apple-ios$min-simulator "$libs/simulator.dylib" ios-arm64_x86_64-simulator "$out/simulator/Trial.app"; codesign -s - -f "$out/simulator/Trial.app/Frameworks/game.dylib" "$out/simulator/Trial.app"
     make iphoneos arm64-apple-ios$min "$libs/device.dylib" ios-arm64 "$out/Payload/Trial.app"; (cd "$out"; rm -f SM64DS-iphone-TEST.ipa; zip -qr SM64DS-iphone-TEST.ipa Payload; rm -rf Payload);;
+# ---- the app for the game (app.m): it has nothing of the game either
+net)                                                            # net OUT: curl and OpenSSL for both, in OUT/iphoneos and OUT/iphonesimulator; sources and versions as port/linux/build.sh
+    mkdir -p "$2"; cd "$2"; O=$PWD; j=$(sysctl -n hw.ncpu)
+    get() { [ -e "$1" ] || { read -r _ sum url <<< "$(grep "^get $1 " "$port/linux/build.sh")"; curl -sSfL --retry 3 -o "$1.part" "$url"; echo "$sum  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
+    get openssl.tar.gz; get curl.tar.xz
+    for k in iphoneos:ios64-xcrun iphonesimulator:iossimulator-arm64-xcrun; do IFS=: read -r sdk target <<< "$k"; n=$O/$sdk; v=-mios-version-min=$min; [ $sdk = iphoneos ] || v=-mios-simulator-version-min=$min; [ ! -e "$n/lib/libcurl.a" ] || continue
+        (mkdir -p "$O/src/$sdk/o" "$O/src/$sdk/c"; tar -xf openssl.tar.gz -C "$O/src/$sdk/o" --strip-components 1; tar -xf curl.tar.xz -C "$O/src/$sdk/c" --strip-components 1
+        cd "$O/src/$sdk/o"; ./Configure "$target" $v no-shared no-tests no-apps no-docs no-engine no-legacy no-ssl3 no-dtls no-comp no-module no-async --prefix="$n" --libdir=lib; make -j"$j" build_libs; make install_dev
+        cd "$O/src/$sdk"; cmake -S c -B cb -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$min -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DHTTP_ONLY=ON \
+          -DCURL_USE_OPENSSL=ON -DUSE_APPLE_SECTRUST=ON -DOPENSSL_INCLUDE_DIR="$n/include" -DOPENSSL_CRYPTO_LIBRARY="$n/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$n/lib/libssl.a" -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_LIBIDN2=OFF -DUSE_NGHTTP2=OFF \
+          -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_DISABLE_LDAP=ON -DCMAKE_INSTALL_PREFIX="$n"; cmake --build cb -j "$j" --target install) > "$O/$sdk.log" 2>&1 || { tail -40 "$O/$sdk.log"; exit 1; }
+    done;;
+shell)                                                          # shell OUT NEEDS NET MOLTENVK: OUT/simulator/SM64DS.app and OUT/SM64DS-iphone.ipa. NEEDS: what game.dylib looks for in the app (tools/needs.sh)
+    out=$2 needs=$3 net=$4 mvk=$5; mkdir -p "$out"; u=(); while read -r x; do u+=("-Wl,-u,$x"); done < "$needs"
+    make() {                                                    # SDK TARGET SLICE APP
+        rm -rf "$4"; mkdir -p "$4/Frameworks"
+        xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys}.m "$n/sound.c" "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
+            -framework UIKit -framework Foundation -framework QuartzCore -framework Metal -framework IOSurface -framework CoreGraphics -framework GameController -framework AVFAudio -framework AudioToolbox -framework Security -framework CoreFoundation -framework SystemConfiguration \
+            -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
+        cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/src/$1/c/COPYING" "$4/curl-LICENSE.txt"; cp "$net/src/$1/o/LICENSE.txt" "$4/OpenSSL-LICENSE.txt"; cp "$port/../LICENSE" "$4/"
+        plutil -convert binary1 -o "$4/Info.plist" "$here/app.plist"; plutil -replace CFBundleShortVersionString -string "$(cat "$port/x86/launcher/version")" "$4/Info.plist"
+    }
+    make iphonesimulator arm64-apple-ios$min-simulator ios-arm64_x86_64-simulator "$out/simulator/SM64DS.app"
+    make iphoneos arm64-apple-ios$min ios-arm64 "$out/Payload/SM64DS.app"; (cd "$out"; rm -f SM64DS-iphone.ipa; zip -qr SM64DS-iphone.ipa Payload; rm -rf Payload);;
 *) echo "$1?"; exit 2;;
 esac
