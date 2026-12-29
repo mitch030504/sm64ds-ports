@@ -81,6 +81,10 @@ hook project ?project@?A0xa005fcac@ntr@@YA?AUGxVertex@2@FFF@Z
 hook vertex ?vertex@?A0xa005fcac@ntr@@YAXFFF@Z
 data round_level ?g_level@?A0x664af881@ntr@@3HA
 data keeping ?g_pc_L@?A0xa005fcac@ntr@@3PAUKeepList@12@A
+# steps that are late are not drawn (late.h)
+hook actor_begin _port_actor_frame_begin
+hook skip_render _rb_skip_render
+data pace_next ?next@?1??frame_pace@@YAXXZ@4T_LARGE_INTEGER@@A
 # a list of shapes, command by command (lists.h)
 hook keep_piece_run ?keep_piece_run@?A0xa005fcac@ntr@@YAXAAUKeepList@12@II@Z
 hook krun_add ?ip_krun_add@?A0xa005fcac@ntr@@YAIPAUKeepList@12@I@Z

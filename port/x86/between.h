@@ -47,6 +47,7 @@ void HOOK_ip_push(Cpu *c)                                   /* kind (0: a comman
 void HOOK_exec(Cpu *c)                                      /* command, its words, how many */
 {
     const u32 cmd = A(0);
+    if (undrawn_cmd(cmd)) BACKTO(0);
     if (g_walk) {
         if (MATRIX(cmd)) {
             if (g_wn < g_tw.n && g_tw.run[g_wn].cmd == g_wcmds) mats(&g_tw.then[g_wn++]);
@@ -205,7 +206,7 @@ void HOOK_gx_reset(Cpu *c)
 {
     ORIG_gx_reset(c);
     if (g_between) return;
-    g_tw.on = g_at && g_level; g_tw.ready = g_tw.sure = 0; g_tw.n = g_tw.npoint = g_tw.nface = g_tw.nmat = g_tw.cmds = 0; g_tw.hash = 2166136261u; g_fresh = 0; forget();
+    g_tw.on = g_at && g_level && !g_late.now; g_tw.ready = g_tw.sure = 0; g_tw.n = g_tw.npoint = g_tw.nface = g_tw.nmat = g_tw.cmds = 0; g_tw.hash = 2166136261u; g_fresh = 0; forget();
 }
 static void tick_ends(void)                                 /* before its picture is made */
 {

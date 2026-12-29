@@ -3,7 +3,7 @@
    SM64DS_LISTS_OLD=1: the program's own for all of it. pc/lists.sh compares the two. */
 enum { L_WORDS = 4, L_CMDS = 0x10, L_CMDS_END = 0x14, KR_NEXT = 0x14 };                  /* KeepList; KeepRun: the next command. A command: word, its words' place, command, how many, x, y, z */
 enum { R_SIZE = 0x316f8, R_RUNS = 0x14b8, R_LAST = 0x14d0, R_OWN = 0x1470, R_LINES = 0x1488, S_LINES = 0x1304, S_POLY = 0x1214, S_POLY_RAW = 0x1360, S_NTH = 0x1220 };
-static int mine_cmd(u32 cmd) { return cmd == 0x20 || (cmd >= 0x22 && cmd <= 0x28) || cmd == 0x40 || cmd == 0x41; }
+static int mine_cmd(u32 cmd) { return undrawn_cmd(cmd) || cmd == 0x20 || (cmd >= 0x22 && cmd <= 0x28) || cmd == 0x40 || cmd == 0x41; }
 static void hash_words(const u32 *w, u32 n)
 {
     u32 h = L32(AT_stream_hash);
@@ -60,9 +60,9 @@ void HOOK_keep_piece_run(Cpu *c)                            /* the list, from wh
         const u8 *e = AT(cmds + 16 * k); u32 word, param; memcpy(&word, e, 4); memcpy(&param, e + 4, 4);
         if (word >= end) break;
         if (mine_cmd(e[8])) {
-            if (rec) recorded(c, list, k);
+            if (rec && !g_late.now) recorded(c, list, k);
             S32(AT_cmd_n + 4 * e[8], L32(AT_cmd_n + 4 * e[8]) + 1);
-            command(c, e[8], e, e[9] ? (const u32 *)AT(words + 4 * param) : NULL);
+            if (!g_late.now) command(c, e[8], e, e[9] ? (const u32 *)AT(words + 4 * param) : NULL);
             ++k; continue;
         }
         u32 m = k + 1, till = end, was = word;               /* the program's own, up to one of ours that starts in a later word */
@@ -79,12 +79,12 @@ static void lists_say(void)                                 /* for pc/same.sh: e
 {
     static int on = -1; if (on < 0) on = getenv("SM64DS_LISTS_SAY") != NULL;
     if (!on) return;
-    u32 h = 2166136261u, col[TRI / 4], tex[256], seen = 0;       /* the texture's address differs from run to run: which one of the tick's it is */
+    u32 h = 2166136261u, col[TRI / 4], tex[256], seen = 0;       /* the texture's address and number differ from run to run: which one of the tick's it is */
     const u32 n = tris(); const u8 *t = AT(L32(GS(S_TRIS)));
-    for (int k = 0; k < TRI / 4; ++k) { col[k] = 2166136261u; for (u32 i = 0; i < n; ++i) { u32 w; memcpy(&w, t + TRI * (size_t)i + 4 * k, 4); if (4 * k == T_LOOK) { u32 j = 0; while (j < seen && tex[j] != w) ++j; if (j == seen && seen < 256) tex[seen++] = w; w = j; } col[k] = (col[k] ^ w) * 16777619u; } }
+    for (int k = 0; k < TRI / 4; ++k) { col[k] = 2166136261u; seen = 0; for (u32 i = 0; i < n; ++i) { u32 w; memcpy(&w, t + TRI * (size_t)i + 4 * k, 4); if (4 * k == T_LOOK || 4 * k == T_LOOK + 16) { u32 j = 0; while (j < seen && tex[j] != w) ++j; if (j == seen && seen < 256) tex[seen++] = w; w = j; } col[k] = (col[k] ^ w) * 16777619u; } }
     if (getenv("SM64DS_LISTS_COLS")) { fprintf(stderr, "[cols]"); for (int k = 0; k < TRI / 4; ++k) fprintf(stderr, " %08x", col[k]); fprintf(stderr, "\n"); }
     for (int k = 0; k < TRI / 4; ++k) h = (h ^ col[k]) * 16777619u;
-    for (u32 i = 0; i < 0x80; ++i) h = (h ^ L32(AT_cmd_n + 4 * i)) * 16777619u;
+    u32 sent = 2166136261u; for (u32 i = 0; i < 0x80; ++i) sent = (sent ^ L32(AT_cmd_n + 4 * i)) * 16777619u;
     const u32 rec = AT_ipr + L32(AT_ip_w) * R_SIZE;
-    fprintf(stderr, "[lists] %u triangles %08x, stream %08x, %u words, %u kept runs, %u events\n", n, h, L32(AT_stream_hash), L32(AT_fifo_n), L32(AT_krun_cmd), (L32(rec + R_EV + 4) - L32(rec + R_EV)) >> 4);
+    fprintf(stderr, "[lists] step %u: %u triangles %08x, stream %08x, commands %08x, %u words, %u kept runs, %u events\n", g_step, n, h, L32(AT_stream_hash), sent, L32(AT_fifo_n), L32(AT_krun_cmd), (L32(rec + R_EV + 4) - L32(rec + R_EV)) >> 4);
 }

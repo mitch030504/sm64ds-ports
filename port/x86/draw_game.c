@@ -33,6 +33,7 @@ static u32 g_flat;                                          /* a scene is drawn,
    (HOOK_tick_picture). In the camera's units. */
 enum { ROUND_NEAR = 60, ROUND_FAR = 600 };
 static float g_round = ROUND_FAR;
+#include "late.h"
 #include "between.h"
 void HOOK_smooth_try(Cpu *c)                                 /* rounds one triangle; 0: it stays as it is */
 {
