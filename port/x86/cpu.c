@@ -81,6 +81,11 @@ const char *x86_name(u32 at)
     snprintf(s[k], sizeof s[k], "%.280s+%x", g_name[lo - 1].name, at - g_name[lo - 1].at);
     return s[k];
 }
+u32 x86_named(const char *name)
+{
+    for (u32 k = 0; k < g_names; ++k) if (!strcmp(g_name[k].name, name)) return g_name[k].at;
+    return 0;
+}
 /* the function around an address: from its name to the next one's */
 void x86_extent(u32 at, u32 *s, u32 *e)
 {

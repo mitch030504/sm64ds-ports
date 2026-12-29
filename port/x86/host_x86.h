@@ -4,6 +4,7 @@
 struct w2c_port;
 int host_on(void);                                       /* a screen shows this run; 0: X86_SIZE */
 void host_start(void);
+void two_start(void);                                        /* x86/title.h */
 int host_open(u32 title, u32 *w, u32 *h);
 int host_event(u32 *m, u32 *w, u32 *l);                  /* the next window message */
 u32 host_key(u32 vk);

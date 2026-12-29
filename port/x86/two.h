@@ -2,6 +2,7 @@
 #include "second.h"
 
 enum { ROW = 2736 };                                        /* the program's 2D pictures have rows of this length, whatever they show (g_wide, but that is only known while the graphics chip puts the picture together) */
+#include "title.h"
 static int g_two;                                           /* there is a second screen, for this picture */
 static struct { u32 at; i32 room, k; int open, made; } g_low;                         /* the lower screen on its own, k times the DS's size, rows as long as the 2D's */
 void HOOK_low_decor(Cpu *c) { if (g_two) BACKTO(0); ORIG_low_decor(c); }              /* the map's plate, and its name */
@@ -30,9 +31,11 @@ void HOOK_low_paint(Cpu *c)                                 /* picture, x, y, ho
 }
 void HOOK_low_frame(Cpu *c)                                 /* a tick's end: the program draws the lower screen for itself and then into the corner */
 {
-    g_two = second_there(); g_low.open = g_two; g_low.made = 0;
+    const u32 is = c->eax; const int page = title_tick(c); c->eax = is;
+    g_two = second_there() && !page; g_low.open = g_two; g_low.made = 0;
     ORIG_low_frame(c);
     g_low.open = 0;
+    if (page) return;                                       /* title.h */
     if (!g_two) { second_cut(NULL, NULL, NULL); return; }
     const u32 eax = c->eax;
     if (!CALL(c, AT_low_stacked)) {

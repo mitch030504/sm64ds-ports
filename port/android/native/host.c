@@ -35,6 +35,7 @@ uint64_t host_now_ns(void) { return host_clock_ns(0); }
 void host_start(void)
 {
     if (!host_on()) return;
+    two_start();
     setenv("SM64DS_PAD_BACKEND", "xinput", 0);        /* the SDL inside the program wants a real Windows */
     setenv("SM64DS_IP_MT", "0", 0);                   /* the pictures between two ticks come through draw_game.c's hooks */
     setenv("SM64DS_PRESENTER", "0", 0);

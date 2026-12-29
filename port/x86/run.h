@@ -8,6 +8,7 @@ extern void (*x86_trap)(Cpu *, u32);
 int x86_map(void);
 void x86_names(const char *path);
 const char *x86_name(u32 at);
+u32 x86_named(const char *name);                         /* a function by its name, or 0 */
 void x86_where(Cpu *c);
 const Entry *x86_find(const Entry *t, u32 n, u32 to); const Entry *x86_entry_of(u32 to); void x86_forget(void); void x86_extent(u32 at, u32 *s, u32 *e);
 /* mods.c */

@@ -289,7 +289,7 @@ void HOOK_present_frame(Cpu *c)                 /* window, pixels from the top, 
 {
     MINE(present_frame)
     const i32 dst[4] = {(i32)A(5), (i32)A(6), (i32)A(7), (i32)A(8)};
-    if (!two_halves(c, A(1), (i32)A(2), (i32)A(3), (i32)A(4), dst)) host_show(A(1), A(3), A(4), (i32)A(2) * 4, dst);
+    if (!title_shown(c, A(1), (i32)A(2), (i32)A(3), (i32)A(4), dst) && !two_halves(c, A(1), (i32)A(2), (i32)A(3), (i32)A(4), dst)) host_show(A(1), A(3), A(4), (i32)A(2) * 4, dst);
     BACKTO(1);
 }
 /* What the program writes itself, two sheets: 0 the names of other players (under the 2D), 1 chat, player list and such (over everything). The host lays them over the 2D (picture.c). */
