@@ -82,6 +82,9 @@ struct GxScene {
 };
 
 GxDevice g_vk;
+#ifdef __APPLE__
+#define PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP PTHREAD_RECURSIVE_MUTEX_INITIALIZER
+#endif
 static pthread_mutex_t g_queue_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP, g_pipe_lock = PTHREAD_MUTEX_INITIALIZER;
 static VkCommandPool g_pool;       /* the game thread's */
 static VkCommandBuffer g_cb;
@@ -238,10 +241,12 @@ int gx_vk_open(void)
     const char *surface[8] = {"VK_KHR_surface",
 #ifdef __ANDROID__
         "VK_KHR_android_surface"
+#elif defined __APPLE__
+        "VK_EXT_metal_surface"
 #endif
     };
     uint32_t n = 256, ns = 1;
-#ifdef __ANDROID__
+#if defined __ANDROID__ || defined __APPLE__
     ns = 2;
 #elif defined HOST_WINDOW                                 /* whichever kind of window SDL opened */
     static const char *const kinds[] = {"VK_KHR_wayland_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface"};

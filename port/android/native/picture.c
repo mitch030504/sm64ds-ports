@@ -438,6 +438,20 @@ void pic_surface(void *window, int w, int h)                        /* window: i
     pthread_mutex_unlock(&g_win_lock);
 }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
+#elif defined __APPLE__
+void pic_surface(void *window, int w, int h)                        /* window: a CAMetalLayer, said once; NULL: its size */
+{
+    pthread_mutex_lock(&g_win_lock);
+    if (window && !g_win.s && g_vk.windows) {
+        const VkMetalSurfaceCreateInfoEXT ci = {VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT, .pLayer = window};
+        if (vkCreateMetalSurfaceEXT(g_vk.inst, &ci, NULL, &g_win.s) != VK_SUCCESS) host_log("[pic] no surface\n");
+        ++g_win_n; g_win.bad = 1;
+    }
+    if (w != g_w || h != g_h) g_win.bad = 1;
+    g_w = w; g_h = h;
+    pthread_mutex_unlock(&g_win_lock);
+}
+void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
 #else
 void pic_surface(void *window, int w, int h) { (void)window; g_w = w; g_h = h; }
 void pic_rate(int hz) { (void)g_hz; g_hz = hz; }
@@ -556,6 +570,7 @@ static void clock_read(int fly)
     pthread_mutex_lock(&g_lock); g_chip_ms += ms; ++g_chip_n; pthread_mutex_unlock(&g_lock);
 }
 double pic_chip(int fresh) { pthread_mutex_lock(&g_lock); const double ms = g_chip_n ? g_chip_ms / g_chip_n : 0; if (fresh) { g_chip_ms = 0; g_chip_n = 0; } pthread_mutex_unlock(&g_lock); return ms; }
+static uint32_t g_up_n; uint32_t pic_shown(void) { return __atomic_load_n(&g_up_n, __ATOMIC_RELAXED); }
 static void refresh(int64_t at)                                     /* once for every refresh of the screen */
 {
     const int64_t d = at - g_last;
@@ -624,7 +639,7 @@ static void refresh(int64_t at)                                     /* once for 
 #ifdef HOST_WINDOW
             if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) g_sent = id;
 #endif
-            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else driver_shown();
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else { __atomic_add_fetch(&g_up_n, 1, __ATOMIC_RELAXED); driver_shown(); }
         }
         if (wants) shot(&p, fly);
     }
