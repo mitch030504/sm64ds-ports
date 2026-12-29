@@ -40,6 +40,19 @@ net)                                                            # net OUT: curl 
           -DCURL_USE_OPENSSL=ON -DUSE_APPLE_SECTRUST=ON -DOPENSSL_INCLUDE_DIR="$n/include" -DOPENSSL_CRYPTO_LIBRARY="$n/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$n/lib/libssl.a" -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_LIBIDN2=OFF -DUSE_NGHTTP2=OFF \
           -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_DISABLE_LDAP=ON -DCMAKE_INSTALL_PREFIX="$n"; cmake --build cb -j "$j" --target install; cp "$O/src/$sdk/c/COPYING" "$n/curl-LICENSE.txt"; cp "$O/src/$sdk/o/LICENSE.txt" "$n/OpenSSL-LICENSE.txt") > "$O/$sdk.log" 2>&1 || { tail -40 "$O/$sdk.log"; exit 1; }
     done;;
+tools)                                                          # tools OUT SDK [MINUTES]: Clang and its linker for an iPhone (iphoneos) or the simulator: OUT/SDK/libmaker.dylib (make/tools.cpp), clang's own headers and its licence. An hour or two; stops after MINUTES and goes on the next time
+    mkdir -p "$2"; cd "$2"; O=$PWD sdk=$3 v=23.1.8; t=arm64-apple-ios$min; [ "$sdk" = iphoneos ] || t=$t-simulator
+    [ -d src/llvm ] || { curl -sSfL --retry 3 -o l.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/llvm-project-$v.src.tar.xz"; echo "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433  l.tar.xz" | shasum -a 256 -c -
+        mkdir -p src; tar xJf l.tar.xz -C src --strip-components 1 "llvm-project-$v.src"/{llvm,clang,lld,cmake,third-party,libunwind,libc}; rm l.tar.xz; }
+    set -- "$2" "$3" "${4:-600}"; end=$((SECONDS + $3 * 60))
+    c="-DCMAKE_BUILD_TYPE=MinSizeRel -DLLVM_TARGETS_TO_BUILD=AArch64 -DLLVM_ENABLE_PROJECTS=clang;lld -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_OBJC_REWRITER=OFF"
+    cc=(); ! command -v ccache > /dev/null || cc=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    cmake -G Ninja -S src/llvm -B host $c "${cc[@]}"; ninja -C host llvm-tblgen llvm-min-tblgen clang-tblgen          # what writes a part of the source, for this Mac
+    cmake -G Ninja -S src/llvm -B "$sdk-build" $c "${cc[@]}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$min -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DLLVM_HOST_TRIPLE="$t" -DLLVM_NATIVE_TOOL_DIR="$O/host/bin" \
+        -DCMAKE_MACOSX_BUNDLE=OFF -DLLVM_ENABLE_BACKTRACES=OFF -DLLVM_ENABLE_CRASH_OVERRIDES=OFF -DLLVM_BUILD_TOOLS=OFF -DCLANG_BUILD_TOOLS=OFF -DLLD_BUILD_TOOLS=OFF -DLLVM_EXTERNAL_PROJECTS=maker -DLLVM_EXTERNAL_MAKER_SOURCE_DIR="$here/make"
+    ninja -C "$sdk-build" maker clang-resource-headers & w=$!; while kill -0 $w 2> /dev/null; do [ $SECONDS -lt $end ] || { kill -INT $w; wait $w || true; echo "not done yet: once more"; exit 75; }; sleep 5; done; wait $w
+    rm -rf "${sdk:?}"; mkdir -p "$sdk/clang"; cp -L "$sdk-build/lib/libmaker.dylib" "$sdk/"; xcrun strip -x "$sdk/libmaker.dylib"; cp -r "$sdk-build"/lib/clang/*/include "$sdk/clang/"; cp src/llvm/LICENSE.TXT "$sdk/LLVM-LICENSE.txt"
+    ls -la "$sdk"; xcrun otool -L "$sdk/libmaker.dylib"; xcrun nm -gU "$sdk/libmaker.dylib" | grep _tool_;;
 shell)                                                          # shell OUT NEEDS NET MOLTENVK: OUT/simulator/SM64DS.app and OUT/SM64DS-iphone.ipa. NEEDS: what game.dylib looks for in the app (tools/needs.sh)
     out=$2 needs=$3 net=$4 mvk=$5; mkdir -p "$out"; u=(); while read -r x; do u+=("-Wl,-u,$x"); done < "$needs"
     make() {                                                    # SDK TARGET SLICE APP
