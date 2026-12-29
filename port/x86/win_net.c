@@ -167,9 +167,13 @@ W(WinHttpSendRequest, 7)                         /* (request, headers, their len
     if (w->ms_all > 0) { curl_easy_setopt(u, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(u, CURLOPT_LOW_SPEED_TIME, (long)(w->ms_all + 999) / 1000); }      /* Windows' limit is for each piece, not for all of it */
     curl_easy_setopt(u, CURLOPT_WRITEFUNCTION, take); curl_easy_setopt(u, CURLOPT_WRITEDATA, w); curl_easy_setopt(u, CURLOPT_HEADERFUNCTION, take_head); curl_easy_setopt(u, CURLOPT_HEADERDATA, w);
     free(w->body); w->body = NULL; w->n = w->at = 0;
-    win_leave(); const CURLcode r = curl_easy_perform(u); win_enter();
-    long st = 0; curl_easy_getinfo(u, CURLINFO_RESPONSE_CODE, &st); w->status = (int)st;
-    curl_easy_cleanup(u); curl_slist_free_all(l); free(h); free(body);
+    long st = 0;
+    win_leave();
+    const CURLcode r = curl_easy_perform(u); curl_easy_getinfo(u, CURLINFO_RESPONSE_CODE, &st);
+    curl_easy_cleanup(u);                        /* after a timeout it waits for the name's lookup, many seconds: the game must go on meanwhile */
+    win_enter();
+    w->status = (int)st;
+    curl_slist_free_all(l); free(h); free(body);
     if (r == CURLE_OK) return 1;
     fprintf(stderr, "[win] %s %.*s: %s\n", w->verb, (int)strcspn(url, "?"), url, curl_easy_strerror(r));      /* without what follows the ?: that can be private */
     return win_error(r == CURLE_OPERATION_TIMEDOUT ? 12002 : r == CURLE_COULDNT_RESOLVE_HOST ? 12007 : r == CURLE_PEER_FAILED_VERIFICATION ? 12175 : r == CURLE_COULDNT_CONNECT ? 12029 : 12030);
