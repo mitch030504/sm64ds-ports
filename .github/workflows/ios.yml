@@ -1,11 +1,13 @@
 # The trial for iPhone (port/ios): built, and run in Apple's simulator. The artifact "trial" has its pictures and answers, and the app for a device, not signed.
+# A tag makes one too: put it into the draft that ports.yml makes, by hand (GitHub has too few Macs to let the release wait for one).
 # Nothing of the game or of Tango's release is fetched, made or uploaded.
 name: ios
 
 on:
   push:
-    branches: [ios]
-    paths-ignore: ['**.md']
+    branches: [main, ios]
+    tags: ['v*']
+    paths: ['port/ios/**', 'port/android/native/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -74,7 +76,7 @@ jobs:
           cp ~/Library/Logs/DiagnosticReports/Trial* seen/ 2>/dev/null || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: {name: trial, path: "seen\nout/Trial.ipa", retention-days: 14}
+        with: {name: trial, path: "seen\nout/SM64DS-iphone-TEST.ipa", retention-days: 14}
       - name: Is all of it right?
         run: |
           cat seen/result.txt; python3 port/ios/check.py parts/reference.ppm seen/scene.ppm

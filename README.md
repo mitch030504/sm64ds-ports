@@ -9,6 +9,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
 | **Android phones and tablets** | early version, tried on two real phones | [install](#android-phones-and-tablets) |
 | **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
+| **iPhone and iPad** | **not playable**: only a test app, testers wanted | [help](#iphone-and-ipad-only-a-test) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -46,8 +47,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.4.4.tar.gz | tar xz
-cd sm64ds-ports-0.4.4
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.4.5.tar.gz | tar xz
+cd sm64ds-ports-0.4.5
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -131,6 +132,18 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 - "add to Steam" in the launcher does not work here yet: add the AppImage in Steam as a non-Steam game
 
 `port/linux/build.sh DIR VERSION` makes the AppImage in `DIR`.
+
+## iPhone and iPad: only a test
+
+There is no game for these yet. `SM64DS-iphone-TEST.ipa` in the [releases](https://github.com/mitch030504/sm64ds-ports/releases) is a small app that shows turning cubes and finds out what the game would get on a real device: enough memory addresses, its graphics, its speed. So far it has only run in Apple's simulator.
+
+**You can help** with an iPhone or iPad with iOS 16 or newer and a computer:
+
+1. The file is not signed. Install it with a sideloading program such as Sideloadly and your own Apple ID. With a free one it works for 7 days.
+2. Open it and wait until it says "done", about 20 seconds.
+3. Send a screenshot in an [issue](https://github.com/mitch030504/sm64ds-ports/issues). The app sends nothing by itself, and needs no `.nds` file.
+
+If the game comes, you will need a computer to make it: iOS does not let an app translate and run a program on the device, as the Android version does.
 
 ## Controls in VR
 
