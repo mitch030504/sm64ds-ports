@@ -1,5 +1,5 @@
 """port/linux/start.py: what the AppImage starts. The first time it gets Tango's release and the player's own cartridge dump and makes the game out of them; after that it is Tango's launcher, and behind its Play button the game.
-start.py [LAUNCHER OPTIONS] | prepare [ROM.nds] (without a window) | play (what the launcher starts as "the game") | shortcuts (its "make shortcuts") | saves (its "back up or restore saves").
+start.py [LAUNCHER OPTIONS] | prepare [ROM.nds] (without a window) | play (what the launcher starts as "the game") | shortcuts (its "make shortcuts") | saves (its "back up or restore saves") | iphone [ROM.nds] (the app for an iPhone with this game in it, into Downloads).
 All of it stands in ROOT, ~/.local/share/sm64ds-ports: kit/ is the game's folder as on Windows, with the saves; game/ the translated game; launcher/ Tango's launcher made ready for Linux. DEV is this AppImage's inside (build.sh)."""
 import ctypes, os, queue, shutil, subprocess, sys, threading
 
@@ -25,7 +25,7 @@ def read(p):
 def tool(say, what, name, *args):
     """one of the tools beside cc.py; its lines "at N of M" move the bar"""
     env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": cache + "/zig", "ZIG_LOCAL_CACHE_DIR": cache + "/zig", "PYTHONDONTWRITEBYTECODE": "1"}
-    p = subprocess.Popen(["nice", sys.executable, tools + "/" + name + ".py", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    p = subprocess.Popen(["nice", sys.executable, os.path.join(tools, name + ".py"), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     last = []
     for l in p.stdout:
         w = l.split()
@@ -71,6 +71,19 @@ def prepare(say, rom=None):
     subprocess.run(["rm", "-rf", cache + "/zig"])                          # half a gigabyte nobody needs any more
 
 
+def iphone(say, rom=None):
+    """our app for the iPhone (dev/ios; only a Mac can build it) with the game in it, made here out of the player's own files"""
+    ios, new = dev + "/ios", downloads() + "/SM64DS-iphone-MINE.ipa"
+    if not os.path.exists(ios + "/SM64DS-iphone.ipa"): raise Failed("This AppImage was built without the iPhone's app.")
+    os.makedirs(cache + "/none", exist_ok=True); os.makedirs(root + "/iphone", exist_ok=True)
+    if tool(say, "Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
+    if not os.path.isdir(kit + "/extracted/dsd"): tool(say, "Unpacking your cartridge dump", kit + "/extract_assets")
+    tool(say, "Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
+    subprocess.run(["rm", "-rf", cache + "/zig"])
+    say("Packing", 0, 0); tool(say, "Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
+    return "Your app is ready: %s\n\nInstall it from a computer with Sideloadly or a similar program and your own Apple ID. The game is in it: keep the file to yourself." % new
+
+
 def european(p):
     try:
         with open(p, "rb") as f: return f.read(16)[12:] == b"ASMP"
@@ -89,8 +102,8 @@ def ready():
     except OSError: return False
 
 
-def window():
-    """prepare() with something to look at; False: the player closed it"""
+def window(job=prepare):
+    """prepare() or iphone() with something to look at; False: the player closed it"""
     import tkinter as tk
     from tkinter import filedialog, ttk
     w = tk.Tk(className="sm64ds-ports"); w.title(NAME); w.resizable(False, False)
@@ -103,7 +116,8 @@ def window():
         go.grid_remove(); bar.grid(row=1, pady=(16, 0), columnspan=2); bar.configure(mode="indeterminate"); bar.start()
 
         def run():
-            try: prepare(lambda *a: news.put(a), rom); news.put(None)
+            try:
+                said = job(lambda *a: news.put(a), rom); news.put(said and (said,))
             except Failed as e: news.put(str(e))
             except Exception as e: news.put("Something went wrong: %s" % e)
         threading.Thread(target=run, daemon=True).start()
@@ -120,6 +134,7 @@ def window():
             if n is None: done.append(1); w.destroy(); return
             if isinstance(n, str):
                 bar.stop(); bar.grid_remove(); text.configure(text=n); go.configure(text="Try again", command=lambda: work(None) if has_rom() else choose()); go.grid(row=2, pady=(16, 0), sticky="e", column=1); break
+            if len(n) == 1: bar.stop(); bar.grid_remove(); text.configure(text=n[0]); go.configure(text="Close", command=w.destroy); go.grid(row=2, pady=(16, 0), sticky="e", column=1); break
             what, at, of = n
             if of: bar.stop(); bar.configure(mode="determinate", maximum=of, value=at)
             else: bar.configure(mode="indeterminate"); bar.start()
@@ -188,8 +203,9 @@ def main(args):
         sys.path.insert(0, dev + "/src/port/linux"); sys.dont_write_bytecode = True
         import saves
         saves.window(kit); return 0
-    if args[:1] == ["prepare"]:
-        try: prepare(lambda what, at, of: print(what, at, "of", of, flush=True), args[1] if args[1:] else None)
+    if args == ["iphone"]: window(iphone); return 0
+    if args[:1] in (["prepare"], ["iphone"]):
+        try: print((iphone if args[0] == "iphone" else prepare)(lambda what, at, of: print(what, at, "of", of, flush=True), args[1] if args[1:] else None) or "")
         except Failed as e: sys.exit(str(e))
         return 0
     env = {**os.environ, "SM64DS_DEV": dev, "SM64DS_KIT": kit, "SM64DS_ASSET_ROOT": "Z:" + kit, "DOTNET_ROOT": dev + "/dotnet", "DOTNET_STARTUP_HOOKS": hook, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1",

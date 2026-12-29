@@ -1,7 +1,9 @@
 """port/ios/tools/ipa.py SHELL.ipa GAME KIT OUT.ipa: puts the game that tools/cc.py made (the folder GAME) and its files (KIT, the game's folder) into the app. Not signed: Sideloadly, AltStore and the like do that with the player's own Apple ID.
-OUT has the player's game in it: it is for their own phone, not to be passed on."""
+OUT has the player's game in it: it is for their own phone, not to be passed on. ipa.py --test: checks itself."""
 import os, sys, zipfile
-LEAVE = {"SM64DSLauncher.exe", "PLACE YOUR ROM HERE", "walk_window.symtab", "sm64ds", "mods", "screenshots", "reports"}          # the launcher, the cartridge's file (what is needed of it is in extracted/), what only a computer uses
+OWN = {"account.dat", "lobby_install.txt", "install_id.txt"}               # who this computer is for Tango's server: the phone is another one
+LEAVE = {"SM64DSLauncher.exe", "PLACE YOUR ROM HERE", "walk_window.symtab", "sm64ds", "mods", "user", "cache", "pending", "handoff", "playlog", "screenshots", "reports",
+         "extraction.log", "crash_state.txt", "perf_state.txt", "changelog_cache.json", "settings.json.lastgood"}      # the launcher, the cartridge's file (what is needed of it is in extracted/), what a computer has gathered
 
 
 def files(d, leave=()):
@@ -9,7 +11,7 @@ def files(d, leave=()):
         if at == d: ds[:] = [x for x in ds if x not in leave]
         ds.sort()
         for f in sorted(fs):
-            if at != d or f not in leave: yield os.path.join(at, f), os.path.relpath(os.path.join(at, f), d).replace(os.sep, "/")
+            if f not in OWN and (at != d or f not in leave): yield os.path.join(at, f), os.path.relpath(os.path.join(at, f), d).replace(os.sep, "/")
 
 
 def pack(shell, game, kit, out):
@@ -27,6 +29,22 @@ def pack(shell, game, kit, out):
     os.replace(out + ".part", out)
 
 
+def test():
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        def put(n, text="x"):
+            os.makedirs(os.path.dirname(t + "/" + n), exist_ok=True)
+            with open(t + "/" + n, "w") as f: f.write(text)
+        for n in ("game/game.dylib", "game/image.bin", "game/names.txt", "kit/walk_window.exe", "kit/SM64DSLauncher.exe", "kit/PLACE YOUR ROM HERE/a.nds", "kit/account.dat", "kit/user/x", "kit/save/sm64ds.sav", "kit/save/account.dat", "kit/build/user/x"): put(n)
+        with zipfile.ZipFile(t + "/shell.ipa", "w") as z: z.writestr("Payload/A.app/A", "app"); z.writestr("Payload/A.app/kit/old", "old")
+        pack(t + "/shell.ipa", t + "/game", t + "/kit", t + "/1.ipa"); pack(t + "/1.ipa", t + "/game", t + "/kit", t + "/2.ipa")          # also over one that has a game
+        for o in "/1.ipa", "/2.ipa":
+            got = sorted(n[len("Payload/A.app/"):] for n in zipfile.ZipFile(t + o).namelist())
+            assert got == ["A", "Frameworks/game.dylib", "game/image.bin", "game/names.txt", "kit/build/user/x", "kit/save/sm64ds.sav", "kit/walk_window.exe"], got
+    print("ipa: ok")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--test"]: sys.exit(test())
     if len(sys.argv) != 5: sys.exit(__doc__)
     pack(*sys.argv[1:])

@@ -21,8 +21,8 @@ get runtime 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d htt
 rm -rf "$d"; mkdir -p "$d"/{bin,inc,lib,link,spv,launcher,python,dotnet,src/port/{x86/host,x86/launcher,android/native,linux/tools,third_party,wasm/host_linux}}
 # ---- the compiler: Zig's, which is one file and brings the headers of every glibc; without what it needs for other systems
 unzip -qo "$D/$zig" 'ziglang/*' -d "$d"; mv "$d/ziglang" "$d/zig"; chmod +x "$d/zig/zig"
-(cd "$d/zig"; rm -rf ./*.py lib/docs lib/build-web lib/lldb lib/init lib/libtsan lib/fuzzer.zig; cd lib/libc; rm -rf mingw darwin musl wasi freebsd netbsd openbsd dragonfly haiku
- cd include; ls | grep -vE '^(x86-linux-gnu|x86_64-linux-gnu|generic-glibc|x86-linux-any|any-linux-any)$' | xargs rm -rf)
+(cd "$d/zig"; rm -rf ./*.py lib/docs lib/build-web lib/lldb lib/init lib/libtsan lib/fuzzer.zig; cd lib/libc; rm -rf mingw musl wasi freebsd netbsd openbsd dragonfly haiku
+ cd include; ls | grep -vE '^(x86-linux-gnu|x86_64-linux-gnu|generic-glibc|x86-linux-any|any-linux-any|any-darwin-any)$' | xargs rm -rf)
 mkdir -p "$O/tool"; for t in cc ar ranlib; do a=$t; [ $t != cc ] || a="cc -target x86_64-linux-gnu.2.27"; printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$d/zig/zig" "$a" > "$O/tool/$t"; chmod +x "$O/tool/$t"; done
 cc=$O/tool/cc
 # ---- OpenSSL and curl for the game, ffmpeg for the videos of mods in the launcher, all static
@@ -50,13 +50,19 @@ cp "$port/x86/launcher/icon.svg" "$d/"; cp "$port"/x86/launcher/hook.{dll,runtim
 "$cc" -shared -s -fPIC -O2 "$port/x86/launcher/video.c" -I"$n/include" "$n"/lib/lib{avformat,avcodec,swresample,avutil}.a -Wl,-Bsymbolic -lm -lpthread -o "$d/launcher/mfplat.dll"; for x in mfreadwrite ole32; do cp "$d/launcher/mfplat.dll" "$d/launcher/$x.dll"; done
 printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/tools/mod.py" "$@"\n' > "$d/bin/mod"; for x in shortcuts saves; do printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" %s\n' $x > "$d/bin/$x"; done; chmod +x "$d"/bin/*
 # ---- ours
-cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c clip.c)
+cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c)
 cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_linux/vk.h" "$d/src/port/wasm/host_linux/"; cp "$port"/linux/*.{c,h,py} "$d/src/port/linux/"; cp "$port"/linux/tools/cc.py "$port"/android/tools/{fetch,translate,mod}.py "$d/src/port/linux/tools/"
 for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done
+# ---- for an iPhone (start.py, iphone): our app, which only a Mac can build (.github/workflows/ios-app.yml), when it is in dl/, and what makes the game for it
+if [ -e "$D/SM64DS-iphone.ipa" ]; then
+    mkdir -p "$d/ios" "$d/src/port/ios/tools"; cp "$D/SM64DS-iphone.ipa" "$d/ios/"; cp "$port"/ios/tools/{cc,ipa}.py "$port/android/tools/translate.py" "$d/src/port/ios/tools/"
+    ln -s ../spv "$d/ios/spv"; "$d/python/bin/python3" -B "$d/src/port/ios/tools/cc.py"                          # ios/ is translate.py's DEV; this makes ios/cpu.h
+fi
 "$d/python/bin/python3" -m compileall -q "$d/python/lib/python3.13" "$d/src/port" > /dev/null || true
 # base.id: what the translated game is made with; game.id: our own files in it (translate.py); id: what the launcher is fitted with
 id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
 (cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} linux/tools/cc.py; } | id > base.id; find inc lib link spv src -type f ! -name '*.pyc' ! -name start.py | id > game.id; { find launcher -type f; echo src/port/x86/launcher/unpack.py; } | id > id)
+[ ! -d "$d/ios" ] || (cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} ios/tools/cc.py; } | id > ios/base.id; cp game.id ios/)
 # ---- the licences of all that is not ours
 part() { printf '\n\n================================================================\n%s\n================================================================\n\n' "$1"; shift; [ $# = 0 ] || cat "$@"; }
 of() { tar xOf "$D/$1" --wildcards "$2"; }
