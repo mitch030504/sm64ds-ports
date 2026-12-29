@@ -1,0 +1,21 @@
+#!/bin/bash
+# port/ios/test/simulator.sh: on a Mac with an Apple chip: simulator.tar (the app) and own/ (test/lib.py's), both here in the current folder, run in Apple's simulator. Pictures, logs and what our program heard: seen/.
+set -exo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+app=io.github.mitch030504.sm64ds; mkdir -p seen; tar xf simulator.tar; a=simulator/SM64DS.app
+id=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print([d["udid"] for r, l in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
+xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
+codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
+mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib $a
+xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; t0=$SECONDS
+trap 'cp -r "$d/save" "$d/last-game.log" seen/ || true; cp ~/Library/Logs/DiagnosticReports/SM64DS* seen/ 2>/dev/null || true' EXIT          # also when a step fails
+shot() { while [ $((SECONDS - t0)) -lt "$1" ]; do sleep 1; done; xcrun simctl io "$id" screenshot "seen/$2.png"; }
+SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app
+for i in $(seq 30); do [ -s "$d/save/own.txt" ] && break; sleep 1; done; ls -la "$d"
+shot 19 level; shot 28 keyboard; shot 40 panel
+cp "$d/save/now.txt" seen/before.txt; xcrun simctl launch "$id" com.apple.Preferences; sleep 8; cp "$d/save/now.txt" seen/away.txt; xcrun simctl launch "$id" $app; sleep 6; xcrun simctl io "$id" screenshot seen/back.png        # to the background and back
+cp "$d/save/now.txt" seen/again.txt; tail -40 "$d/last-game.log"
+# ---- is all of it right?
+set +x
+python3 "$here/check.py" "$d/save"; cat seen/{before,away,again}.txt
+n() { grep -o 'pictures [0-9]*' "seen/$1.txt" | cut -d' ' -f2; }; [ "$(n again)" -gt "$(n away)" ] || { echo "it does not go on after the background"; exit 1; }
