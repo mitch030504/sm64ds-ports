@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-app-${{ github.ref }}
+  group: ios-app-b-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
