@@ -47,7 +47,7 @@ shell)                                                          # shell OUT NEED
         xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys}.m "$n/sound.c" "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
             -framework UIKit -framework Foundation -framework QuartzCore -framework Metal -framework IOSurface -framework CoreGraphics -framework GameController -framework AVFAudio -framework AudioToolbox -framework Security -framework CoreFoundation -framework SystemConfiguration \
             -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
-        cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/$1"/*-LICENSE.txt "$4/"; cp "$port/../LICENSE" "$4/"
+        cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/$1"/*-LICENSE.txt "$4/"; cp "$port/../LICENSE" "$here"/icon/*.png "$4/"
         plutil -convert binary1 -o "$4/Info.plist" "$here/app.plist"; plutil -replace CFBundleShortVersionString -string "$(cat "$port/x86/launcher/version")" "$4/Info.plist"
     }
     make iphonesimulator arm64-apple-ios$min-simulator ios-arm64_x86_64-simulator "$out/simulator/SM64DS.app"

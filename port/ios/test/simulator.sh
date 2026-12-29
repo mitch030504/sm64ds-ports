@@ -8,7 +8,13 @@ xcrun simctl list devices available | grep "$id"; xcrun simctl boot "$id"; xcrun
 codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
 mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib $a
 xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; t0=$SECONDS
-trap 'cp -r "$d/save" "$d/last-game.log" seen/ || true; cp ~/Library/Logs/DiagnosticReports/SM64DS* seen/ 2>/dev/null || true' EXIT          # also when a step fails
+after() {                                                  # also when a step fails
+    set +e; cp -r "$d/save" "$d/last-game.log" seen/
+    pgrep -x SM64DS > /dev/null || { echo "THE APP IS GONE"; sleep 15; }                     # its report takes a while
+    find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name 'SM64DS*' -exec cp {} seen/ \; 2> /dev/null
+    xcrun simctl spawn "$id" log show --last 4m --style compact --predicate 'process == "SM64DS" OR eventMessage CONTAINS "sm64ds"' 2> /dev/null | grep -iE "error|fault|crash|exit|terminat|signal|exception" | tail -60 > seen/system.txt
+}
+trap after EXIT
 shot() { while [ $((SECONDS - t0)) -lt "$1" ]; do sleep 1; done; xcrun simctl io "$id" screenshot "seen/$2.png"; }
 SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app
 for i in $(seq 30); do [ -s "$d/save/own.txt" ] && break; sleep 1; done; ls -la "$d"
