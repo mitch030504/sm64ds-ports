@@ -78,6 +78,9 @@ int ios_app(int x) { return 2 * x + 1; }
     char s[256] = ""; size_t n = sizeof s;
     sysctlbyname("hw.machine", s, &n, NULL, 0);
     [self say:[NSString stringWithFormat:@"%s, iOS %@, %.1f GB", getenv("SIMULATOR_MODEL_IDENTIFIER") ?: s, UIDevice.currentDevice.systemVersion, NSProcessInfo.processInfo.physicalMemory / 1073741824.0]];
+#if TARGET_OS_SIMULATOR
+    setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);         // the simulator's Metal ends the app over them
+#endif
     uint8_t *mem = [self memory];
     if (mem) {
         void *l = dlopen("@rpath/game.dylib", RTLD_NOW);

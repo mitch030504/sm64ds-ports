@@ -67,7 +67,7 @@ jobs:
           b[0x15E:0x160] = c.to_bytes(2, "little"); open(sys.argv[1], "wb").write(b)
           P
           SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch --stdout="$PWD/seen/out.txt" --stderr="$PWD/seen/log.txt" "$id" $app
-          for i in $(seq 60); do sleep 2; grep -q '^done' "$d/result.txt" 2>/dev/null && break; done
+          for i in $(seq 60); do sleep 2; grep -q '^done' "$d/result.txt" 2>/dev/null && break; ls ~/Library/Logs/DiagnosticReports/Trial* > /dev/null 2>&1 && break; done
           sleep 2; xcrun simctl io "$id" screenshot seen/screen.png; cp "$d"/{result.txt,scene.ppm} seen/ || true; cat seen/log.txt | tail -60
           xcrun simctl terminate "$id" $app || true
           SIMCTL_CHILD_SM64_TRIAL=pick xcrun simctl launch "$id" $app; sleep 12; xcrun simctl io "$id" screenshot seen/pick.png
