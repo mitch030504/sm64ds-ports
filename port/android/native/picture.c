@@ -16,6 +16,7 @@
 
 #include "gx_vk.h"
 #include "host.h"
+void host_worker(void);                                     /* host.c */
 #include "moves.h"
 #include "picture.h"
 #include "touch.h"
@@ -643,6 +644,7 @@ static uint64_t g_beat;
 static void beat(long t, void *x) { (void)x; g_beat = host_clock_ns(0); AChoreographer_postFrameCallback(g_chor, beat, NULL); refresh((int64_t)t); }
 static void *screen_main(void *x)
 {
+    host_worker();
     ALooper_prepare(0);
     g_chor = AChoreographer_getInstance();
     AChoreographer_postFrameCallback(g_chor, beat, NULL);

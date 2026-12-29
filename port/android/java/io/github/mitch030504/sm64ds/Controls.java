@@ -375,7 +375,7 @@ final class Controls extends View {
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
         if (Keys.shake(0, 0)) add(g, shakes ? "Rumble off" : "Rumble on", () -> { kept.edit().putBoolean("shakes", shakes = !shakes).apply(); if (shakes) Keys.shake(180, 200); });
         add(g, "3D resolution: " + three + " %", () -> { three(three > 75 ? 75 : three > 50 ? 50 : 100); game.say("3D resolution " + three + " %" + (three < 100 ? ": less work for the phone" : "")); });
-        add(g, "Test this phone's speed", () -> { new java.io.File(getContext().getFilesDir(), "speed").delete(); game.say("The next time you press PLAY, this phone is measured first: about 20 seconds."); });
+        add(g, "Test this phone's speed", () -> { new java.io.File(getContext().getFilesDir(), "speed").delete(); game.say("Quit and press PLAY: it is measured first"); });
         add(g, "Buttons, stick, camera speed", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);

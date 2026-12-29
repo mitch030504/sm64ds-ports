@@ -401,7 +401,7 @@ void HOOK_tick_picture(Cpu *c)
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
     spent_all += spent; cost_all += cost; speed_tick(spent, cost);
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
-    host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
+    host_work((int64_t)(need * len * 1e9), (int64_t)((g_speed.on > 0 ? 0.1 : 0.7) * len * 1e9));      /* measured (speed.h) at the full clock, not at the one that is just enough */
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);
     else if (need < 0.8) g_round = fminf(ROUND_FAR, g_round * 1.005f);
     if (n < 2 || n > 8) { ++why[ONE]; pic_hold(1); return; }

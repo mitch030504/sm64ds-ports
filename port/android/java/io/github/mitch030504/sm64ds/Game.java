@@ -63,6 +63,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         all.addView(screen);
         all.addView(typing, new FrameLayout.LayoutParams(1, 1));
         all.addView(line = new TextView(this), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        line.setTextColor(0xFFFFFFFF); line.setShadowLayer(8, 0, 0, 0xFF000000);                  // also over a bright level
         all.addView(controls);
         setContentView(all);
         getSystemService(InputManager.class).registerInputDeviceListener(this, null);

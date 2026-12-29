@@ -100,7 +100,7 @@ You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every o
 
 1. Download `SM64DS-android.apk` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases) on the phone, open it and allow the installation.
 2. The app fetches Tango's release (100 MB) and asks for your `.nds` file.
-3. It builds the game for your phone. That took about 3 minutes on a Galaxy S25 Edge and takes longer on slower phones, once per version of the game. You can leave the app; it goes on.
+3. It builds the game for your phone. That took about 3 minutes on a Galaxy S25 Edge and takes longer on slower phones, once per version of the game. It says how many minutes are left. You can leave the app; it goes on.
 4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
 
 What works:
@@ -109,6 +109,7 @@ What works:
 - Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place
 - Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game: its button **≡** goes away with the others until you touch the screen. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
 - **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
+- **Speed.** The first time you press PLAY, the app plays a level by itself for about 20 seconds, silent and with a save of its own, and suggests settings that suit your phone: use them or keep yours. In the game, **≡**, Test this phone's speed does it again, and **≡**, 3D resolution draws the 3D at 75 or 50 % (text and counters stay sharp): much less work for the graphics chip. When a phone is too slow for a moment, it leaves out pictures and the game keeps its speed
 - **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Tried with several builds of Mesa Turnip on a Galaxy S25 Edge: most work, none was faster than the phone's own
 - Two screens (AYN Thor and the like): the DS's lower screen, with touch, on the second one: the map in a level with your lives and stars, the buttons of the menus. The title is the PC version's: its menu on the second screen, its logo on the first. By itself when there is one; **≡** beside the launcher switches it off, or puts lives and stars on the upper screen. A player tried it on a real AYN Thor. Not with the RG DS: it is too slow for the game
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
