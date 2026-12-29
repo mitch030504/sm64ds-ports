@@ -8,7 +8,7 @@ id=$(xcrun simctl list devices available -j | python3 -c 'import json, os, re, s
 xcrun simctl list devices available | grep "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
 codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
 mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib $a
-xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"; t0=$SECONDS
+xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"
 after() {                                                  # also when a step fails
     set +e; cp -r "$d/save" "$d/last-game.log" seen/
     pgrep -x SM64DS > /dev/null || { echo "THE APP IS GONE"; sleep 15; }                     # its report takes a while
@@ -16,10 +16,10 @@ after() {                                                  # also when a step fa
     xcrun simctl spawn "$id" log show --last 4m --style compact --predicate 'process == "SM64DS" OR eventMessage CONTAINS "sm64ds"' 2> /dev/null | grep -iE "error|fault|crash|exit|terminat|signal|exception" | tail -60 > seen/system.txt
 }
 trap after EXIT
-shot() { while [ $((SECONDS - t0)) -lt "$1" ]; do sleep 1; done; xcrun simctl io "$id" screenshot "seen/$2.png"; }
+shot() { for i in $(seq 90); do grep -q " keys $1 " "$d/save/log.txt" 2> /dev/null && break; sleep .5; done; sleep "$2"; xcrun simctl io "$id" screenshot "seen/$3.png"; }      # so long after our program heard that many keys
 SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app
 for i in $(seq 30); do [ -s "$d/save/own.txt" ] && break; sleep 1; done; ls -la "$d"
-shot 19 level; shot 28 keyboard; shot 40 panel
+shot 1 2 level; shot 2 2.5 keyboard; shot 5 4 panel
 cp "$d/save/now.txt" seen/before.txt; xcrun simctl launch "$id" com.apple.Preferences; sleep 8; cp "$d/save/now.txt" seen/away.txt; xcrun simctl launch "$id" $app; sleep 6; xcrun simctl io "$id" screenshot seen/back.png        # to the background and back
 cp "$d/save/now.txt" seen/again.txt; tail -40 "$d/last-game.log"
 # ---- is all of it right?

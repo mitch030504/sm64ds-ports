@@ -201,14 +201,14 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
 // Documents/touch.txt instead of fingers, for tests: "MS down FINGER X Y" (in hundredths of the screen) or "MS down FINGER BUTTON", "MS move FINGER X Y", "MS up FINGER X Y", "MS key VK"
 - (void)script
 {
-    [NSThread detachNewThreadWithBlock:^{                 // not dispatch_after: that may be a tenth late, and then a move and the finger's going come together
+    [NSThread detachNewThreadWithBlock:^{                 // each waits for the one before, and the time between them stays: dispatch_after may be a tenth late, and a slow Mac stands still for seconds when the keyboard comes
     NSMutableDictionary<NSNumber *, UITouch *> *all = [NSMutableDictionary new]; int gone = 0;
     for (NSString *l in [[NSString stringWithContentsOfFile:@"touch.txt" encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByString:@"\n"]) {
         int ms, n; char what[8], at[16] = ""; double y = 0;
         if (sscanf(l.UTF8String, "%d %7s %d %15s %lf", &ms, what, &n, at, &y) < 3) continue;
         NSString *w = @(what), *name = @(at);
         if (ms > gone) { usleep((useconds_t)(ms - gone) * 1000); gone = ms; }
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_sync(dispatch_get_main_queue(), ^{
             if ([w isEqual:@"key"]) { app_tap(n); return; }
             CGPoint p = CGPointMake(name.doubleValue / 100 * self.bounds.size.width, y / 100 * self.bounds.size.height);
             EACH(k) if ([name isEqual:@(k->id)]) p = CGPointMake(k->x, k->y);
