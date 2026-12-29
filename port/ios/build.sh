@@ -12,11 +12,11 @@ reference)
     "$t/scene" "$2";;
 lib)
     mkdir -p "$2/none"; grep -v '^#define X86_AT ' "$port/x86/cpu.h" > "$2/none/cpu.h"       # ios.h says where the memory is. Not in cpu.h: a change of it makes every player's game anew
-    for k in device:aarch64-ios.$min:ios simulator:aarch64-ios.$min-simulator:ios-simulator; do IFS=: read -r name target platform <<< "$k"
+    for k in device:arm64:aarch64-ios.$min:ios simulator-arm64:arm64:aarch64-ios.$min-simulator:ios-simulator simulator-x86_64:x86_64:x86_64-ios.$min-simulator:ios-simulator; do IFS=: read -r name arch target platform <<< "$k"
         # as the game: linux/tools/cc.py. Zig brings the C headers, for macOS; those of libc are the same
         z=$(python3 -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))')
         "$z/zig" cc -target $target -isystem "$z/lib/libc/include/any-darwin-any" -I"$2/none" -std=gnu11 -fPIC -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -fomit-frame-pointer -fno-stack-protector -Wall -c "$here/lib.c" -o "$2/$name.o"
-        "${LLD:-ld64.lld}" -arch arm64 -platform_version $platform $min 18.0 -syslibroot "$2/none" -dylib -adhoc_codesign -undefined dynamic_lookup -install_name @rpath/game.dylib -o "$2/$name.dylib" "$2/$name.o" "$here/libSystem.tbd"
+        "${LLD:-ld64.lld}" -arch $arch -platform_version $platform $min 18.0 -syslibroot "$2/none" -dylib -adhoc_codesign -undefined dynamic_lookup -install_name @rpath/game.dylib -o "$2/$name.dylib" "$2/$name.o" "$here/libSystem.tbd"
     done; rm -rf "$2/none" "$2"/*.o;;
 app)
     out=$2 spv=$3 libs=$4 mvk=$5; mkdir -p "$out"
@@ -27,7 +27,7 @@ app)
         cp "$3" "$5/Frameworks/game.dylib"; cp "$mvk/LICENSE" "$5/MoltenVK-LICENSE.txt"; cp "$port/../LICENSE" "$5/"
         plutil -convert binary1 -o "$5/Info.plist" "$here/Info.plist"; plutil -replace CFBundleShortVersionString -string "$(cat "$port/x86/launcher/version")" "$5/Info.plist"
     }
-    make iphonesimulator arm64-apple-ios$min-simulator "$libs/simulator.dylib" ios-arm64_x86_64-simulator "$out/simulator/Trial.app"; codesign -s - -f "$out/simulator/Trial.app/Frameworks/game.dylib" "$out/simulator/Trial.app"
+    a=$(uname -m); make iphonesimulator $a-apple-ios$min-simulator "$libs/simulator-$a.dylib" ios-arm64_x86_64-simulator "$out/simulator/Trial.app"; codesign -s - -f "$out/simulator/Trial.app/Frameworks/game.dylib" "$out/simulator/Trial.app"
     make iphoneos arm64-apple-ios$min "$libs/device.dylib" ios-arm64 "$out/Payload/Trial.app"; (cd "$out"; rm -f SM64DS-iphone-TEST.ipa; zip -qr SM64DS-iphone-TEST.ipa Payload; rm -rf Payload);;
 *) echo "$1?"; exit 2;;
 esac

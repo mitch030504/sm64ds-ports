@@ -40,7 +40,7 @@ jobs:
 
   mac:
     needs: linux
-    runs-on: macos-26
+    runs-on: macos-26-intel                                     # the Macs with an Apple chip are often all taken: 15 minutes of waiting and then nothing
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
