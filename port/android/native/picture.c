@@ -62,6 +62,8 @@ static uint64_t g_frame = 1, g_done;                                /* pictures 
 static int g_state, g_stop;
 static int g_w = 1280, g_h = 720, g_soft = 1, g_filter = 2, g_hz;
 static int64_t g_last, g_period;
+static int g_three = 100;
+void pic_three(int percent) { const char *e = getenv("SM64DS_3D"); if (e && *e) percent = atoi(e); g_three = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
 static void keep(Picture *to, const Picture *p)                     /* g_lock held; p NULL: nothing */
 {
     if (p && p->scene) ++p->scene->holds;
@@ -216,7 +218,7 @@ static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore got, drawn; VkDes
 static VkCommandPool g_pool;
 static VkDescriptorSetLayout g_layout_set;
 static VkPipelineLayout g_layout;
-static VkSampler g_near;
+static VkSampler g_near, g_smooth;
 static VkShaderModule g_vs, g_fs;
 /* where a finished picture goes: a window's image or, for a test, one that is read back */
 typedef struct { VkFormat format; VkRenderPass pass; VkPipeline pipe; } Way;
@@ -270,6 +272,9 @@ static void screen_start(void)
     VK(vkCreatePipelineLayout(g_vk.dev, &pl, NULL, &g_layout));
     const VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
     VK(vkCreateSampler(g_vk.dev, &si, NULL, &g_near));
+    VkSamplerCreateInfo sm = si; sm.magFilter = sm.minFilter = VK_FILTER_LINEAR;
+    VK(vkCreateSampler(g_vk.dev, &sm, NULL, &g_smooth));
+    pic_three(g_three);
     g_vs = gx_shader(full_vert, sizeof full_vert);
     g_fs = gx_shader(compose_frag, sizeof compose_frag);
     const VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FLIGHT}};
@@ -562,13 +567,14 @@ static void refresh(int64_t at)                                     /* once for 
             p.dst[0] = (int)(p.dst[0] * sx); p.dst[2] = (int)(p.dst[2] * sx); p.dst[1] = (int)(p.dst[1] * sy); p.dst[3] = (int)(p.dst[3] * sy);
         }
         const VkCommandBuffer cb = g_fly[fly].cb;
+        const uint32_t three = (uint32_t)g_three;
         const VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) gx_target(&g_fly[fly].three, (uint32_t)p.dst[2], (uint32_t)p.dst[3], g_soft);
+        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) gx_target(&g_fly[fly].three, ((uint32_t)p.dst[2] * three + 99) / 100, ((uint32_t)p.dst[3] * three + 99) / 100, g_soft);
         else if (!g_fly[fly].three.fb) gx_target(&g_fly[fly].three, 16, 16, 0);
         VK(vkBeginCommandBuffer(cb, &bi));
         if (p.scene) gx_scene_draw(p.scene->s, cb, &g_fly[fly].three);
         else gx_barrier(cb, g_fly[fly].three.picture.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        const VkDescriptorImageInfo ii = {g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo ii = {three < 100 ? g_smooth : g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorBufferInfo bu = {p.over->buf.buf, 0, VK_WHOLE_SIZE};
         const VkWriteDescriptorSet wr[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
             {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bu}};

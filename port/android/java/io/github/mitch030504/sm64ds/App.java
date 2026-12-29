@@ -58,6 +58,8 @@ final class App {
     static native void mouse(int x, int y, int button, boolean down);
     static native void mouseBy(int x, int y);
     static native void wheel(int steps);
+    /** The 3D this sharp, in percent of the screen each way. */
+    static native void three(int percent);
     static native void away(boolean on);
     static native void quit();
     /** The answer to the order "paste". */

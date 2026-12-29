@@ -58,6 +58,7 @@ final class Controls extends View {
     private int alpha, state;
     private float speed;                                    // of the camera under a finger, 1 as it always was
     private boolean fixed, shakes;                          // the stick stays in its place; a gamepad may shake
+    private int three = 100;
     private boolean padUsed, shownInMenus, edit;
     private Knob chosen;
     private PopupWindow panel;
@@ -81,7 +82,7 @@ final class Controls extends View {
         setContentDescription("The game");
         setFocusable(true); setFocusableInTouchMode(true); setDefaultFocusHighlightEnabled(false);       // a held mouse is only told to the view with the focus
     }
-    private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); for (Knob k : knobs) read(k); }
+    private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); App.three(three = kept.getInt("three", 100)); for (Knob k : knobs) read(k); }
     private void read(Knob k) {
         k.on = kept.getBoolean(k.id + ".on", k.usual); k.scale = kept.getFloat(k.id + ".scale", 1);
         k.ownX = kept.contains(k.id + ".x") ? (Float) kept.getFloat(k.id + ".x", 0) : null; k.ownY = kept.contains(k.id + ".y") ? (Float) kept.getFloat(k.id + ".y", 0) : null;
@@ -372,6 +373,7 @@ final class Controls extends View {
         key(g, "Speed and place", 0x72);
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
         if (Keys.shake(0, 0)) add(g, shakes ? "Rumble off" : "Rumble on", () -> { kept.edit().putBoolean("shakes", shakes = !shakes).apply(); if (shakes) Keys.shake(180, 200); });
+        add(g, "3D resolution: " + three + " %", () -> { kept.edit().putInt("three", three = three > 75 ? 75 : three > 50 ? 50 : 100).apply(); App.three(three); game.say("3D resolution " + three + " %" + (three < 100 ? ": less work for the phone" : "")); });
         add(g, "Buttons, stick, camera speed", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);
