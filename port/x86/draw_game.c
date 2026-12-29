@@ -33,6 +33,7 @@ static u32 g_flat;                                          /* a scene is drawn,
    (HOOK_tick_picture). In the camera's units. */
 enum { ROUND_NEAR = 60, ROUND_FAR = 600 };
 static float g_round = ROUND_FAR;
+#include "speed.h"
 #include "late.h"
 #include "between.h"
 void HOOK_smooth_try(Cpu *c)                                 /* rounds one triangle; 0: it stays as it is */
@@ -398,7 +399,7 @@ void HOOK_tick_picture(Cpu *c)
     if (rate > 0 && rate * (double)period < 0.99e9 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
     while (n > 8) n = (n + 1) / 2;                                            /* a monitor beyond 240 Hz: each picture stays for more than one refresh */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
-    spent_all += spent; cost_all += cost;
+    spent_all += spent; cost_all += cost; speed_tick(spent, cost);
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
     host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);

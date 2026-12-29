@@ -1,7 +1,7 @@
 """port/android/tools/translate.py DEV KIT OUT: on Android: the game for the walk_window.exe in the folder KIT, translated and built in OUT.part; OUT appears when all of it worked.
 DEV is what build/dev.sh packed: usr (clang, lld, Python, capstone), inc, lib, src, spv. DEV/base.id says what the translation is made with: another one, or another walk_window.exe, and the game is made anew.
 DEV/game.id is for our own files: when only those are new, they are built and linked with OUT/base.o, the translated game, in seconds. Goes on where it was stopped. A line "at N of M" for each file done."""
-import os, sys
+import os, sys, threading, time
 
 dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
 part = out + ".part"
@@ -19,25 +19,35 @@ if made(out) == stamp: sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
-from cc import BASE, clang, jobs, lib, link, native, run, src, x86
+from cc import BASE, clang, jobs, lib, link, native, room, run, src, x86
 
 OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STATICLIB"] + ["-I" + d for d in (
     x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")] + getattr(cc, "FLAGS", [])
+
+
+at_work, door = set(), threading.Lock()
 
 
 def build(job):
     path, flags, into = job
     o = into + "/obj/" + os.path.basename(path)[:-2] + ".o"
     if not os.path.exists(o) or os.path.getmtime(o) < os.path.getmtime(path):
-        run(clang + flags + ["-c", path, "-o", o + ".new"])
+        with door:                                                         # other apps want memory too: a compiler less rather than all of them ended by Android
+            while at_work and room() < 600: time.sleep(0.5)
+            at_work.add(o)
+        try: run(clang + flags + ["-c", path, "-o", o + ".new"])
+        finally: at_work.discard(o)
         os.replace(o + ".new", o)
     return o
 
 
 def build_all(todo):
     with ThreadPoolExecutor(jobs) as pool:
-        of = [pool.submit(build, t) for t in todo]
-        for n, _ in enumerate(as_completed(of), 1): print("at %d of %d" % (n, len(todo)), flush=True)
+        of = {pool.submit(build, t): os.path.getsize(t[0]) for t in todo}
+        t0, left, whole = time.time(), sum(of.values()), sum(of.values())
+        for n, o in enumerate(as_completed(of), 1):
+            left -= of[o]; t = time.time() - t0
+            print("at %d of %d" % (n, len(todo)) + (", %d s left" % (t * left / (whole - left)) if t > 15 else ""), flush=True)
     return [o.result() for o in of]
 
 

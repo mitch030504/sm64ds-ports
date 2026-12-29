@@ -240,6 +240,21 @@ static void *game_run(void *x)
     const ssize_t n = f >= 0 ? read(f, env, sizeof env - 1) : -1;
     if (n < 0) { order("end", ""); return NULL; }                   /* nobody asked: Android brought it back by itself */
     close(f); unlink(p);
+    /* the first time, and when the player asks for it, the phone is measured before the game (x86/speed.h): what was wanted waits as when the game starts itself anew (play.c). The file is there from the start of it: whatever happens, it is not done twice */
+    int fresh = 1;
+    for (char *e = env; e < env + n; e += strlen(e) + 1) if (*e == 1 || !strncmp(e, "X86_=", 5)) fresh = 0;       /* an online world, or a test */
+    snprintf(p, sizeof p, "%s/speed", g_in);
+    const int speed = fresh ? open(p, O_WRONLY | O_CREAT | O_EXCL, 0600) : -1;
+    if (speed >= 0) {
+        close(speed);
+        char q[700]; snprintf(p, sizeof p, "%s/run/again.part", g_in); snprintf(q, sizeof q, "%s/run/again", g_in);
+        FILE *a = fopen(p, "w"); const int kept = a && fwrite(env, 1, (size_t)n, a) == (size_t)n; if (a && (fclose(a) || !kept || rename(p, q))) fprintf(stderr, "[app] the game does not start anew by itself\n");
+        snprintf(q, sizeof q, "Z:%s/speedtest.sav", g_in);
+        const char *const set[][2] = {{"SM64DS_SPEED", "1"}, {"SM64DS_LEVEL", "6"}, {"SM64DS_SAVE_PATH", q}, {"SM64DS_VOLUME", "0"}, {"SM64DS_MODS", "0"}, {"SM64DS_SMOOTH_MOTION", "1"}, {"SM64DS_ANTI_ALIASING", "1"}, {"SM64DS_3D", "100"}};
+        for (size_t i = 0; i < sizeof set / sizeof *set; ++i) setenv(set[i][0], set[i][1], 0);
+        for (char *e = env; e < env + n; e += strlen(e) + 1) if (!strncmp(e, "SM64DS_LOG=", 11) || !strncmp(e, "SM64DS_SCREEN=", 14) || !strncmp(e, "SM64DS_KIT=", 11)) putenv(e);       /* not the sign-in */
+        order("say ", "Measuring how fast this phone is. Only once, about 20 seconds.");
+    } else
     for (char *e = env; e < env + n; e += strlen(e) + 1) { if (*e == 1 && args < 64) more[args++] = e + 1; else if (strchr(e, '=')) putenv(e); }
     common();
     snprintf(p, sizeof p, "%s/run/out", g_in);
@@ -259,8 +274,8 @@ static volatile int g_drawn;                                       /* the launch
 
 static int have(const char *dir, const char *name) { char p[700]; snprintf(p, sizeof p, "%s/%s", dir, name); return !access(p, R_OK); }
 
-/* how far the compiler or the download is: the log's last line "at N of M" */
-static int percent(void)
+/* how far the compiler or the download is: the log's last line "at N of M", and perhaps ", N s left" */
+static int percent(int *left)
 {
     char p[600], b[200] = "";
     int at, of, r = -1;                                    /* nothing to count yet: the bar just moves */
@@ -268,7 +283,7 @@ static int percent(void)
     const int f = open(p, O_RDONLY);
     if (f < 0) return -1;
     const off_t n = lseek(f, 0, SEEK_END);
-    if (pread(f, b, sizeof b - 1, n > 199 ? n - 199 : 0) > 0) for (char *s = b; (s = strstr(s, "at ")); s += 3) if (sscanf(s, "at %d of %d", &at, &of) == 2 && of > 0) r = 100 * at / of;
+    if (pread(f, b, sizeof b - 1, n > 199 ? n - 199 : 0) > 0) for (char *s = b; (s = strstr(s, "at ")); s += 3) if ((*left = -1, sscanf(s, "at %d of %d, %d s left", &at, &of, left)) >= 2 && of > 0) r = 100 * at / of;
     close(f);
     return r;
 }
@@ -446,8 +461,15 @@ static jstring orders(JNIEnv *e, jclass c)
     for (char *p = s; *p; ++p) if (*p & 0x80) *p = '?';              /* JNI wants its own kind of UTF-8; addresses and paths are plain */
     return any ? (*e)->NewStringUTF(e, s) : NULL;
 }
-static jstring said(JNIEnv *e, jclass c) { (void)c; char s[600]; pthread_mutex_lock(&g_lock); snprintf(s, sizeof s, "%s", g_work.say); pthread_mutex_unlock(&g_lock); return (*e)->NewStringUTF(e, s); }
-static jint far(JNIEnv *e, jclass c) { (void)e; (void)c; pthread_mutex_lock(&g_lock); const int p = g_work.percent; pthread_mutex_unlock(&g_lock); return p >= 0 ? percent() : p; }
+static jstring said(JNIEnv *e, jclass c)
+{
+    (void)c;
+    char s[700]; int left = -1;
+    pthread_mutex_lock(&g_lock); snprintf(s, sizeof s, "%s", g_work.say); const int p = g_work.percent; pthread_mutex_unlock(&g_lock);
+    if (p >= 0 && percent(&left) >= 0 && left >= 0) { const size_t n = strlen(s); snprintf(s + n, sizeof s - n, left < 90 ? "\nAbout a minute left." : "\nAbout %d minutes left.", (left + 30) / 60); }
+    return (*e)->NewStringUTF(e, s);
+}
+static jint far(JNIEnv *e, jclass c) { (void)e; (void)c; pthread_mutex_lock(&g_lock); const int p = g_work.percent; pthread_mutex_unlock(&g_lock); int left; return p >= 0 ? percent(&left) : p; }
 /* the launcher's picture. 0: none yet, 1: as before, 2: a new one is in the bitmap */
 static jint picture(JNIEnv *e, jclass c, jobject bitmap)
 {

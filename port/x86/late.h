@@ -9,7 +9,7 @@ static int undrawn_cmd(u32 cmd) { return g_late.now && ((cmd >= 0x20 && cmd <= 0
 void HOOK_actor_begin(Cpu *c)                               /* a step begins */
 {
     static int on = -1; if (on < 0) { const char *e = getenv("SM64DS_KEEP_SPEED"); on = e && *e ? atoi(e) : 1; }
-    ++g_step;
+    ++g_step; speed_step();
     enum { LEN = 333000, SLEW = 10000 };                    /* a step, in 100 ns; the program moves its clock by less than that to stay with the screen's refreshes */
     const i64 began = (i64)L64(AT_pace_next); i64 late = began - g_late.began - LEN;
     int owed = 0;
