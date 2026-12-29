@@ -28,7 +28,7 @@ clang = [zig, "cc"] + TARGET + ["-g0", "-fomit-frame-pointer", "-fno-stack-prote
 LD = [zig, "ar", "--format=darwin", "rcs"]                                 # there is no `ld -r` for Apple's files: base.o is an archive
 GAME = "-fPIC -std=gnu11 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -O2 -w".split()                          # as build-lib.sh
 BASE = GAME                                                                # no mod changes a function there
-FLAGS = ["-Wno-everything", "-I" + dev + "/inc"]
+FLAGS = ["-Wno-everything", "-I" + dev + "/inc", "-I" + src + "/ios/sdl"]                      # ios/sdl: in the AppImage, android/native/sdl, which the Linux game must not find
 FILES = ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host clip picture gx_vk driver moves second testaid".split()]
 
 

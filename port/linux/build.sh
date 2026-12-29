@@ -55,7 +55,7 @@ cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_li
 for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done
 # ---- for an iPhone (start.py, iphone): our app, which only a Mac can build (.github/workflows/ios-app.yml), when it is in dl/, and what makes the game for it
 if [ -e "$D/SM64DS-iphone.ipa" ]; then
-    mkdir -p "$d/ios" "$d/src/port/ios/tools"; cp "$D/SM64DS-iphone.ipa" "$d/ios/"; cp "$port"/ios/tools/{cc,ipa}.py "$port/android/tools/translate.py" "$d/src/port/ios/tools/"
+    mkdir -p "$d/ios" "$d/src/port/ios/tools"; cp "$D/SM64DS-iphone.ipa" "$d/ios/"; cp "$port"/ios/tools/{cc,ipa}.py "$port/android/tools/translate.py" "$d/src/port/ios/tools/"; cp -r "$port/android/native/sdl" "$d/src/port/ios/"
     ln -s ../spv "$d/ios/spv"; "$d/python/bin/python3" -B "$d/src/port/ios/tools/cc.py"                          # ios/ is translate.py's DEV; this makes ios/cpu.h
 fi
 "$d/python/bin/python3" -m compileall -q "$d/python/lib/python3.13" "$d/src/port" > /dev/null || true
