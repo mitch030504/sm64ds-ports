@@ -253,6 +253,7 @@ void HOOK_smooth_try(Cpu *c)                                 /* rounds one trian
     }
     ORIG_smooth_try(c);
 }
+void HOOK_mods_multiplayer(Cpu *c) { ORIG_mods_multiplayer(c); if (c->eax && far_awake(c)) c->eax = 0; }
 void HOOK_smooth_grid(Cpu *c) { if (vr()) S32(AT_smooth_defer, 0); ORIG_smooth_grid(c); }        /* never kept whole for the program's own graphics card */
 void HOOK_smooth_grid_cpu(Cpu *c)
 {

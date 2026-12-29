@@ -283,4 +283,8 @@ void HOOK_snap_job(Cpu *c)                                  /* {to, from}, first
 }
 /* Every actor asks this at every tick, and the program looks through all of the environment for it */
 static int g_mods_known; static u32 g_mods_play;
-void HOOK_mods_multiplayer(Cpu *c) { if (!g_mods_known) { ORIG_mods_multiplayer(c); g_mods_play = c->eax; g_mods_known = 1; return; } BACKTO(g_mods_play); }
+void HOOK_mods_multiplayer(Cpu *c)
+{
+    if (!g_mods_known) { ORIG_mods_multiplayer(c); g_mods_play = c->eax; g_mods_known = 1; } else c->esp += 4;
+    c->eax = g_mods_play && !far_awake(c) ? g_mods_play : 0;
+}

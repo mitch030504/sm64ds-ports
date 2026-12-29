@@ -160,6 +160,24 @@ void HOOK_cand_sort(Cpu *c)                                  /* first, last, how
     DONE(0);
 }
 
+/* The draw distance also lets actors move further away, but with others in the session the program leaves the far ones asleep. In Adventure Online and in a party every console has
+   its own enemies: nothing speaks against it there. In co-op each actor has a console that leads it, the nearest player's, and only that one sends where it is: it may let it move, the
+   others get it as ever. In VS all have to reckon the same: as it was. */
+static Cpu *g_wakes; static u32 g_wakes_actor;
+void HOOK_before_behavior(Cpu *c) { g_wakes_actor = c->ecx; g_wakes = c; ORIG_before_behavior(c); g_wakes = NULL; }
+static int says(Cpu *c, u32 f) { static const u32 none[2]; return (x86_call(c, f, 2, none) & 0xFF) != 0; }
+int far_awake(Cpu *c)                                        /* the program asks whether others play, for this actor: is it one to answer no for? */
+{
+    if (g_wakes != c) return 0;
+    int yes = says(c, AT_hub_on) && !says(c, AT_hub_vs);
+    if (yes && says(c, AT_coop_on)) {
+        const u32 slot = L16(g_wakes_actor + 0xCE), at = AT_move_slot + 0x7C * slot;
+        yes = slot < 512 && says(c, AT_coop_key) && L32(at) == g_wakes_actor && L32(at + 12) == L32(AT_move_me);
+    }
+    S32(AT_wake_said, !yes);                                 /* or it logs every change between two actors */
+    return yes;
+}
+
 /* ---- exceptions */
 void eh_go(Cpu *c) { icall(c, c->go); }
 void eh_jump(Cpu *c, u32 to)

@@ -39,6 +39,7 @@ u32 win_error(u32 e);                                    /* SetLastError; answer
 typedef struct Thread Thread;
 Cpu *win_cpu(void);
 u64 win_now(void);                                       /* 100 ns since the start */
+int far_awake(Cpu *c);                    /* cpu.c, for HOOK_mods_multiplayer */
 void win_core(int first);                /* the calling thread: on the cores from there to 7 */
 u64 win_ticks(u64 ns);                                   /* the same of a time on CLOCK_MONOTONIC */
 extern void (*win_end)(void);                            /* what is to be put away before the program ends */

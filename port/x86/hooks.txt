@@ -99,6 +99,15 @@ data low_border ?g_compose_border@ntr@@3HA
 hook snap_job ?ip_snap_job@@YAXPAXHH@Z
 data wide ?active_w@ntr@@3HA
 hook mods_multiplayer _port_mods_multiplayer
+# far actors move with others in the session too (cpu.c)
+hook before_behavior ?BeforeBehavior@dActor_c@@UAEHXZ
+data hub_on ?comms_hub_active@port@@YA_NXZ
+data hub_vs ?comms_hub_arena@port@@YA_NXZ
+data coop_on ?coop_world_active@port@@YA_NXZ
+data coop_key ?coop_group_key@port@@YA_NPAH0@Z
+data move_me ?g_my@?A0xe0588d7d@port@@3HA
+data move_slot ?g_slot@?A0xe0588d7d@port@@3PAUSlot@12@A
+data wake_said ?said@?1??HostUpdateWidened@@YAHPAUdActor_c@@@Z@4HA
 # the DS's lower screen, for a device that has two (two.h)
 hook low_frame _hal_sub_screen_present
 hook low_decor ?hal_sub_panel_decor@?A0xe42feece@@YAXPAIHH@Z
