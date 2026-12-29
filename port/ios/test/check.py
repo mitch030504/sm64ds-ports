@@ -1,11 +1,11 @@
 """port/ios/test/check.py SAVE: did our test program (own.c), in the app, hear what touch.txt does? SAVE: its folder save. Things have to come in this order."""
-import re, sys
+import os, re, sys
 d = sys.argv[1]
 read = lambda n: open(d + "/" + n, errors="replace").read()
 print(read("own.txt")); bad = [] if "own: ok" in read("own.txt") else ["own.txt: the program's own checks"]
 text = read("now.txt"); print(text); now = dict(re.findall(r"(\w+) (\d+)", text)); w, h = map(int, re.search(r"size (\d+) (\d+)", text).groups())
 if int(now["pictures"]) < 600 or w < h: bad.append("now.txt: few pictures, or the size is wrong")
-if int(now["sounds"]) < 100: bad.append("now.txt: the sound does not run")
+if int(now["sounds"]) < 100 and not os.environ.get("NO_SOUND"): bad.append("now.txt: the sound does not run")
 log = [{k: int(v) for k, v in re.findall(r"(\w+) (-?\d+)", l)} for l in read("log.txt").splitlines()]
 near = lambda v, part, of: abs(v - part * of) < 0.02 * of
 steps = [("the stylus comes down in the middle", lambda l, o: l["held"] and near(l["x"], .5, w) and near(l["y"], .5, h)), ("it is drawn along", lambda l, o: l["held"] and near(l["x"], .6, w) and near(l["y"], .6, h)), ("it goes", lambda l, o: not l["held"]),

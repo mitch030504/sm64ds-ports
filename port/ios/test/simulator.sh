@@ -1,5 +1,5 @@
 #!/bin/bash
-# port/ios/test/simulator.sh: on a Mac with an Apple chip: simulator.tar (the app) and own/ (test/lib.py's), both here in the current folder, run in Apple's simulator. Pictures, logs and what our program heard: seen/.
+# [NO_SOUND=1] port/ios/test/simulator.sh: on a Mac with an Apple chip: simulator.tar (the app) and own/ (test/lib.py's), both here in the current folder, run in Apple's simulator. Pictures, logs and what our program heard: seen/.
 set -exo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 app=io.github.mitch030504.sm64ds; mkdir -p seen; tar xf simulator.tar; a=simulator/SM64DS.app
@@ -7,7 +7,7 @@ id=$(xcrun simctl list devices available -j | python3 -c 'import json, re, sys; 
 xcrun simctl list devices available | grep "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
 codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
 mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib $a
-xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; t0=$SECONDS
+xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"; t0=$SECONDS
 after() {                                                  # also when a step fails
     set +e; cp -r "$d/save" "$d/last-game.log" seen/
     pgrep -x SM64DS > /dev/null || { echo "THE APP IS GONE"; sleep 15; }                     # its report takes a while

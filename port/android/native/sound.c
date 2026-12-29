@@ -52,6 +52,9 @@ static int make(struct Dev *d)
     const AURenderCallbackStruct from = {data, d};
     const AudioComponent c = AudioComponentFindNext(NULL, &what);
     d->lost = 0;
+#if TARGET_OS_SIMULATOR
+    if (getenv("NO_SOUND")) return SDL_SetError("no sound in this test");        /* some rented Macs: iOS ends any app there that opens it */
+#endif
     if (!c || AudioComponentInstanceNew(c, &d->s)) { d->s = NULL; return SDL_SetError("no sound device"); }
     OSStatus r = AudioUnitSetProperty(d->s, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &form, sizeof form);
     if (!r) r = AudioUnitSetProperty(d->s, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &from, sizeof from);
