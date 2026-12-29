@@ -1,5 +1,5 @@
 """port/ios/test/lib.py DEV OWN OUT: game.dylib of our own test program (own.sh OWN), with the same compiler and the same C as the game's. DEV is made here: what port/ios/tools/cc.py expects around it. IOS=simulator: for Apple's.
-Also OUT/needs.txt: what the library looks for in the app. Needs ziglang (pip), ld64.lld, llvm-nm, glslc, and the headers of curl, OpenSSL and Vulkan in DEV/inc."""
+Also OUT/needs.txt: what the library looks for in the app. Needs ziglang (pip), llvm-nm, glslc, and the headers of curl, OpenSSL and Vulkan in DEV/inc."""
 import os, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 import ziglang
