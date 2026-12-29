@@ -52,7 +52,7 @@ printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/l
 # ---- ours
 cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c clip.c)
 cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_linux/vk.h" "$d/src/port/wasm/host_linux/"; cp "$port"/linux/*.{c,h,py} "$d/src/port/linux/"; cp "$port"/linux/tools/cc.py "$port"/android/tools/{fetch,translate,mod}.py "$d/src/port/linux/tools/"
-for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done
+for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o "$d/spv/gx_z.frag.inc" "$port/android/native/gx.frag"
 "$d/python/bin/python3" -m compileall -q "$d/python/lib/python3.13" "$d/src/port" > /dev/null || true
 # base.id: what the translated game is made with; game.id: our own files in it (translate.py); id: what the launcher is fitted with
 id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }

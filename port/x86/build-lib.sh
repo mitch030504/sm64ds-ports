@@ -7,7 +7,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$1"; O=${2:--O2}; X=${X:-}; S=${S:-}; P=${P:-headset}; mkdir -p obj spv
 H="-D_GNU_SOURCE=1 -I$here -I$here/host -Ispv -I$here/../third_party/stb $(pkg-config --cflags sdl2)"
 if [ "$P" != headset ]; then
-  n=$here/../android/native; H="-I$n $H"; vk=1.1; shaders="$n/gx.vert: $n/gx.frag: $n/full.vert: $n/compose.frag:"
+  n=$here/../android/native; H="-I$n $H"; vk=1.1; shaders="$n/gx.vert: $n/gx.frag: $n/gx.frag:_z $n/full.vert: $n/compose.frag:"
   parts="$here/draw_game.c $n/host.c $n/picture.c $n/gx_vk.c $n/driver.c $n/moves.c $n/second.c $n/testaid.c"
   clip=clip; [ "$P" = phone ] || { clip=; parts="$parts $here/../linux/window.c"; H="-DHOST_WINDOW $H"; }
 else
@@ -23,7 +23,7 @@ F="-fPIC -std=gnu11 -fsemantic-interposition -fwrapv -fno-strict-aliasing -ffp-c
   echo 'rule exe'; echo " command = \$cc $S -rdynamic -o \$out \$in -lm -lpthread -ldl -lvulkan -lcurl -lcrypto -lX11 $(pkg-config --libs sdl2)"; echo ' description = $out'
   o=; for s in x[0-9]*.c table.c; do echo "build obj/${s%.c}.o: c $s"; echo " o = $O -w -fpatchable-function-entry=4"; o="$o obj/${s%.c}.o"; done
   echo 'rule spv'; echo " command = glslc --target-env=vulkan$vk -O -mfmt=c \$d -MD -MF \$out.d -o \$out \$in"; echo ' depfile = $out.d'
-  v=; for s in $shaders; do t=$(basename "${s%:*}"); i=${t%.*}${s##*:}.${t##*.}.inc; echo "build spv/$i: spv ${s%:*}"; [ -z "${s##*:}" ] || echo ' d = -DVR'; v="$v spv/$i"; done
+  v=; for s in $shaders; do t=$(basename "${s%:*}"); i=${t%.*}${s##*:}.${t##*.}.inc; echo "build spv/$i: spv ${s%:*}"; [ -z "${s##*:}" ] || { d=${s##*:_}; echo " d = -D${d^^}"; }; v="$v spv/$i"; done
   h=; for s in $parts; do i=$(basename "$s" .c); echo "build obj/$i.o: c $s ||$v"; echo " o = -O2 -g -Wall -Wno-unused-parameter $H $S"; h="$h obj/$i.o"; done
   for s in cpu testlib win win_file win_ui win_net mods $clip; do echo "build obj/$s.o: c $here/$s.c"; echo " o = -O2 -g -Wall -Wextra -Wno-format-truncation $X $S"; done
   echo "build test.so: so$o obj/cpu.o obj/testlib.o"; echo "build walk_window: exe$o obj/cpu.o obj/win.o obj/win_file.o obj/win_ui.o obj/win_net.o obj/mods.o${clip:+ obj/clip.o}$h"; echo "default test.so walk_window"; } > build.ninja
