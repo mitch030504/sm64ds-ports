@@ -6,13 +6,14 @@
 enum { SPEED_FROM = 240, SPEED_TO = 540 };                  /* steps: until then A is pressed, what the level says first holds the game up */
 static struct { int on, n, ticks; double step, between; } g_speed = {.on = -1};
 typedef struct { int smooth, soft, three; } Suits;
-/* A step has 33.3 ms for itself and at least one picture between, and a phone gets slower when it is warm: a fifth stays free. The chip has 16.7 ms a picture at 60 a second. Up to there its
+/* Smooth motion takes as many pictures between as there is time for (draw_game.c): it is only in the way where not even one fits into the 33.3 ms of a step. The first PLAY comes right after the
+   game was prepared, so the phone is as warm as it gets: nothing is added for that (Oppo Find X9 Pro, hot: 23.8 and 3.5 ms, and it has time for several). The chip has 16.7 ms a picture at 60 a second. Up to there its
    time says nothing: every phone lowers the chip's clock until it is busy four fifths of the time (S25 Edge: 100 % of the 3D 1100 MHz, 50 % 389 MHz, both 7 to 8 ms). Only beyond is it too slow.
    shortcut: what each setting saves is reckoned, not measured on a slow phone; the first one's numbers (DRIVERS.md 6) correct it */
 static Suits speed_suits(double step, double between, double chip)
 {
     Suits s = {1, 1, 100};
-    if (step + between > 27) s.smooth = 0;
+    if (step + between > 33.3) s.smooth = 0;
     if (chip > 15.5) {
         s.soft = 0; chip *= 0.67;
         if (chip > 13) { s.three = 75; chip *= 0.6; }
