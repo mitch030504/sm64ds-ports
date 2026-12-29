@@ -139,7 +139,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
         if (self->w != wide || self->h != high) g_game.surface(NULL, self->w, self->h);
         keys_pads(self->controls);
 #if TARGET_OS_SIMULATOR
-        [(id)self->controls performSelector:NSSelectorFromString(@"script")];
+        [self->controls script];
 #endif
         self->beat = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
         self->beat.preferredFrameRateRange = CAFrameRateRangeMake(30, hz, hz);        // the screen follows it: the game's own pictures come as fast

@@ -90,7 +90,11 @@ static int make(struct Dev *d)
 }
 #endif
 /* the microphone, once the player has said yes: a device that hears nothing until then. shortcut: nobody asks yet (host_may_hear), Tango has switched voice chat off since 1.3 */
+#ifdef __APPLE__
+static int (*const host_may_hear)(int ask) = NULL;                                   /* no microphone there */
+#else
 __attribute__((weak)) int host_may_hear(int ask);
+#endif
 static pthread_mutex_t g_mic = PTHREAD_MUTEX_INITIALIZER;
 static int g_ask;                            /* which opening the question is for */
 static void *hear(void *x)

@@ -1,4 +1,4 @@
-"""port/ios/tools/ipa.py SHELL.ipa GAME KIT OUT.ipa: puts the game that tools/cc.py made (the folder GAME) and its files (KIT, the game's folder) into the app. Not signed: Sideloadly, AltStore and the like do that with the player's own Apple ID.
+"""port/ios/tools/ipa.py SHELL.ipa GAME KIT OUT.ipa: puts the game that tools/cc.py made (the folder GAME) and its files (KIT, the game's folder) into the app. Not signed: iloader, Sideloadly and the like do that with the player's own Apple ID.
 OUT has the player's game in it: it is for their own phone, not to be passed on. ipa.py --test: checks itself."""
 import os, sys, zipfile
 OWN = {"account.dat", "lobby_install.txt", "install_id.txt"}               # who this computer is for Tango's server: the phone is another one

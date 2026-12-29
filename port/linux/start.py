@@ -82,7 +82,7 @@ def iphone(say, rom=None):
     tool(say, "Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
     subprocess.run(["rm", "-rf", cache + "/zig"])
     tool(say, "Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
-    return "Your app is ready: %s\n\nInstall it from a computer with Sideloadly or a similar program and your own Apple ID. The game is in it: keep the file to yourself." % new
+    return "Your app is ready: %s\n\nInstall it on your iPhone or iPad with iloader (iloader.app) and your own Apple ID. The game is in it: keep the file to yourself." % new
 
 
 def european(p):

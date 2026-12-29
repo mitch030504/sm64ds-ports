@@ -21,6 +21,9 @@ void app_tap(int vk);                                    /* a key, down and up *
 - (void)pad:(BOOL)used;                                  /* a gamepad takes over, or is gone */
 - (void)more;                                            /* the panel behind the three lines */
 - (void)say:(NSString *)s;
+#if TARGET_OS_SIMULATOR
+- (void)script;                                          /* touch.txt instead of fingers */
+#endif
 @end
 
 /* keys.m */
