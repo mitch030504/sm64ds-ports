@@ -53,7 +53,7 @@ void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_sce
 /* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
    online picture off the chip, and then there is none between two ticks */
 void HOOK_other_pair(Cpu *c) { S8(A(2) + 0x14, 0); BACKTO(0); }
-void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) tick_ends(); ORIG_gx_render(c); }
+void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) { lists_say(); tick_ends(); } ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
 enum { KEEP_RETIRED = 512, SPARE = 384 };                    /* in g_at: textures that are gone, room for a call */
