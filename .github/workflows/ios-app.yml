@@ -36,10 +36,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: own, path: out, if-no-files-found: error, retention-days: 3}
 
-  mac:
+  build:                                                    # an Intel Mac can build it, and there is one free sooner
     needs: linux
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -53,11 +53,26 @@ jobs:
           echo "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276  MoltenVK-all.tar" | shasum -a 256 -c; tar xf MoltenVK-all.tar
           xcodebuild -version; time port/ios/build.sh net net; port/ios/build.sh shell out own/device/needs.txt net MoltenVK
           python3 port/ios/tools/ipa.py out/SM64DS-iphone.ipa own/device own/own/kit out/own.ipa; ls -lR out
+          tar cf simulator.tar -C out simulator
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: app, path: out/*.ipa, retention-days: 14}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: simulator, path: simulator.tar, retention-days: 3}
+
+  mac:                                                      # the picture needs an Apple chip
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: own, path: own}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: simulator}
       - name: Run in the simulator
         run: |
-          set -x; app=io.github.mitch030504.sm64ds; mkdir -p seen; a=out/simulator/SM64DS.app
+          set -x; app=io.github.mitch030504.sm64ds; mkdir -p seen out; tar xf simulator.tar -C out; a=out/simulator/SM64DS.app
           id=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print([d["udid"] for r, l in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
           codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
