@@ -32,7 +32,7 @@ app)
 # ---- the app for the game (app.m): it has nothing of the game either
 net)                                                            # net OUT: curl and OpenSSL for both, in OUT/iphoneos and OUT/iphonesimulator; sources and versions as port/linux/build.sh
     mkdir -p "$2"; cd "$2"; O=$PWD; j=$(sysctl -n hw.ncpu)
-    get() { [ -e "$1" ] || { read -r _ sum url <<< "$(grep "^get $1 " "$port/linux/build.sh")"; curl -sSfL --retry 3 -o "$1.part" "$url"; echo "$sum  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
+    get() { [ -e "$1" ] || { read -r _ _ sum url _ <<< "$(grep "^get $1 " "$port/linux/build.sh")"; curl -sSfL --retry 3 -o "$1.part" "$url"; echo "$sum  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
     get openssl.tar.gz; get curl.tar.xz
     for k in iphoneos:ios64-xcrun iphonesimulator:iossimulator-arm64-xcrun; do IFS=: read -r sdk target <<< "$k"; n=$O/$sdk; v=-mios-version-min=$min; [ $sdk = iphoneos ] || v=-mios-simulator-version-min=$min; [ ! -e "$n/lib/libcurl.a" ] || continue
         (mkdir -p "$O/src/$sdk/o" "$O/src/$sdk/c"; tar -xf openssl.tar.gz -C "$O/src/$sdk/o" --strip-components 1; tar -xf curl.tar.xz -C "$O/src/$sdk/c" --strip-components 1
