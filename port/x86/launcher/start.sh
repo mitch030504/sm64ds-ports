@@ -4,6 +4,9 @@
 umask 077
 src=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); root=${SM64DS_VR_ROOT:-$(cd "$src/../../.." && pwd)}; kit=$root/kit; here=$src/launcher
 export SM64DS_VR_ROOT=$root PYTHON=${PYTHON:-$root/python/bin/python3} OPENXR_INCLUDE=${OPENXR_INCLUDE:-$src/third_party/openxr}
+# a newer version of ours that the launcher fetched (hook/NewRelease.cs): its AppRun installs it and comes back here. Moved first: tried once only
+newer() { [ ! -f "$root/cache/update.AppImage" ] || { mv "$root/cache/update.AppImage" "$root/cache/updating.AppImage" && exec "$root/cache/updating.AppImage" "$@"; }; }
+[ "$1" = prepare ] || { rm -f "$root/cache/restart"; newer "$@"; }
 [ "$1" = prepare ] || [ -n "$SM64DS_SCREEN" ] || exec "$here/screen.sh" "$0" "$@"                   # the launcher on a screen in the headset
 av="libavformat libavcodec libavutil libswresample"
 sum() { sha256sum "$1" | cut -c1-16; }
@@ -43,7 +46,8 @@ while :; do
     "$PYTHON" -I "$here/settings.py" "$kit"                                  # an update brings Tango's launcher_config.json back
     was=$(sum "$kit/SM64DSLauncher.exe")$(sum "$kit/walk_window.exe")
     chip=(); [ ! -d "$SM64DS_SCREEN" ] || chip=(LIBGL_KOPPER_DRI2=1 MESA_LOADER_DRIVER_OVERRIDE=zink MESA_VK_WSI_DEBUG=sw DISABLE_GAMESCOPE_WSI=1)      # hook/StartupHook.cs, DrawOnChip
-    env "${chip[@]}" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$root/launcher" DOTNET_ROOT="$root/dotnet" DOTNET_STARTUP_HOOKS="$here/hook.dll${DOTNET_STARTUP_HOOKS:+:$DOTNET_STARTUP_HOOKS}" DOTNET_CLI_TELEMETRY_OPTOUT=1 SM64DS_KIT="$kit" \
+    env "${chip[@]}" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$root/launcher" DOTNET_ROOT="$root/dotnet" DOTNET_STARTUP_HOOKS="$here/hook.dll${DOTNET_STARTUP_HOOKS:+:$DOTNET_STARTUP_HOOKS}" DOTNET_CLI_TELEMETRY_OPTOUT=1 SM64DS_KIT="$kit" SM64DS_OURS="$(cat "$root/installed" 2> /dev/null) SM64DS-VR-aarch64.AppImage" \
         "$root/dotnet/dotnet" "$root/launcher/SM64DSLauncher.Ava.dll" "$@"
-    rc=$?; [ "$was" != "$(sum "$kit/SM64DSLauncher.exe")$(sum "$kit/walk_window.exe")" ] || exit $rc       # updated: the same again with the new version
+    rc=$?; [ ! -e "$root/cache/restart" ] || { [ ! -d "$SM64DS_SCREEN" ] || exit 0; exec env -u SM64DS_SCREEN "$0" "$@"; }        # screen.sh ends first and does the same
+    [ "$was" != "$(sum "$kit/SM64DSLauncher.exe")$(sum "$kit/walk_window.exe")" ] || exit $rc       # updated: the same again with the new version
 done

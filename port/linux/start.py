@@ -194,11 +194,15 @@ def main(args):
         return 0
     env = {**os.environ, "SM64DS_DEV": dev, "SM64DS_KIT": kit, "SM64DS_ASSET_ROOT": "Z:" + kit, "DOTNET_ROOT": dev + "/dotnet", "DOTNET_STARTUP_HOOKS": hook, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1",
            "LD_LIBRARY_PATH": launcher + ":" + dev + "/lib", "SM64DS_REPORTS": downloads(), "SM64DS_SHORTCUTS": dev + "/bin/shortcuts", "SM64DS_SAVES": dev + "/bin/saves", "SM64DS_SCREEN_HZ": str(fastest())}
+    me, again = os.environ.get("APPIMAGE"), cache + "/restart"
+    if me: env["SM64DS_OURS"] = read(dev + "/version").strip() + " SM64DS-linux-x86_64.AppImage"       # the launcher looks for a newer one, and puts it in this one's place: x86/launcher/hook/NewRelease.cs
+    if os.path.exists(again): os.remove(again)
     while True:
         if not ready() and not window(): return 1
         settings()
         was = stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe")
         rc = subprocess.run([dev + "/dotnet/dotnet", launcher + "/SM64DSLauncher.Ava.dll", *args], env=env).returncode
+        if me and os.path.exists(again): os.execv(me, [me, *args])
         if was == stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe"): return rc      # updated: the same again with the new version
 
 

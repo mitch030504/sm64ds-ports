@@ -287,6 +287,8 @@ static pid_t launcher_start(void)
     snprintf(env[6], 800, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"); snprintf(env[7], 800, "DOTNET_OPENSSL_VERSION_OVERRIDE=3"); snprintf(env[8], 800, "SSL_CERT_FILE=%s/trusted.pem", g_in);
     snprintf(env[9], 800, "%s/bin/dn", d); snprintf(env[10], 800, "%s/dotnet", d); snprintf(env[11], 800, "%s/launcher.log", g_out);
     snprintf(env[12], 800, "SM64DS_VR_ROOT=%s", g_out);            /* where F6 leaves its reports: StartupHook.cs */
+    AAsset *const v = AAssetManager_open(g_activity->assetManager, "version", AASSET_MODE_BUFFER);        /* the launcher looks for a newer one: NewRelease.cs */
+    if (v) { char ours[60]; snprintf(ours, sizeof ours, "%.*s SM64DS-VR-quest.apk", (int)AAsset_getLength(v), (const char *)AAsset_getBuffer(v)); setenv("SM64DS_OURS", ours, 1); AAsset_close(v); }
     mkdir(env[1] + 5, 0700);
     char pc[900]; snprintf(pc, sizeof pc, "%s/from the PC", env[1] + 5);
     if (symlink(g_out, pc) && errno != EEXIST) SAY("%s: %s", pc, strerror(errno));      /* "Add a mod file": the folder a PC can reach */
@@ -393,7 +395,7 @@ static void *launcher_run(void *x)
             if (g_panel.step(first && !drawn(p) ? "Tango's launcher starts" : (first = 0, NULL), -1)) { kill(child, SIGTERM); usleep(300000); _exit(0); }
             snprintf(p, sizeof p, "%s/open", dir);
             FILE *f = fopen(p, "r");
-            if (f) { if (fgets(url, sizeof url, f)) intent(NULL, url); fclose(f); unlink(p); }
+            if (f) { if (fgets(url, sizeof url, f)) { if (!strcmp(url, "update")) intent("io.github.mitch030504.sm64ds.Install", NULL); else intent(NULL, url); } fclose(f); unlink(p); }
             snprintf(p, sizeof p, "%s/play", dir);
             if (access(p, F_OK)) continue;
             /* the game: it gets the headset, and this waits */

@@ -3,6 +3,7 @@ package io.github.mitch030504.sm64ds;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.Point;
@@ -10,6 +11,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.FileObserver;
 import android.provider.MediaStore;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.View;
@@ -72,6 +76,8 @@ final class App {
         a.getWindowManager().getDefaultDisplay().getRealSize(p);
         float hz = 0;
         for (Display.Mode m : a.getWindowManager().getDefaultDisplay().getSupportedModes()) hz = Math.max(hz, m.getRefreshRate());
+        try { Os.setenv("SM64DS_OURS", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + " SM64DS-android.apk", true); }        // the launcher looks for a newer one: NewRelease.cs
+        catch (ErrnoException | PackageManager.NameNotFoundException e) { Log.e("sm64ds", "version", e); }
         begin(a.getAssets(), String.valueOf(a.getExternalFilesDir(null)), a.getFilesDir().getPath(), a.getApplicationInfo().nativeLibraryDir, p.x, p.y, Math.round(hz), game);
     }
 

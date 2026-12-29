@@ -16,6 +16,9 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 2. The device translates the **game** in it, `walk_window.exe`, from a Windows program into one for its own processor. The drawing for VR or the phone is built in.
 3. Tango's launcher is not translated. It runs as it is, with small stand-ins for the parts of Windows it asks for.
 
+**New versions.** When the launcher starts, it looks at this repository's releases on GitHub and says when there is a newer one: Update, What's new, or Later. Update fetches it, checks its checksum and installs it;
+on Android and the Quest, Android itself asks once more. Nothing is sent but the question. It is off when automatic updates are off in the launcher's settings. Version 0.4.4 and older cannot do this yet: fetch the next one by hand.
+
 This is not a project of Tango's or Nintendo's. Please report problems here and not to Tango.
 
 ## On the Steam Frame
@@ -58,7 +61,7 @@ port/x86/launcher/install.sh ~/Downloads/your-game.nds
 On the first start the launcher asks if it may send reports to Tango. Please choose **Don't send**: a fault in this version is most likely ours.
 
 The launcher also fetches updates of the game. The headset then translates the new game (about four minutes). An update of Tango's can break the
-VR part until this repository has been adapted to it. To update the VR part, open the AppImage of a newer version.
+VR part until this repository has been adapted to it. To update the VR part, say Update when the launcher offers it, or open the AppImage of a newer version.
 
 To remove it, run `~/sm64ds-vr/src/port/x86/launcher/add-to-menu.sh remove` if you made shortcuts, then delete `~/sm64ds-vr` and the entry in Steam. Your saves are in `~/sm64ds-vr/kit/save`.
 
