@@ -135,7 +135,7 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 ## iPhone and iPad: only a test
 
-There is no game for these yet. `SM64DS-iphone-TEST.ipa` in the [releases](https://github.com/mitch030504/sm64ds-ports/releases) is a small app that shows turning cubes and finds out what the game would get on a real device: enough memory addresses, its graphics, its speed. So far it has only run in Apple's simulator.
+There is no game for these yet. `SM64DS-iphone-TEST.ipa` in the [releases](https://github.com/mitch030504/sm64ds-ports/releases) is a small app that shows turning cubes and finds out what the game would get on a real device: enough memory addresses, its graphics, its speed. On a rented iPhone 12 and iPhone 15 (iOS 17) it passed. Not tried yet: installing it with your own Apple ID, iPads, and other iOS versions.
 
 **You can help** with an iPhone or iPad with iOS 16 or newer and a computer:
 
