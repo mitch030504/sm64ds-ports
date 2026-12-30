@@ -912,6 +912,10 @@ def loose_entries(img, starts):
         n = min(vs, len(img.mem) - (va - img.base)) & ~3
         for v in struct.unpack_from("<%dI" % (n // 4), img.mem, va - img.base):
             if img.t0 <= v < img.t1 and v not in starts: out.add(v)
+    # a mod's jump to its own function: compilers put `function - 5 - where the jump stands` together from one number, five before the function
+    for q in getattr(img, "moved", ()):
+        v = struct.unpack_from("<I", img.mem, q)[0]
+        if img.t0 <= q + img.base < img.t1 and v % 16 and img.t0 <= v + 5 < img.t1 and v + 5 not in starts: out.add(v + 5)
     return out
 
 def work(part):

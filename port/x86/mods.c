@@ -122,12 +122,13 @@ static u32 *body(u32 f)                                       /* the translated 
     u32 *p = dlsym(RTLD_DEFAULT, n); const Entry *e;
     return p ? p : (e = x86_entry_of(f)) ? (u32 *)(uintptr_t)e->f : NULL;
 }
+static int has_room(const u32 *p) { return p && ((p[0] == 0x58000050u && p[1] == 0xD61F0200u) || (p[0] == NOP && p[1] == NOP && p[2] == NOP && p[3] == NOP)); }
 static int lead(u32 f, Fn *to)                                /* from now on the function at f is `to`; NULL: itself again */
 {
-    u32 *p = body(f), v[4] = {NOP, NOP, NOP, NOP};
-    if (!p || (p[0] != NOP && p[0] != 0x58000050u) || (p[0] == NOP && (p[1] != NOP || p[2] != NOP || p[3] != NOP))) return 0;
+    u32 *p = body(f), v[4] = {NOP, NOP, NOP, NOP}; const Entry *e = x86_entry_of(f); u32 *own = e ? (u32 *)(uintptr_t)e->f : NULL;
+    if (!has_room(p)) return 0;
     if (to) { v[0] = 0x58000050u; v[1] = 0xD61F0200u; memcpy(v + 2, &to, 8); }    /* ldr x16, #8; br x16; the address */
-    return write_code(p, v);
+    return write_code(p, v) && (own == p || !has_room(own) || write_code(own, v));   /* own: one of cpu.c's that only is faster. The others do something around the original and call it */
 }
 static Fn *jump_to(u32 to)                                    /* a function that goes on at an address of the program: icall(c, to) */
 {
@@ -140,13 +141,15 @@ static Fn *jump_to(u32 to)                                    /* a function that
 }
 static u8 was(u32 a) { return a - x86_base < g_was_n ? g_was[a - x86_base] : 0; }
 static void put(FILE *f, u32 a, u32 n) { fprintf(f, "m %x ", a); for (u32 k = 0; k < n; ++k) fprintf(f, "%02x", L8(a + k)); fputc('\n', f); }
-/* functions [s, e) as they stand there now; at: a piece of code outside the program, 0: none */
+/* functions [s, e) as they stand there now; at: only what starts there, a piece of code outside the program or the rest of one of these functions, 0: none */
 static int make(u32 s, u32 e, u32 at)
 {
     char *text = NULL, id[17], in[4200], out[4200]; size_t n; FILE *f = open_memstream(&text, &n);
     if (!f) return 0;
-    if (at) { u32 k = 4096 - (at & 4095); if (k > 256) k = 256; put(f, at, k); fprintf(f, "f %x\n", at); }
-    for (u32 k = 0; k < x86_count; ++k) if (x86_table[k].at >= s && x86_table[k].at < e) fprintf(f, "f %x\n", x86_table[k].at);
+    const int rest = at >= s && at < e;
+    if (rest) fprintf(f, "f %x\n", at);
+    else if (at) { u32 k = 4096 - (at & 4095); if (k > 256) k = 256; put(f, at, k); fprintf(f, "f %x\n", at); }
+    for (u32 k = 0; k < x86_count && !rest; ++k) if (x86_table[k].at >= s && x86_table[k].at < e) fprintf(f, "f %x\n", x86_table[k].at);
     for (int k = 0; k < g_dones; ++k) { u32 a, b; x86_extent(g_done[k].at, &a, &b); if (a != s) put(f, a, b - a); }      /* what else is changed: a piece may lead there */
     if (e > s) put(f, s, e - s);
     fclose(f); hex(id, text, n);
@@ -162,17 +165,23 @@ static int make(u32 s, u32 e, u32 at)
     if (!m) { fprintf(stderr, "[mods] code at %08x could not be made anew\n", at ? at : s); return 0; }
     for (u32 k = 0; k < m->count; ++k) {
         const Entry *t = &m->table[k];
-        if (t->at >= s && t->at < e) ok = lead(t->at, t->f) && ok;
+        if (!rest && t->at >= s && t->at < e) ok = lead(t->at, t->f) && ok;
         else if (g_mades < (int)(sizeof g_made / sizeof *g_made)) { g_made[g_mades].at = t->at; g_made[g_mades++].f = t->f; }
     }
     return ok;
 }
 /* a function at an address where the program has none: in a mod, or a few bytes a mod wrote somewhere */
+static const Entry *made(u32 to) { for (int k = 0; k < g_mades; ++k) if (g_made[k].at == to) return &g_made[k]; return NULL; }
 const Entry *mod_entry(u32 to)
 {
-    const struct Mod *m = mod_at(to);
+    const struct Mod *m = mod_at(to); const Entry *was_made = made(to);
     if (m) return x86_find(m->m->table, m->m->count, to);
-    for (int k = 0; k < g_mades; ++k) if (g_made[k].at == to) return &g_made[k];
+    if (was_made) return was_made;
+    if (to >= x86_text[0] && to < x86_text[1]) {               /* a mod's own function did what its jump took the place of, and goes on behind it */
+        u32 s, e; x86_extent(to, &s, &e);
+        for (int k = 0; k < g_dones; ++k) if (g_done[k].at == s) return make(s, e, to) ? made(to) : NULL;
+        return NULL;
+    }
     if (!to || !win_readable(to, 64) || (to >= x86_base && to < x86_base + x86_size)) return NULL;
     /* the usual kind: the first bytes of a function, which a jump stands on now, and a jump to the rest. That is the function as it was. */
     for (u32 k = 5; k < 32; ++k) {
@@ -185,7 +194,7 @@ const Entry *mod_entry(u32 to)
         return &g_made[g_mades++];
     }
     fprintf(stderr, "[mods] code at %08x, made by a mod\n", to);
-    return make(0, 0, to) ? mod_entry(to) : NULL;
+    return make(0, 0, to) ? made(to) : NULL;
 }
 void x86_code_changed(u32 at, u32 n)
 {
