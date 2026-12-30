@@ -78,7 +78,7 @@ void app_say(NSString *s) { [shown fail:s]; }
     if (w == was && h == wasH) return;
     l.drawableSize = CGSizeMake(w, h);
     if (g_on) g_game.surface(NULL, w, h);
-    if (!was) { const int hz = (int)self.view.window.windowScene.screen.maximumFramesPerSecond; const int wide = w, high = h; [NSThread detachNewThreadWithBlock:^{ [self start:l width:wide height:high hz:hz]; }]; }
+    if (!was) { const int rate = (int)self.view.window.windowScene.screen.maximumFramesPerSecond; const int wide = w, high = h; [NSThread detachNewThreadWithBlock:^{ [self start:l width:wide height:high hz:rate]; }]; }
 }
 
 // ---- the game

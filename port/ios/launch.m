@@ -164,7 +164,7 @@ void launch_start(UIViewController *on, NSString *kit)           // not on the m
     const int f = open([seen stringByAppendingPathComponent:@"screen"].fileSystemRepresentation, O_RDWR | O_CREAT | O_TRUNC, 0600);
     void *const m = f >= 0 && !ftruncate(f, LINK_SIZE) ? mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED; if (f >= 0) close(f);
     if (m == MAP_FAILED) { app_say(@"There is not enough free space."); return; }
-    g_link = m; g_on_screen = on; g_kit = kit;
+    g_link = m; g_on_screen = on;
     setenv("SM64DS_SCREEN", seen.fileSystemRepresentation, 1); setenv("SM64DS_KIT", kit.fileSystemRepresentation, 1); setenv("HOME", home.fileSystemRepresentation, 1); setenv("SM64DS_LOG", [seen stringByAppendingPathComponent:@"run.log"].fileSystemRepresentation, 1);
     dispatch_sync(dispatch_get_main_queue(), ^{
         const CGSize z = on.view.window.windowScene.screen.nativeBounds.size; g_link->screen = (uint32_t)MAX(z.width, z.height) | (uint32_t)MIN(z.width, z.height) << 16;
