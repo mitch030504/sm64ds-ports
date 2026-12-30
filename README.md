@@ -7,7 +7,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 |---|---|---|
 | **Steam Frame, in VR** | early version, tested on a real headset | [install](#install) |
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
-| **Android phones and tablets** | early version, tried on two real phones | [install](#android-phones-and-tablets) |
+| **Android phones and tablets** | early version, tried on three real phones | [install](#android-phones-and-tablets) |
 | **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
 | **iPhone and iPad** | **the game itself was never tried on a real one**: testers wanted | [install](#iphone-and-ipad-testers-wanted) |
 
@@ -18,7 +18,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 3. Tango's launcher is not translated. It runs as it is, with small stand-ins for the parts of Windows it asks for.
 
 **New versions.** When the launcher starts, it looks at this repository's releases on GitHub and says when there is a newer one: Update, What's new, or Later. Update fetches it, checks its checksum and installs it;
-on Android and the Quest, Android itself asks once more. Nothing is sent but the question. It is off when automatic updates are off in the launcher's settings. Version 0.4.4 and older cannot do this yet: fetch the next one by hand.
+on Android and the Quest, Android itself asks once more. Nothing is sent but the question. It is off when automatic updates are off in the launcher's settings. Version 0.4.5 and older cannot do this yet: fetch the next one by hand.
 
 This is not a project of Tango's or Nintendo's. Please report problems here and not to Tango.
 
@@ -50,8 +50,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.4.5.tar.gz | tar xz
-cd sm64ds-ports-0.4.5
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.5.0.tar.gz | tar xz
+cd sm64ds-ports-0.5.0
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -87,15 +87,16 @@ It does not run in Venture, which cannot start other programs for an app. On a S
 
 ## Android phones and tablets
 
-This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on two real phones and on virtual ones on a PC:
+This is the flat game, not VR, with Tango's launcher and everything on the phone itself. It has run on three real phones and on virtual ones on a PC:
 
 - Galaxy S25 Edge, Android 17: it builds the game in 3 to 4 minutes and fills its 120 Hz screen, a new picture at every refresh (0.3.0, measured in two levels), also after 8 minutes when it is warm. In the first minute after a start it can drop to 60 to 100 for some seconds; signing in, Adventure Online, VS and co-op on Tango's server work, VS and co-op against Tango's own Windows game. Online it drew 116 to 120 a second in 0.2.1 (30 up to 0.2.0). **0.1.1 and older crash at the first start on real phones with Android 11 or newer.**
-- Oppo Find X9 Pro, Android 16: 113 to 124 pictures a second while running in a level (55 in 0.2.1), with a test version shortly before 0.3.0.
+- Oppo Find X9 Pro, Android 17: 120 pictures a second, a new one at every refresh, also after four minutes. The game takes about 15 % less of the processor than in 0.4.5.
+- Galaxy A72 (4G, a mid-range phone of 2021): full game speed and 60 pictures a second with the settings that the speed test suggests, also after 8 minutes, with a test version shortly before 0.5.0. In the first minute it can be 30. Before 0.5.0 the 3D stayed black on it.
 - Android 16 with a PC processor: everything in the list below.
 - Android 10 with a PC processor: first start, building the game, launcher, a new file, sound and typing.
 - Android 15 with the app for real phones (ARM), through a slow translation: the launcher starts and unpacks your `.nds` file. A level with touch and sound ran only in a test copy, because that translation cannot do something the game needs. Building the game was not tried there.
 
-Other phones: please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
+No phone with a Helio, Exynos or Unisoc chip was tried yet. Other phones: please say in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) what happens, with your phone's name.
 
 You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every one since 2019), about 2.5 GB of free space, and your `.nds` file on the phone.
 
@@ -111,7 +112,7 @@ What works:
 - Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game: its button **≡** goes away with the others until you touch the screen. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
 - **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
 - **Speed.** The first time you press PLAY, the app plays a level by itself for about 20 seconds, silent and with a save of its own, and suggests settings that suit your phone: use them or keep yours. In the game, **≡**, Test this phone's speed does it again, and **≡**, 3D resolution draws the 3D at 75 or 50 % (text and counters stay sharp): much less work for the graphics chip. When a phone is too slow for a moment, it leaves out pictures and the game keeps its speed
-- **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Tried with several builds of Mesa Turnip on a Galaxy S25 Edge: most work, none was faster than the phone's own
+- **≡**, Graphics driver: another Vulkan driver than the phone's own, from a .zip as other emulators take it (Mesa Turnip for Adreno, PanVK for Mali). For when the picture is wrong; the phone's own is best on most phones and comes back by itself if the other one shows nothing. Tried with several builds of Mesa Turnip on a Galaxy S25 Edge and of PanVK on an Oppo Find X9 Pro: most work, none was faster than the phone's own
 - Two screens (AYN Thor and the like): the DS's lower screen, with touch, on the second one: the map in a level with your lives and stars, the buttons of the menus. The title is the PC version's: its menu on the second screen, its logo on the first. By itself when there is one; **≡** beside the launcher switches it off, or puts lives and stars on the upper screen. A player tried it on a real AYN Thor. Not with the RG DS: it is too slow for the game
 - Custom characters, speedrun files, HD textures, screenshots, dressing room, tablets, split screen
 - VS, co-op and chat in a private room on Tango's server, together with Tango's own Windows game 1.3.9. Adventure Online and parties only on a private server
