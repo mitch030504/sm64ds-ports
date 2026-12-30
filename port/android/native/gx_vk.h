@@ -31,6 +31,8 @@ typedef struct { VkBuffer buf; VkDeviceMemory mem; void *at; VkDeviceSize size; 
 int gx_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags u, VkImageAspectFlags a);
 void gx_image_free(GxImage *i);
 int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u);
+void gx_to_host(VkCommandBuffer cb);                 /* the last thing before the end: what was copied into a buffer is for the processor */
+const void *gx_buffer_read(const GxBuffer *b);      /* and when the chip is through with it: where it is */
 void gx_buffer_free(GxBuffer *b);
 VkShaderModule gx_shader(const uint32_t *code, size_t size);
 void gx_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags a, VkImageLayout from, VkImageLayout to);

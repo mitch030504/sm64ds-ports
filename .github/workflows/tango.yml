@@ -1,0 +1,47 @@
+# Does our newest release still go together with Tango's? Asked every six hours; looked at only when one of the two is new. When it does not, this run fails and GitHub writes to the
+# repository's owner; it is tried again every six hours until it is right. Then: a new release of ours, before too many players have updated.
+# Tango's release is fetched as on a player's PC and thrown away with the machine: nothing of it is uploaded, kept in the cache or shown in the log. No cartridge is here.
+# GitHub switches this off when nothing happened in the repository for 60 days (it writes first): the Actions page switches it on again.
+name: tango
+
+on:
+  schedule: [{cron: '17 */6 * * *'}]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: tango
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    if: github.repository == 'mitch030504/sm64ds-ports'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: new
+        name: Which releases are the newest
+        run: |
+          tango=$(curl -fsS -m 60 --retry 3 https://tangos.dev/port/manifest.json | python3 -Ic 'import json, sys; m = json.load(sys.stdin); print(m["version"], m["sha256"].strip().lower())')
+          [[ $tango =~ ^[0-9.]{1,20}\ [0-9a-f]{64}$ ]] || { echo "::error::tangos.dev answers something else than before"; exit 1; }
+          ours=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select(.draft | not) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))][0]')
+          [[ $ours =~ ^v[0-9.]{1,20}$ ]]; echo "Tango's ${tango% *}, ours $ours"
+          echo "ours=$ours" >> "$GITHUB_OUTPUT"; echo "key=tango-${tango#* }-$ours-$(sha256sum < port/x86/ci/tango.sh | cut -c1-12)" >> "$GITHUB_OUTPUT"; date > right
+      - id: known
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: {path: right, key: '${{ steps.new.outputs.key }}'}
+      - if: steps.known.outputs.cache-hit != 'true'
+        name: Do they go together
+        run: port/x86/ci/tango.sh "$RUNNER_TEMP/tango" "${{ steps.new.outputs.ours }}"
+      - if: steps.known.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: {path: right, key: '${{ steps.new.outputs.key }}'}
