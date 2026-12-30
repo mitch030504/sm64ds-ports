@@ -73,7 +73,8 @@ final class Driver {
         return s;
     }
     private static String name(JSONObject m) {
-        String s = (m.optString("name") + " " + m.optString("driverVersion")).replaceAll("\\p{C}", " ").trim();
+        String n = m.optString("name"), v = m.optString("driverVersion");
+        String s = (n.contains(v) ? n : n + " " + v).replaceAll("\\p{C}", " ").trim();
         return s.isEmpty() ? "without a name" : s.substring(0, Math.min(s.length(), 80));
     }
     /** An ELF file's head: 64 bit, little end first, a library, for AArch64. */
@@ -95,6 +96,7 @@ final class Driver {
         assert d.name() == null && !d.on();
         d.read(zip("meta.json", meta, "vulkan.t.so", lib, "more/notes.txt", "x"), 36);
         assert d.on() && d.name().equals("Turnip  25.0") && new String(Files.readAllBytes(d.on.toPath())).equals("vulkan.t.so\nTurnip  25.0\n") && new File(in, "driver/more/notes.txt").exists();
+        try { assert name(new JSONObject("{\"name\": \"PanVK 4 (Mesa 27)\", \"driverVersion\": \"Mesa 27\"}")).equals("PanVK 4 (Mesa 27)"); } catch (JSONException e) { throw new AssertionError(e); }
         d.use(false); assert !d.on() && d.name() != null;
         assert d.trying.createNewFile(); d.use(true); assert d.on() && !d.trying.exists();
         String[] says = {"no meta.json", "no meta.json", "can't be read", "can't be read", "names no driver", "names no driver", "not in that package", "processor", "processor", "newer Android", "not safe", "not safe", "too large", "too large", "too large", "damaged"};

@@ -14,6 +14,21 @@ hook memset _memset
 hook memcmp _memcmp
 hook memchr _memchr
 hook strlen _strlen
+hook memcpy _memcpy
+hook dtol3 __dtol3
+hook alldiv __alldiv
+hook allmul __allmul
+hook aulldiv __aulldiv
+hook ftol3 __ftol3
+hook ltod3 __ltod3
+hook ultod3 __ultod3
+# small ones of the 3D that are called thousands of times a tick (cpu.c)
+hook isqrt ?isqrt64_whole@?A0xeee9b5d2@ntr@@YAI_K@Z
+hook mat_mul ?mul@?A0xa005fcac@ntr@@YA?AUMat@12@ABU312@0@Z
+hook mat_ident ?ident@?A0x76bc98d5@@YA?AUM4@1@XZ
+hook param_count ?param_count@?A0xa005fcac@ntr@@YAHE@Z
+hook geom_time ??0GeomTimeScope@?A0xa005fcac@ntr@@QAE@H@Z
+hook geom_time_end ??1GeomTimeScope@?A0xa005fcac@ntr@@QAE@XZ
 # the candidates for the pictures between two ticks, sorted (cpu.c)
 hook cand_sort ??$_Sort_unchecked@PAUIpCand@?A0xa005fcac@ntr@@P6A_NABU123@0@Z@std@@YAXPAUIpCand@?A0xa005fcac@ntr@@0HP6A_NABU123@1@Z@Z
 # ---- three cores at once (win.c)
@@ -81,6 +96,29 @@ hook project ?project@?A0xa005fcac@ntr@@YA?AUGxVertex@2@FFF@Z
 hook vertex ?vertex@?A0xa005fcac@ntr@@YAXFFF@Z
 data round_level ?g_level@?A0x664af881@ntr@@3HA
 data keeping ?g_pc_L@?A0xa005fcac@ntr@@3PAUKeepList@12@A
+# steps that are late are not drawn (late.h)
+hook actor_begin _port_actor_frame_begin
+hook skip_render _rb_skip_render
+data pace_next ?next@?1??frame_pace@@YAXXZ@4T_LARGE_INTEGER@@A
+# a list of shapes, command by command (lists.h)
+hook keep_piece_run ?keep_piece_run@?A0xa005fcac@ntr@@YAXAAUKeepList@12@II@Z
+hook krun_add ?ip_krun_add@?A0xa005fcac@ntr@@YAIPAUKeepList@12@I@Z
+data kr ?g_kr@?A0xa005fcac@ntr@@3UKeepRun@12@A
+data stream_hash ?g_stream_hash@ntr@@3IA
+data fifo_n ?g_fifo_n@?A0xa005fcac@ntr@@3IA
+data cmd_n ?g_cmd_n@?A0xa005fcac@ntr@@3PAIA
+data ip_rec ?g_ip_rec@?A0xa005fcac@ntr@@3HA
+data ip_replaying ?g_ip_replaying@?A0xa005fcac@ntr@@3HA
+data ip_screen ?g_ip_screen@?A0xa005fcac@ntr@@3HA
+data ip_w ?g_ip_w@?A0xa005fcac@ntr@@3HA
+data ipr ?g_ipr@?A0xa005fcac@ntr@@3PAUIpRec@12@A
+data ip_dma_src ?g_ip_dma_src@?A0xa005fcac@ntr@@3IA
+data keep_runrec ?g_keep_runrec@?A0xa005fcac@ntr@@3HA
+data keep_ref ?g_keep_ref@?A0xa005fcac@ntr@@3HA
+data keep_rtri ?g_keep_rtri@?A0xa005fcac@ntr@@3HA
+data krun_cmd ?g_krun_cmd@?A0xa005fcac@ntr@@3_KA
+data gpool_chk ?g_gpool_chk@?A0xa005fcac@ntr@@3HA
+data gcen ?g_gcen@?A0xa005fcac@ntr@@3UGeomCensus@12@A
 hook push_vertex ?push_vertex@?A0xa005fcac@ntr@@YAXABUGxVertex@2@PBUGxRaw@12@@Z
 hook emit_tri ?emit_tri@?A0xa005fcac@ntr@@YAXABUGxVertex@2@00ABUGxRaw@12@11@Z
 data teximage ?g_teximage@?A0xa005fcac@ntr@@3IA

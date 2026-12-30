@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #ifndef __APPLE__
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #endif
 #include <stdlib.h>
@@ -186,7 +187,13 @@ void host_shake(float strength, float seconds)
 void host_worker(void) { }
 #else
 static int32_t g_worker[8]; static size_t g_workers;
-void host_worker(void) { pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)syscall(SYS_gettid); pthread_mutex_unlock(&g_lock); }
+void host_worker(void)                                      /* the calling thread helps with every picture: first in line, as Android's own drawing threads are (some brands do so by themselves), and in what it is told */
+{
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, 0, -10);
+#endif
+    pthread_mutex_lock(&g_lock); if (g_workers < sizeof g_worker / sizeof *g_worker) g_worker[g_workers++] = (int32_t)syscall(SYS_gettid); pthread_mutex_unlock(&g_lock);
+}
 #endif
 #ifdef __ANDROID__
 void host_work(int64_t took, int64_t may)

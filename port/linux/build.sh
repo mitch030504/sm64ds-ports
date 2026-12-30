@@ -52,7 +52,7 @@ printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/l
 # ---- ours
 cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c)
 cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_linux/vk.h" "$d/src/port/wasm/host_linux/"; cp "$port"/linux/*.{c,h,py} "$d/src/port/linux/"; cp "$port"/linux/tools/cc.py "$port"/android/tools/{fetch,translate,mod}.py "$d/src/port/linux/tools/"
-for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done
+for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o "$d/spv/gx_z.frag.inc" "$port/android/native/gx.frag"
 # ---- for an iPhone (start.py, iphone): our app, which only a Mac can build (.github/workflows/ios-app.yml), when it is in dl/, and what makes the game for it
 if [ -e "$D/SM64DS-iphone.ipa" ]; then
     mkdir -p "$d/ios" "$d/src/port/ios/tools"; cp "$D/SM64DS-iphone.ipa" "$d/ios/"; cp "$port"/ios/tools/{cc,ipa}.py "$port/android/tools/translate.py" "$d/src/port/ios/tools/"; cp -r "$port/android/native/sdl" "$d/src/port/ios/"

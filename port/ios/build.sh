@@ -5,7 +5,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); port=${here%/*}; n=$port/android/native; min=15.0
 case $1 in
-shaders) mkdir -p "$2"; for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$2/$x.inc" "$n/$x"; done;;
+shaders) mkdir -p "$2"; for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$2/$x.inc" "$n/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o "$2/gx_z.frag.inc" "$n/gx.frag";;
 reference)
     t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; "$here/build.sh" shaders "$t"
     clang -std=gnu11 -O2 -Wall -D_GNU_SOURCE -DSCENE_MAIN -I"$t" -I"$port/x86" -I"$port/x86/host" -I"$n" "$here/scene.c" "$n"/{gx_vk,picture,moves,driver}.c -o "$t/scene" -lvulkan -lm -lpthread

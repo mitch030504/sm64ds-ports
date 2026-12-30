@@ -6,7 +6,7 @@ port=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$1"; cd "$1"; d=$PWD; t=$(m
 mkdir -p src/port/{x86/host,android/{native,tools},third_party,ios} inc spv python
 cp "$port"/x86/*.{c,h,txt} "$port"/x86/x86c.py src/port/x86/; cp -r "$port/x86/host/." src/port/x86/host/; cp "$port"/android/native/*.{c,h} src/port/android/native/; (cd src/port/android/native; rm -f app.c play.c dn.c link.h video.c sound.c)
 cp -r "$port/third_party/stb" src/port/third_party/; cp -r "$port/android/native/sdl" src/port/ios/; cp "$port"/android/tools/{fetch,translate}.py "$port"/ios/phone/{cc,start}.py src/port/android/tools/
-for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "spv/$x.inc" "$port/android/native/$x"; done
+for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "spv/$x.inc" "$port/android/native/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o spv/gx_z.frag.inc "$port/android/native/gx.frag"
 if [ -n "${INC:-}" ]; then cp -rL "$INC/." inc/; else for x in vulkan vk_video openssl; do cp -r /usr/include/$x inc/; done; cp -r /usr/include/x86_64-linux-gnu/{curl,openssl} inc/; fi
 z=$(python3 -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))'); cp -r "$z/lib/libc/include/any-darwin-any" libc
 get() { curl -sSfL --retry 3 -o "$t/$1" "$3"; echo "$2  $t/$1" | sha256sum -c - > /dev/null; }

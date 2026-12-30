@@ -33,6 +33,8 @@ static u32 g_flat;                                          /* a scene is drawn,
    (HOOK_tick_picture). In the camera's units. */
 enum { ROUND_NEAR = 60, ROUND_FAR = 600 };
 static float g_round = ROUND_FAR;
+#include "speed.h"
+#include "late.h"
 #include "between.h"
 void HOOK_smooth_try(Cpu *c)                                 /* rounds one triangle; 0: it stays as it is */
 {
@@ -53,7 +55,7 @@ void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_sce
 /* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
    online picture off the chip, and then there is none between two ticks */
 void HOOK_other_pair(Cpu *c) { S8(A(2) + 0x14, 0); BACKTO(0); }
-void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) tick_ends(); ORIG_gx_render(c); }
+void HOOK_gx_render(Cpu *c) { if (g_flat) g_level = 0; if (!g_between) { lists_say(); tick_ends(); } ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
 enum { KEEP_RETIRED = 512, SPARE = 384 };                    /* in g_at: textures that are gone, room for a call */
@@ -400,9 +402,9 @@ void HOOK_tick_picture(Cpu *c)
     if (rate > 0 && rate * (double)period < 0.99e9 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
     while (n > 8) n = (n + 1) / 2;                                            /* a monitor beyond 240 Hz: each picture stays for more than one refresh */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
-    spent_all += spent; cost_all += cost;
+    spent_all += spent; cost_all += cost; speed_tick(spent, cost);
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
-    host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
+    host_work((int64_t)(need * len * 1e9), (int64_t)((g_speed.on > 0 ? 0.1 : 0.7) * len * 1e9));      /* measured (speed.h) at the full clock, not at the one that is just enough */
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);
     else if (need < 0.8) g_round = fminf(ROUND_FAR, g_round * 1.005f);
     if (n < 2 || n > 8) { ++why[ONE]; pic_hold(1); return; }
@@ -418,6 +420,16 @@ void HOOK_tick_picture(Cpu *c)
     while (part < n && TAKES(usual, part) > len) { part *= 2; good = 0; }
     int now = part;
     while (now < n && TAKES(spent, now) > room) now *= 2;
+    /* A phone gives its cores and its chip the clock that the pictures it gets need (MediaTek's fpsgo, fstb.c: target_limit = iter->queue_fps), so with half of them there is never time for more: the
+       Galaxy A72 stayed at 30 a second and does 60, the Oppo Find X9 Pro at 60 and does 120. So where nearly all would fit, all are made for a second now and then, and the clock follows. Each time
+       that did not help the next one waits twice as long, up to 16 seconds. */
+    static int short_for, fine_for, again = 60;
+    if (part == 1) { short_for = 0; if (++fine_for == 300) again = 60; }
+    else {
+        fine_for = 0;
+        if (++short_for > again && TAKES(usual, 1) < 1.15 * len) now = 1;
+        if (short_for >= again + 30) { short_for = 0; if (again < 480) again *= 2; }
+    }
 #undef TAKES
     ++why[now == 1 ? FULL : now < n ? FEWER : ONE];
     n = n / now > 1 ? n / now : 1;

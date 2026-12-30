@@ -18,6 +18,9 @@ layout(set = 0, binding = 0) uniform Tables {
 layout(set = 1, binding = 0) uniform sampler2D tex;
 layout(set = 1, binding = 1) uniform sampler2D point;
 layout(location = 0) out vec4 o_col;
+#ifdef Z
+layout(depth_unchanged) out float gl_FragDepth;
+#endif
 
 vec4 texel()
 {
@@ -30,6 +33,9 @@ vec4 texel()
 
 void main()
 {
+#ifdef Z
+    gl_FragDepth = gl_FragCoord.z;      // gx_vk.c, g_frag_z
+#endif
     vec4 t = texel();
     float ta = floor(t.a * 255.0 + 0.5);
     float sa = min(floor((i_alpha * ta + 127.0) / 255.0), 31.0);

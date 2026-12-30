@@ -148,6 +148,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         if (o.equals("play")) startActivity(new Intent(this, Game.class));
         else if (o.equals("end")) finish();
         else if (o.startsWith("pick")) pick(MOD);
+        else if (o.equals("open update")) startActivity(new Intent(this, Install.class));
         else if (o.equals("open home")) moveTaskToBack(true);
         else if (o.startsWith("open /")) folder(o.substring(5));
         else if (o.startsWith("open ")) {

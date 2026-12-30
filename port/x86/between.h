@@ -47,6 +47,7 @@ void HOOK_ip_push(Cpu *c)                                   /* kind (0: a comman
 void HOOK_exec(Cpu *c)                                      /* command, its words, how many */
 {
     const u32 cmd = A(0);
+    if (undrawn_cmd(cmd)) BACKTO(0);
     if (g_walk) {
         if (MATRIX(cmd)) {
             if (g_wn < g_tw.n && g_tw.run[g_wn].cmd == g_wcmds) mats(&g_tw.then[g_wn++]);
@@ -177,12 +178,12 @@ void HOOK_emit_tri_near(Cpu *c)                             /* three corners */
 }
 /* A corner arrives: worked out, into the strip, and a triangle when there are enough (GBATEK, BEGIN_VTXS: triangles, squares, a strip of each). All of it is in the
    functions above; what the program does besides, for rounded models, for pieces it keeps, for its own graphics card, it does itself. */
-void HOOK_vertex(Cpu *c)                                    /* x, y, z */
+static int corner(Cpu *c, u32 x, u32 y, u32 z)              /* 0: the program has to do it */
 {
     const u32 end = L32(GS(S_STRIP) + 4), prim = L32(GS(S_PRIM));
     if (!g_tw.on || g_between || !g_proj.known || !g_proj.ok || prim > 3 || end == L32(GS(S_STRIP) + 8) || (i32)L32(AT_round_level) > 0 || L32(AT_keeping) || L32(GS(S_GRID))
-        || memcmp(g_proj.proj, AT(GS(4)), 64) || memcmp(g_proj.vp, AT(GS(S_VP)), 16)) { ORIG_vertex(c); return; }
-    S16(GS(S_RAW), (u16)A(0)); S16(GS(S_RAW) + 2, (u16)A(1)); S16(GS(S_RAW) + 4, (u16)A(2));
+        || memcmp(g_proj.proj, AT(GS(4)), 64) || memcmp(g_proj.vp, AT(GS(S_VP)), 16)) return 0;
+    S16(GS(S_RAW), (u16)x); S16(GS(S_RAW) + 2, (u16)y); S16(GS(S_RAW) + 4, (u16)z);
     project(AT(end)); note(AT(end)); S32(GS(S_STRIP) + 4, end + VERT);
     const u32 strip = L32(GS(S_STRIP)), n = (end - strip) / VERT + 1;
     static const u8 whole[2][3] = {{0, 1, 2}, {0, 2, 3}}, band[2][3] = {{0, 1, 3}, {0, 3, 2}}, odd[3] = {1, 0, 2};
@@ -197,13 +198,15 @@ void HOOK_vertex(Cpu *c)                                    /* x, y, z */
         face(c, at, v);
     }
     if (count && prim < 2) S32(GS(S_STRIP) + 4, strip);
-    BACKTO(0);
+    return 1;
 }
+void HOOK_vertex(Cpu *c) { if (corner(c, A(0), A(1), A(2))) BACKTO(0); ORIG_vertex(c); }      /* x, y, z */
+#include "lists.h"
 void HOOK_gx_reset(Cpu *c)
 {
     ORIG_gx_reset(c);
     if (g_between) return;
-    g_tw.on = g_at && g_level; g_tw.ready = g_tw.sure = 0; g_tw.n = g_tw.npoint = g_tw.nface = g_tw.nmat = g_tw.cmds = 0; g_tw.hash = 2166136261u; g_fresh = 0; forget();
+    g_tw.on = g_at && g_level && !g_late.now; g_tw.ready = g_tw.sure = 0; g_tw.n = g_tw.npoint = g_tw.nface = g_tw.nmat = g_tw.cmds = 0; g_tw.hash = 2166136261u; g_fresh = 0; forget();
 }
 static void tick_ends(void)                                 /* before its picture is made */
 {

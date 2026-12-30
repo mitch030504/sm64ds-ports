@@ -26,6 +26,7 @@ internal static class StartupHook
         if (int.TryParse(Environment.GetEnvironmentVariable("SM64DS_SCREEN_HZ"), out var hz) && Assembly.GetEntryAssembly()?.GetType("SM64DSLauncher.Ava.MonitorInfo")?.GetField("FastestOverride") is { } fastest)
             fastest.SetValue(null, (Func<int?>)(() => hz));
         if (Environment.GetEnvironmentVariable("SM64DS_SAVES") != null) _ = Task.Run(SavesButton);
+        if (Environment.GetEnvironmentVariable("SM64DS_OURS") != null) _ = Task.Run(NewRelease.Run);
         if (Reports == null) return;
         Environment.SetEnvironmentVariable("SM64DS_F6_PID", Environment.ProcessId.ToString());       // win_ui.c, report_key
         f6 = PosixSignalRegistration.Create((PosixSignal)10, c => { c.Cancel = true; OnScreen(() => _ = Report()); });
@@ -62,8 +63,8 @@ internal static class StartupHook
     static PosixSignalRegistration? f6;
     static bool open;
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-    static object? Get(object of, string name) => (of.GetType().GetProperty(name, Any)?.GetValue(of)) ?? of.GetType().GetField(name, Any)?.GetValue(of);
-    static Type Of(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).First(t => t != null)!;
+    internal static object? Get(object of, string name) => (of.GetType().GetProperty(name, Any)?.GetValue(of)) ?? of.GetType().GetField(name, Any)?.GetValue(of);
+    internal static Type Of(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).First(t => t != null)!;
 
     // Its "add to Steam" writes into Steam's own file and wants Steam closed, which it never is on the headset. Here the question whether Steam runs does
     // the work (add-to-steam.sh), and what it writes after that goes into a folder that Steam does not know.
@@ -80,18 +81,24 @@ internal static class StartupHook
         return false;
     }
 
+    // null: it did not come within a minute, as when the launcher is skipped
+    internal static async Task<object?> MainWindow()
+    {
+        for (var i = 0; i < 300; i++)
+        {
+            await Task.Delay(200);
+            var app = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Avalonia.Application")).FirstOrDefault(t => t != null)?.GetProperty("Current")!.GetValue(null);
+            if (app != null && Get(app, "ApplicationLifetime") is { } life && Get(life, "MainWindow") is { } window) return window;
+        }
+        return null;
+    }
+
     // The desktop's launcher: a button of ours in its settings, under the one for the play logs, opens linux/saves.py.
     static async Task SavesButton()
     {
         try
         {
-            object? window = null;
-            for (var i = 0; i < 300 && window == null; i++)
-            {
-                await Task.Delay(200);
-                var app = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Avalonia.Application")).FirstOrDefault(t => t != null)?.GetProperty("Current")!.GetValue(null);
-                if (app != null && Get(app, "ApplicationLifetime") is { } life) window = Get(life, "MainWindow");
-            }
+            var window = await MainWindow();
             if (window == null) return;
             OnScreen(() =>
             {
@@ -117,7 +124,7 @@ internal static class StartupHook
         try { saves = Process.Start(Environment.GetEnvironmentVariable("SM64DS_SAVES")!); } catch (Exception x) { Console.Error.WriteLine("saves: " + x.Message); }
     }
 
-    static void OnScreen(Action what)
+    internal static void OnScreen(Action what)
     {
         var d = Of("Avalonia.Threading.Dispatcher");
         var post = d.GetMethods().First(m => m.Name == "Post" && m.GetParameters() is { Length: 2 } a && a[0].ParameterType == typeof(Action));
@@ -158,6 +165,7 @@ internal static class StartupHook
 
     static int Main(string[] args)
     {
+        if (args[0] == "test") return NewRelease.Test();
         var open = Open.Where(n => n != "MediaFoundation.Available" || Environment.GetEnvironmentVariable("SM64DS_NO_VIDEO") == null).ToArray();    // Android: no video.c there
         var bytes = File.ReadAllBytes(args[0]);
         using var pe = new PEReader(new MemoryStream(bytes));

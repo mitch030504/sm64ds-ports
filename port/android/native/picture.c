@@ -16,6 +16,7 @@
 
 #include "gx_vk.h"
 #include "host.h"
+void host_worker(void);                                     /* host.c */
 #include "moves.h"
 #include "picture.h"
 #include "touch.h"
@@ -62,6 +63,8 @@ static uint64_t g_frame = 1, g_done;                                /* pictures 
 static int g_state, g_stop;
 static int g_w = 1280, g_h = 720, g_soft = 1, g_filter = 2, g_hz;
 static int64_t g_last, g_period;
+static int g_three = 100;
+void pic_three(int percent) { const char *e = getenv("SM64DS_3D"); if (e && *e) percent = atoi(e); g_three = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
 static void keep(Picture *to, const Picture *p)                     /* g_lock held; p NULL: nothing */
 {
     if (p && p->scene) ++p->scene->holds;
@@ -212,11 +215,11 @@ static Over *over(u32 fb, int stride, int w, int h, int fade, int between)
 enum { FLIGHT = 2 };
 typedef struct { int32_t name[4], chat[4]; float clear[4]; int32_t size[2]; float grow[2], fade; int32_t white, code, how; } Say;
 _Static_assert(sizeof(Say) == 80, "compose.frag");
-static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore got, drawn; VkDescriptorSet set; GxTarget three; uint64_t frame; } g_fly[FLIGHT];
+static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore got; VkDescriptorSet set; GxTarget three; uint64_t frame; int clocked; } g_fly[FLIGHT];
 static VkCommandPool g_pool;
 static VkDescriptorSetLayout g_layout_set;
 static VkPipelineLayout g_layout;
-static VkSampler g_near;
+static VkSampler g_near, g_smooth;
 static VkShaderModule g_vs, g_fs;
 /* where a finished picture goes: a window's image or, for a test, one that is read back */
 typedef struct { VkFormat format; VkRenderPass pass; VkPipeline pipe; } Way;
@@ -258,6 +261,7 @@ static VkFramebuffer frame_make(const Way *y, VkImageView v, uint32_t w, uint32_
     return f;
 }
 
+static void clock_start(void); static void clock_read(int fly);
 static void screen_start(void)
 {
     const VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = g_vk.family};
@@ -270,6 +274,10 @@ static void screen_start(void)
     VK(vkCreatePipelineLayout(g_vk.dev, &pl, NULL, &g_layout));
     const VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
     VK(vkCreateSampler(g_vk.dev, &si, NULL, &g_near));
+    VkSamplerCreateInfo sm = si; sm.magFilter = sm.minFilter = VK_FILTER_LINEAR;
+    VK(vkCreateSampler(g_vk.dev, &sm, NULL, &g_smooth));
+    pic_three(g_three);
+    clock_start();
     g_vs = gx_shader(full_vert, sizeof full_vert);
     g_fs = gx_shader(compose_frag, sizeof compose_frag);
     const VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FLIGHT}};
@@ -284,7 +292,6 @@ static void screen_start(void)
         VK(vkAllocateCommandBuffers(g_vk.dev, &ca, &g_fly[i].cb));
         VK(vkCreateFence(g_vk.dev, &fi, NULL, &g_fly[i].fence));
         VK(vkCreateSemaphore(g_vk.dev, &se, NULL, &g_fly[i].got));
-        VK(vkCreateSemaphore(g_vk.dev, &se, NULL, &g_fly[i].drawn));
         VK(vkAllocateDescriptorSets(g_vk.dev, &ai, &g_fly[i].set));
     }
 }
@@ -317,7 +324,7 @@ static void finish(VkCommandBuffer cb, const Way *y, VkFramebuffer fb, uint32_t 
 }
 
 /* ---- the window: Android's surface comes and goes */
-static struct { VkSurfaceKHR s; VkSwapchainKHR chain; uint32_t n, w, h; VkImage img[8]; VkImageView view[8]; VkFramebuffer fb[8]; int bad; } g_win;
+static struct { VkSurfaceKHR s; VkSwapchainKHR chain; uint32_t n, w, h; VkImage img[8]; VkImageView view[8]; VkFramebuffer fb[8]; VkSemaphore drawn[8]; int bad; } g_win;      /* drawn: one per image, only an image that comes back is surely through with its own */
 static pthread_mutex_t g_win_lock = PTHREAD_MUTEX_INITIALIZER;      /* around every use of g_win: pic_surface waits for the picture that is being drawn */
 #ifdef HOST_WINDOW
 static uint64_t g_sent;                                             /* the last picture given to this window's chain, 0: none yet */
@@ -330,6 +337,7 @@ static void chain_free(void)
     gx_vk_lock(); vkDeviceWaitIdle(g_vk.dev); gx_vk_unlock();
     for (uint32_t i = 0; i < g_win.n; ++i) { vkDestroyFramebuffer(g_vk.dev, g_win.fb[i], NULL); vkDestroyImageView(g_vk.dev, g_win.view[i], NULL); }
     vkDestroySwapchainKHR(g_vk.dev, g_win.chain, NULL);
+    for (uint32_t i = 0; i < g_win.n; ++i) vkDestroySemaphore(g_vk.dev, g_win.drawn[i], NULL);
     g_win.chain = VK_NULL_HANDLE; g_win.n = 0;
 }
 
@@ -361,6 +369,7 @@ static int chain_make(void)
         const VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_win.img[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = is.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VK(vkCreateImageView(g_vk.dev, &vi, NULL, &g_win.view[i]));
         g_win.fb[i] = frame_make(&g_way[0], g_win.view[i], e.width, e.height);
+        VK(vkCreateSemaphore(g_vk.dev, &(VkSemaphoreCreateInfo){VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .flags = 0}, NULL, &g_win.drawn[i]));
     }
     g_win.w = e.width; g_win.h = e.height; g_win.bad = 0;
 #ifdef HOST_WINDOW
@@ -540,9 +549,31 @@ static void done_up(int fly)                                        /* the chip 
     pthread_mutex_lock(&g_lock);
     if (g_done < g_fly[fly].frame) g_done = g_fly[fly].frame;
     pthread_mutex_unlock(&g_lock);
+    clock_read(fly);
 }
 
 static struct { unsigned shown, idle; int64_t t0; } g_n;
+/* how long the chip works on a picture: the time at its beginning and its end, read when it is through */
+static VkQueryPool g_clock; static float g_tick_ns; static double g_chip_ms; static unsigned g_chip_n;
+static void clock_start(void)
+{
+    VkPhysicalDeviceProperties pr; vkGetPhysicalDeviceProperties(g_vk.phys, &pr);
+    VkQueueFamilyProperties fam[16]; uint32_t n = 16; vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &n, fam);
+    if (g_vk.family >= n || fam[g_vk.family].timestampValidBits < 32 || !(pr.limits.timestampPeriod > 0)) return;
+    const VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * FLIGHT};
+    if (vkCreateQueryPool(g_vk.dev, &ci, NULL, &g_clock) == VK_SUCCESS) g_tick_ns = pr.limits.timestampPeriod; else g_clock = VK_NULL_HANDLE;
+}
+static void clock_read(int fly)
+{
+    uint32_t t[2];
+    if (!g_clock || !g_fly[fly].clocked) return;
+    g_fly[fly].clocked = 0;
+    if (vkGetQueryPoolResults(g_vk.dev, g_clock, 2 * (uint32_t)fly, 2, sizeof t, t, 4, 0) != VK_SUCCESS) return;
+    const double ms = (double)(t[1] - t[0]) * g_tick_ns / 1e6;       /* 32 bits of it are enough, also over their end */
+    if (ms >= 1000) return;
+    pthread_mutex_lock(&g_lock); g_chip_ms += ms; ++g_chip_n; pthread_mutex_unlock(&g_lock);
+}
+double pic_chip(int fresh) { pthread_mutex_lock(&g_lock); const double ms = g_chip_n ? g_chip_ms / g_chip_n : 0; if (fresh) { g_chip_ms = 0; g_chip_n = 0; } pthread_mutex_unlock(&g_lock); return ms; }
 static uint32_t g_up_n; uint32_t pic_shown(void) { return __atomic_load_n(&g_up_n, __ATOMIC_RELAXED); }
 static void refresh(int64_t at)                                     /* once for every refresh of the screen */
 {
@@ -557,7 +588,7 @@ static void refresh(int64_t at)                                     /* once for 
     pthread_mutex_unlock(&g_lock);
     if (!g_n.t0) g_n.t0 = at;
     if (at - g_n.t0 > 60000000000ll) {
-        host_log("[pic] %u pictures in %u refreshes, %.1f a second\n", g_n.shown, g_n.shown + g_n.idle, (double)g_n.shown * 1e9 / (double)(at - g_n.t0));
+        host_log("[pic] %u pictures in %u refreshes, %.1f a second; the chip %.1f ms a picture\n", g_n.shown, g_n.shown + g_n.idle, (double)g_n.shown * 1e9 / (double)(at - g_n.t0), pic_chip(1));
         g_n.shown = g_n.idle = 0; g_n.t0 = at;
     }
     static int fly;
@@ -581,23 +612,26 @@ static void refresh(int64_t at)                                     /* once for 
             p.dst[0] = (int)(p.dst[0] * sx); p.dst[2] = (int)(p.dst[2] * sx); p.dst[1] = (int)(p.dst[1] * sy); p.dst[3] = (int)(p.dst[3] * sy);
         }
         const VkCommandBuffer cb = g_fly[fly].cb;
+        const uint32_t three = (uint32_t)g_three;
         const VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) gx_target(&g_fly[fly].three, (uint32_t)p.dst[2], (uint32_t)p.dst[3], g_soft);
+        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) gx_target(&g_fly[fly].three, ((uint32_t)p.dst[2] * three + 99) / 100, ((uint32_t)p.dst[3] * three + 99) / 100, g_soft);
         else if (!g_fly[fly].three.fb) gx_target(&g_fly[fly].three, 16, 16, 0);
         VK(vkBeginCommandBuffer(cb, &bi));
+        if (g_clock) { vkCmdResetQueryPool(cb, g_clock, 2 * (uint32_t)fly, 2); vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly); }
         if (p.scene) gx_scene_draw(p.scene->s, cb, &g_fly[fly].three);
         else gx_barrier(cb, g_fly[fly].three.picture.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        const VkDescriptorImageInfo ii = {g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo ii = {three < 100 ? g_smooth : g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorBufferInfo bu = {p.over->buf.buf, 0, VK_WHOLE_SIZE};
         const VkWriteDescriptorSet wr[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
             {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bu}};
         vkUpdateDescriptorSets(g_vk.dev, 2, wr, 0, NULL);
         if (got) finish(cb, &g_way[0], g_win.fb[i], w, h, g_fly[fly].set, &p);
+        if (g_clock) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly + 1); g_fly[fly].clocked = p.scene != NULL; }
         VK(vkEndCommandBuffer(cb));
         VK(vkResetFences(g_vk.dev, 1, &g_fly[fly].fence));
-        gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_fly[fly].drawn : VK_NULL_HANDLE, g_fly[fly].fence);
+        gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_win.drawn[i] : VK_NULL_HANDLE, g_fly[fly].fence);
         if (got) {
-            VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_fly[fly].drawn, .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
+            VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_win.drawn[i], .swapchainCount = 1, .pSwapchains = &g_win.chain, .pImageIndices = &i};
 #ifdef HOST_WINDOW
             const uint64_t id = g_sent + 1;
             const VkPresentIdKHR pid = {VK_STRUCTURE_TYPE_PRESENT_ID_KHR, .swapchainCount = 1, .pPresentIds = &id};
@@ -630,6 +664,7 @@ static uint64_t g_beat;
 static void beat(long t, void *x) { (void)x; g_beat = host_clock_ns(0); AChoreographer_postFrameCallback(g_chor, beat, NULL); refresh((int64_t)t); }
 static void *screen_main(void *x)
 {
+    host_worker();
     ALooper_prepare(0);
     g_chor = AChoreographer_getInstance();
     AChoreographer_postFrameCallback(g_chor, beat, NULL);

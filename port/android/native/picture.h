@@ -7,10 +7,12 @@ void pic_rest(int away);                           /* an iPhone: while the app i
 void pic_surface(void *window, int w, int h);       /* Android: an ANativeWindow, or NULL: it goes, and nothing uses it when this is back */
 void pic_rate(int hz);                              /* the player's FrameRate: the screen is asked for as much */
 void pic_look(int soft, int filter);                /* AntiAliasing on; PresentFilter 0 points, 1 smooth, 2 sharp */
+void pic_three(int percent);                       /* the 3D is made this sharp, each way, and stretched; the 2D stays as sharp as the screen. SM64DS_3D says otherwise, for tests */
 int pic_refresh(int64_t *last, int64_t *period, int *waiting);      /* the last refresh (host_clock_ns), how often they come, pictures that wait; 0: not known yet */
 void pic_hold(int refreshes);                       /* the pictures made from now on: each is up for so many refreshes, if the next one is there by then */
 int pic_take(uint32_t *to, int w, int h);            /* the next picture shown, B8G8R8A8 from the top down, without the phone's buttons; 0: none came */
 uint32_t pic_made(void);                            /* pictures the game has made */
+double pic_chip(int fresh);                         /* milliseconds the chip worked on a picture, on average since it was last asked with fresh; 0: it cannot say */
 uint32_t pic_shown(void);                           /* those that went to the screen */
 int pic_there(void);                                /* a screen is there to be seen */
 void pic_stop(void); void pic_close(void);

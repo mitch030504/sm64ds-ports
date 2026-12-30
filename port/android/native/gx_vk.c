@@ -23,6 +23,9 @@ static const uint32_t gx_vert[] =
 static const uint32_t gx_frag[] =
 #include "gx.frag.inc"
 ;
+static const uint32_t gx_frag_z[] =
+#include "gx_z.frag.inc"
+;
 static const uint32_t full_vert[] =
 #include "full.vert.inc"
 ;
@@ -89,7 +92,7 @@ static VkFence g_fence;
 static VkDescriptorSetLayout g_set_scene, g_set_tex;
 static VkPipelineLayout g_layout;
 static VkSampler g_sampler[3][9];
-static VkShaderModule g_vert, g_frag, g_full;
+static VkShaderModule g_vert, g_frag, g_frag_z, g_full;
 static VkFormat g_depth;
 static VkRenderPass g_pass[2];      /* by soft edges */
 static VkPipelineCache g_cache;
@@ -193,13 +196,13 @@ static void barrier_mips(VkCommandBuffer cb, VkImage img, VkImageAspectFlags a, 
 {
     VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
         .oldLayout = from, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = img, .subresourceRange = {a, mip, mips, 0, VK_REMAINING_ARRAY_LAYERS}};
+        .image = img, .subresourceRange = {a, mip, mips, 0, 1}};      /* the real numbers: "all that remain" was wrong on older Mali drivers */
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
 void gx_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags a, VkImageLayout from, VkImageLayout to)
 {
-    barrier_mips(cb, img, a, 0, VK_REMAINING_MIP_LEVELS, from, to);
+    barrier_mips(cb, img, a, 0, 1, from, to);
 }
 
 void gx_vk_lock(void) { pthread_mutex_lock(&g_queue_lock); }
@@ -402,6 +405,7 @@ static void vk_start(void)
         }
     g_vert = gx_shader(gx_vert, sizeof gx_vert);
     g_frag = gx_shader(gx_frag, sizeof gx_frag);
+    g_frag_z = gx_shader(gx_frag_z, sizeof gx_frag_z);
     g_full = gx_shader(full_vert, sizeof full_vert);
     static const uint32_t white = 0xFFFFFFFFu;
     g_white = tex_make(0, &white, 1, 1);
@@ -434,6 +438,8 @@ static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, co
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = g_vert, .pName = "main"},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = g_frag, .pName = "main", .pSpecializationInfo = &sp}};
     if (pass == 5) st[0].module = g_full;
+    /* Mali, PowerVR and newer Adreno drivers write the stencil even for a pixel the shader throws away, unless the depth is written or comes from the shader (PPSSPP, thin3d_vulkan.cpp) */
+    if ((pass == 1 || pass == 2) && !is->dw && !soft) st[1].module = g_frag_z;       /* shortcut: not with edge smoothing, where it is the pixel's depth and not each sample's; if a phone shows it there, one draw for every sample */
     VkVertexInputBindingDescription vb = {0, sizeof(Vert), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vert, clip)}, {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vert, uv)}, {2, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(Vert, col)}};
     VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = 1,
@@ -606,7 +612,7 @@ static Tex *tex_make(uint32_t id, const uint32_t *px, uint32_t w, uint32_t h)
     free(mine);
     gx_image(&t->img, w, h, mips, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    gx_barrier(cb, t->img.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    barrier_mips(cb, t->img.img, VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferImageCopy c = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {w, h, 1}};
     vkCmdCopyBufferToImage(cb, up.buf, t->img.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     for (uint32_t m = 1; m < mips; ++m) {
@@ -633,8 +639,9 @@ static VkDescriptorSet tex_set(Tex *t, int filter, int wrap)
     VK(vkAllocateDescriptorSets(g_vk.dev, &ai, to));
     const int u = wrap & 1 ? wrap & 4 ? 2 : 1 : 0, v = wrap & 2 ? wrap & 8 ? 2 : 1 : 0;
     VkDescriptorImageInfo ii[2] = {{g_sampler[filter][v * 3 + u], t->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {g_sampler[0][v * 3 + u], t->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = *to, .descriptorCount = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = ii};
-    vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    VkWriteDescriptorSet wr[2];                             /* one for each binding: a count of 2 that goes on into the next one left it empty on an Adreno 618, and all of the 3D was gone */
+    for (uint32_t i = 0; i < 2; ++i) wr[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = *to, .dstBinding = i, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[i]};
+    vkUpdateDescriptorSets(g_vk.dev, 2, wr, 0, NULL);
     return *to;
 }
 

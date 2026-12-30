@@ -128,17 +128,70 @@ u32 x86_call(Cpu *c, u32 f, int n, const u32 *a)
 
 /* ---- what the C library does faster than the program's own, translated */
 #define ARG(k) L32(c->esp + 4 * (k))
+#define SAME __attribute__((patchable_function_entry(4)))      /* does just what the original does: a mod that changes the original replaces this too (mods.c, lead) */
 #define DONE(v) do { c->eax = (u32)(v); c->esp += 4; } while (0)
-void HOOK_memmove(Cpu *c) { memmove(AT(ARG(1)), AT(ARG(2)), ARG(3)); DONE(ARG(1)); }
-void HOOK_memset(Cpu *c) { memset(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(ARG(1)); }
-void HOOK_memcmp(Cpu *c) { const int r = memcmp(AT(ARG(1)), AT(ARG(2)), ARG(3)); DONE(r < 0 ? -1 : r > 0); }
-void HOOK_memchr(Cpu *c) { const u8 *p = memchr(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(p ? (u32)(p - AT(0)) : 0); }
-void HOOK_strlen(Cpu *c) { DONE(strlen((const char *)AT(ARG(1)))); }
+SAME void HOOK_memmove(Cpu *c) { memmove(AT(ARG(1)), AT(ARG(2)), ARG(3)); DONE(ARG(1)); }
+SAME void HOOK_memset(Cpu *c) { memset(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(ARG(1)); }
+SAME void HOOK_memcmp(Cpu *c) { const int r = memcmp(AT(ARG(1)), AT(ARG(2)), ARG(3)); DONE(r < 0 ? -1 : r > 0); }
+SAME void HOOK_memchr(Cpu *c) { const u8 *p = memchr(AT(ARG(1)), (int)ARG(2), ARG(3)); DONE(p ? (u32)(p - AT(0)) : 0); }
+SAME void HOOK_strlen(Cpu *c) { DONE(strlen((const char *)AT(ARG(1)))); }
+SAME void HOOK_memcpy(Cpu *c) { HOOK_memmove(c); }                /* the program's one also allows the two to overlap */
+#define DONE64(v, args) do { const u64 v_ = (u64)(v); c->eax = (u32)v_; c->edx = (u32)(v_ >> 32); c->esp += 4 + (args); } while (0)
+SAME void HOOK_dtol3(Cpu *c) { const double v = c->xmm0.d[0]; DONE64(v > -0x1p63 && v < 0x1p63 ? (i64)v : INT64_MIN, 0); }
+SAME void HOOK_allmul(Cpu *c) { DONE64(L64(c->esp + 4) * L64(c->esp + 12), 16); }
+SAME void HOOK_alldiv(Cpu *c)
+{
+    const i64 a = (i64)L64(c->esp + 4), b = (i64)L64(c->esp + 12);
+    if (!b || b == -1) { ORIG_alldiv(c); return; }           /* by 0, or too large an answer: as the program has it */
+    DONE64(a / b, 16);
+}
+SAME void HOOK_isqrt(Cpu *c)                                      /* the whole part */
+{
+    const u64 n = L64(c->esp + 4); const double s = sqrt((double)n); u64 r = s < 4294967295.0 ? (u64)s : 0xFFFFFFFFu;
+    while (r * r > n) --r;
+    while (r < 0xFFFFFFFFu && (r + 1) * (r + 1) <= n) ++r;
+    DONE(r);
+}
+/* 4 x 4 numbers, a row at a time; the same sums in the same order */
+SAME void HOOK_mat_mul(Cpu *c)                                    /* where to, a, b */
+{
+    const V b0 = LV16(ARG(3)), b1 = LV16(ARG(3) + 16), b2 = LV16(ARG(3) + 32), b3 = LV16(ARG(3) + 48); V r[4]; float a[16];
+    memcpy(a, AT(ARG(2)), sizeof a);
+    for (int k = 0; k < 4; ++k) {
+        const vf_ p0 = b0.vf * a[4 * k], p1 = b1.vf * a[4 * k + 1], p2 = b2.vf * a[4 * k + 2], p3 = b3.vf * a[4 * k + 3];
+        vf_ s = p0 + (vf_){0}; s = s + p1; s = s + p2; s = s + p3; r[k].vf = s;
+    }
+    memcpy(AT(ARG(1)), r, sizeof r); DONE(ARG(1));
+}
+SAME void HOOK_mat_ident(Cpu *c)
+{
+    static const float one[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    memcpy(AT(ARG(1)), one, sizeof one); DONE(ARG(1));
+}
+SAME void HOOK_param_count(Cpu *c)                                /* how many words a command of the 3D chip takes: the program's answers, asked once */
+{
+    static u8 n[256]; static volatile int known;
+    const u32 cmd = L8(c->esp + 4);
+    if (!known) {
+        const u32 esp = c->esp;
+        for (u32 k = 0; k < 256; ++k) { c->esp = esp - 8; S32(c->esp + 4, k); ORIG_param_count(c); n[k] = (u8)c->eax; }
+        c->esp = esp; known = 1;
+    }
+    DONE(n[cmd]);
+}
+/* A stopwatch around every command, for whoever sets SM64DS_GEOM_TIME: without it, only the "not running" it leaves behind. */
+SAME void HOOK_geom_time(Cpu *c)
+{
+    static int on = -1; if (on < 0) on = getenv("SM64DS_GEOM_TIME") != NULL;
+    if (on) { ORIG_geom_time(c); return; }
+    S32(c->ecx, ~0u); c->eax = c->ecx; c->esp += 8;
+}
+SAME void HOOK_geom_time_end(Cpu *c) { if (L32(c->ecx) != ~0u) ORIG_geom_time_end(c); else c->esp += 4; }
 /* A tick's 3D pieces are matched with the last one's, and std::sort of the candidates alone was an eighth of a tick on a phone. A candidate is its distance and two numbers, all of
    it is compared, so every sort leaves the same. Only as long as the program compares as it did (its code, 60 bytes, summed up). */
 typedef struct { double d; i32 a, b; } Cand;
 static inline int cand_less(const Cand *x, const Cand *y) { return x->d != y->d ? x->d < y->d : x->a != y->a ? x->a < y->a : x->b < y->b; }
-void HOOK_cand_sort(Cpu *c)                                  /* first, last, how deep, what compares */
+SAME void HOOK_cand_sort(Cpu *c)                                  /* first, last, how deep, what compares */
 {
     static u32 known;
     const u32 less = ARG(4), n = (ARG(2) - ARG(1)) / sizeof(Cand);
