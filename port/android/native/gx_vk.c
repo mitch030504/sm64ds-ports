@@ -607,8 +607,9 @@ static VkDescriptorSet tex_set(Tex *t, int filter, int wrap)
     VK(vkAllocateDescriptorSets(g_vk.dev, &ai, to));
     const int u = wrap & 1 ? wrap & 4 ? 2 : 1 : 0, v = wrap & 2 ? wrap & 8 ? 2 : 1 : 0;
     VkDescriptorImageInfo ii[2] = {{g_sampler[filter][v * 3 + u], t->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {g_sampler[0][v * 3 + u], t->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = *to, .descriptorCount = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = ii};
-    vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    VkWriteDescriptorSet wr[2];                             /* one for each binding: a count of 2 that goes on into the next one left it empty on an Adreno 618, and all of the 3D was gone */
+    for (uint32_t i = 0; i < 2; ++i) wr[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = *to, .dstBinding = i, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[i]};
+    vkUpdateDescriptorSets(g_vk.dev, 2, wr, 0, NULL);
     return *to;
 }
 
