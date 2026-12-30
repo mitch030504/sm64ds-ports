@@ -4,9 +4,9 @@ import os, re, struct, subprocess, sys
 dev = os.path.abspath(__file__).rsplit("/src/port/", 1)[0]
 src, lib = dev + "/src/port", dev + "/lib/"
 x86, native = src + "/x86", src + "/android/native"
-MIN = "16.0"
+MIN = "15.0"
 SIM = os.environ.get("IOS") == "simulator"                                 # Apple's, for our tests
-TARGET = ["-target", "aarch64-macos.13.0", "-mcpu=apple_a11"]                # Zig 0.17.1's linker crashes for iOS. A Mac's library of that year differs only in the number that platform() changes; the oldest chip iOS 16 runs on
+TARGET = ["-target", "aarch64-macos.13.0", "-mcpu=apple_a9"]                # Zig 0.17.1's linker crashes for iOS. A Mac's library of that year differs only in the number that platform() changes; the oldest chip iOS 15 runs on
 
 
 def room():

@@ -3,7 +3,7 @@
 #   shaders OUT, reference OUT.ppm, lib OUT   on Linux (glslc, clang and Vulkan, `python3 -m pip install ziglang`, ld64.lld)
 #   app OUT SHADERS LIBS MOLTENVK             on a Mac: OUT/simulator/Trial.app, and OUT/SM64DS-iphone-TEST.ipa for a device, not signed
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); port=${here%/*}; n=$port/android/native; min=16.0
+here=$(cd "$(dirname "$0")" && pwd); port=${here%/*}; n=$port/android/native; min=15.0
 case $1 in
 shaders) mkdir -p "$2"; for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$2/$x.inc" "$n/$x"; done;;
 reference)

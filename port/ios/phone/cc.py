@@ -15,7 +15,7 @@ if n != 1: sys.exit("cpu.h: X86_AT is not there")
 os.makedirs(work, exist_ok=True); own = work + "/cpu.h"
 if not os.path.exists(own) or open(own).read() != head:
     with open(own, "w") as f: f.write(head)
-clang = ["clang", "-target", "arm64-apple-ios16.0" + ("-simulator" if SIM else ""), "-mcpu=apple-a11", "-resource-dir", os.environ["MAKER_CLANG"], "-isystem", dev + "/libc",
+clang = ["clang", "-target", "arm64-apple-ios15.0" + ("-simulator" if SIM else ""), "-mcpu=apple-a9", "-resource-dir", os.environ["MAKER_CLANG"], "-isystem", dev + "/libc",
          "-g0", "-fomit-frame-pointer", "-fno-stack-protector", "-include", own]
 LD = ["base"]
 BASE = "-fPIC -std=gnu11 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -O2 -w".split()                       # as tools/cc.py
@@ -66,6 +66,6 @@ def link(objs, out, more=()): sys.exit("no mods that are programs on an iPhone")
 def finish(d, objs):
     new, system = d + "/game.dylib.new", d + "/libSystem.tbd"               # iOS loads no library that does not name this one; its functions are found when the game starts
     with open(system, "w") as f: f.write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios, arm64-ios-simulator ]\ninstall-name: /usr/lib/libSystem.B.dylib\n...\n")
-    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "16.0", "26.0", "-dylib", "-undefined", "dynamic_lookup", "-install_name", "@rpath/game.dylib", "-o", new, system]
+    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "15.0", "26.0", "-dylib", "-undefined", "dynamic_lookup", "-install_name", "@rpath/game.dylib", "-o", new, system]
          + objs + sorted(d + "/base/" + o for o in os.listdir(d + "/base")))
     os.replace(new, d + "/game.dylib")
