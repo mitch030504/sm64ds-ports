@@ -54,6 +54,14 @@ void win_call(Cpu *c, u32 to)
 /* ---------------------------------------------------------------- one at a time: the main thread, which makes the pictures, before the others, and those in
    the order they came. It lets one of them in when that has waited for 2 ms: sharper pictures being made in the background don't slow the game. */
 volatile int x86_want;
+static void x86_pause(void)
+{
+#if defined __aarch64__
+    __asm__ volatile("yield");
+#elif defined __x86_64__ || defined __i386__
+    __builtin_ia32_pause();
+#endif
+}
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_c;
 static u32 g_next, g_now;
@@ -789,14 +797,22 @@ void x86_guard(u32 base)
     for (u32 k = 0; k < n; ++k) { const u32 h = s + 40 * k, f = L32(h + 36); set_pages((base + L32(h + 12)) >> 12, (L32(h + 8) + 4095) >> 12, f & 0x20000000u ? 0x20 : f & 0x80000000u ? 4 : 2); }
 }
 /* ---- ROWS OF A PICTURE ON THREE CORES. ntr::gx_parallel_rows's own threads would take turns here (win_enter); its rows are each their
-   own, so they may run at once: two helpers do a part each without the turn, and ask for one only around a Windows function. */
-enum { HELPERS = 2 };
-static struct { sem_t go; Thread *t; int y0, y1; } g_help[HELPERS]; static sem_t g_helped; static u32 g_rows_fn, g_rows_ctx;
+   own, so they may run at once: two helpers work without the turn, and ask for one only around a Windows function. The rows are given out in small parts, to whoever is
+   free: a phone's cores are not equally fast, and in three equal parts the game waited 4 ms of every tick for the slow ones (Oppo Find X9 Pro). */
+enum { HELPERS = 2, PARTS = 12 };
+static struct { sem_t go; Thread *t; } g_help[HELPERS]; static u32 g_rows_fn, g_rows_ctx; static int g_rows, g_parts, g_parts_left, g_parts_done;
+static void rows_do(Cpu *c)                     /* a part that is left belongs to the rows of now: they can't end without it. A helper that comes late finds none */
+{
+    for (int k; (k = __atomic_fetch_sub(&g_parts_left, 1, __ATOMIC_ACQ_REL)) > 0; __atomic_add_fetch(&g_parts_done, 1, __ATOMIC_RELEASE)) {
+        const u32 a[3] = {g_rows_ctx, (u32)(g_rows * (k - 1) / g_parts), (u32)(g_rows * k / g_parts)};
+        x86_call(c, g_rows_fn, 3, a);
+    }
+}
 static void *help_main(void *x)
 {
     const long k = (long)x; me = g_help[k].t; me->loose = 1; if (host_on()) win_core(5);
     host_worker();
-    for (;;) { while (sem_wait(&g_help[k].go)) { } const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_post(&g_helped); }
+    for (;;) { while (sem_wait(&g_help[k].go)) { } rows_do(&me->cpu); }
     return NULL;
 }
 void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, y1), ctx, switch) */
@@ -805,15 +821,19 @@ void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, 
     const int rows = (i32)L32(c->esp + 4), least = (i32)L32(c->esp + 8);
     if (busy || rows < least || rows < 3 || L32(AT_par_serial) || win_loose()) { ORIG_parallel_rows(c); return; }
     if (!there) {
-        there = 1; sem_init(&g_helped, 0, 0);
+        there = 1;
         for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_init(&g_help[k].go, 0, 0); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; }
     }
     if (!there) { ORIG_parallel_rows(c); return; }
-    busy = 1; g_rows_fn = L32(c->esp + 12); g_rows_ctx = L32(c->esp + 16);
-    for (int k = 0; k < HELPERS; ++k) { g_help[k].y0 = rows * (k + 1) / (HELPERS + 1); g_help[k].y1 = rows * (k + 2) / (HELPERS + 1); sem_post(&g_help[k].go); }
-    const u32 a[3] = {g_rows_ctx, 0, (u32)(rows / (HELPERS + 1))};
-    x86_call(c, g_rows_fn, 3, a);
-    win_leave(); for (int k = 0; k < HELPERS; ++k) while (sem_wait(&g_helped)) { } win_enter();
+    busy = 1; g_rows_fn = L32(c->esp + 12); g_rows_ctx = L32(c->esp + 16); g_rows = rows; g_parts = rows < PARTS ? rows : PARTS; g_parts_done = 0;
+    __atomic_store_n(&g_parts_left, g_parts, __ATOMIC_RELEASE);
+    for (int k = 0; k < HELPERS; ++k) sem_post(&g_help[k].go);
+    rows_do(c);
+    if (__atomic_load_n(&g_parts_done, __ATOMIC_ACQUIRE) < g_parts) {
+        win_leave();
+        for (int k = 0; __atomic_load_n(&g_parts_done, __ATOMIC_ACQUIRE) < g_parts; ++k) if (k > 2000) sched_yield(); else x86_pause();       /* a small part each, at most */
+        win_enter();
+    }
     busy = 0; c->esp += 4;
 }
 #ifdef HOOK_bright_rows
