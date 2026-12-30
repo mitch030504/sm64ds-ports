@@ -4,6 +4,8 @@
 #import <WebKit/WebKit.h>
 #import "shell.h"
 
+static UIViewController *safari(NSURL *u) { SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen; return s; }
+
 @interface Page : UIViewController <WKNavigationDelegate, WKUIDelegate>
 @end
 @implementation Page { WKWebView *web; NSURL *first; UINavigationItem *top; }
@@ -25,6 +27,12 @@
     [web loadRequest:[NSURLRequest requestWithURL:first]];
 }
 - (void)close { [self.presentingViewController dismissViewControllerAnimated:YES completion:nil]; }
+- (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))d
+{
+    const BOOL google = a.targetFrame.mainFrame && [a.request.URL.host isEqual:@"accounts.google.com"]; d(google ? WKNavigationActionPolicyCancel : WKNavigationActionPolicyAllow); if (!google) return;
+    UIViewController *const on = self.presentingViewController; NSURL *const u = first;       // Google wants Safari, which does react there: from the start, as the cookies are not shared
+    [on dismissViewControllerAnimated:NO completion:^{ [on presentViewController:safari(u) animated:YES completion:nil]; }];
+}
 - (void)webView:(WKWebView *)w didCommitNavigation:(WKNavigation *)n { top.title = [w.URL.scheme isEqual:@"https"] ? [@"\U0001F512 " stringByAppendingString:w.URL.host ?: @""] : w.URL.host; }      // whose page it is, always in sight
 - (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n
 {
@@ -38,5 +46,5 @@
 UIViewController *page_for(NSURL *u)
 {
     if (@available(iOS 17, *)) {} else if ([u.query containsString:@"state="]) return [[Page alloc] initWith:u];          // signing in, not any page
-    SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen; return s;
+    return safari(u);
 }
