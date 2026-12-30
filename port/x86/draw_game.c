@@ -417,6 +417,16 @@ void HOOK_tick_picture(Cpu *c)
     while (part < n && TAKES(usual, part) > len) { part *= 2; good = 0; }
     int now = part;
     while (now < n && TAKES(spent, now) > room) now *= 2;
+    /* A phone gives its cores and its chip the clock that the pictures it gets need (MediaTek's fpsgo, fstb.c: target_limit = iter->queue_fps), so with half of them there is never time for more: the
+       Galaxy A72 stayed at 30 a second and does 60, the Oppo Find X9 Pro at 60 and does 120. So where nearly all would fit, all are made for a second now and then, and the clock follows. Each time
+       that did not help the next one waits twice as long, up to 16 seconds. */
+    static int short_for, fine_for, again = 60;
+    if (part == 1) { short_for = 0; if (++fine_for == 300) again = 60; }
+    else {
+        fine_for = 0;
+        if (++short_for > again && TAKES(usual, 1) < 1.15 * len) now = 1;
+        if (short_for >= again + 30) { short_for = 0; if (again < 480) again *= 2; }
+    }
 #undef TAKES
     ++why[now == 1 ? FULL : now < n ? FEWER : ONE];
     n = n / now > 1 ? n / now : 1;
