@@ -12,6 +12,8 @@ def more(hooks, header):
 
 
 def own(cc):
+    import json, urllib.request                                             # what fetch.py does first: a real download with the app's own TLS and certificates; without it the app says so and the test stops
+    with urllib.request.urlopen("https://tangos.dev/port/manifest.json", timeout=60) as r: print("a download: ok, release", json.load(r).get("version"), file=sys.stderr)
     was = cc["run"]
     def run(cmd):
         was(cmd)
