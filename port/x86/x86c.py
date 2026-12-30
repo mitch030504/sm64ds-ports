@@ -22,6 +22,20 @@ I = {1: "i8", 2: "i16", 4: "i32", 8: "i64"}
 ALL = frozenset("CZSOP")
 SEG = {"cs": "0x23u", "ds": "0x2Bu", "es": "0x2Bu", "ss": "0x2Bu", "fs": "0x53u", "gs": "0x2Bu"}   # as 32-bit programs see them on Windows
 
+# The compiler's own helpers for 64 bits (named in hooks.txt), written where they are called, 3300 places: a call puts every register away and gets it back, for one or two
+# instructions of work. As in cpu.c, which has them for whoever calls them otherwise. CALL: the call after all, for a division by 0 and the like.
+_ARGS = "const u64 a_ = L64(esp), b_ = L64(esp + 8u); "
+_BACK = "eax = (u32)v_; edx = (u32)(v_ >> 32); "
+SMALL = {
+    "allmul": ({"eax", "edx"}, "{ " + _ARGS + "const u64 v_ = a_ * b_; " + _BACK + "esp += 16u; }"),
+    "alldiv": ({"eax", "edx"}, "{ " + _ARGS + "if (b_ + 1 > 1) { const u64 v_ = (u64)((i64)a_ / (i64)b_); " + _BACK + "esp += 16u; } else { CALL } }"),
+    "aulldiv": ({"eax", "edx"}, "{ " + _ARGS + "if (b_) { const u64 v_ = a_ / b_; " + _BACK + "esp += 16u; } else { CALL } }"),
+    "dtol3": ({"eax", "edx", "xmm0"}, "{ const double d_ = xmm0.d[0]; const u64 v_ = d_ > -0x1p63 && d_ < 0x1p63 ? (u64)(i64)d_ : 1ull << 63; " + _BACK + "}"),
+    "ftol3": ({"eax", "edx", "xmm0"}, "{ const float d_ = xmm0.f[0]; const u64 v_ = d_ > -0x1p63f && d_ < 0x1p63f ? (u64)(i64)d_ : 1ull << 63; " + _BACK + "}"),
+    "ltod3": ({"ecx", "edx", "xmm0"}, "{ const double d_ = (double)(i64)((u64)edx << 32 | ecx); xmm0 = v_u32(0); xmm0.d[0] = d_; }"),
+    "ultod3": ({"ecx", "edx", "xmm0"}, "{ const double d_ = (double)((u64)edx << 32 | ecx); xmm0 = v_u32(0); xmm0.d[0] = d_; }"),
+}
+
 class Image:
     def __init__(self, kit):
         read = zipfile.ZipFile(kit).read if os.path.isfile(kit) else lambda n: open(os.path.join(kit, n), "rb").read()      # Tango's zip, or the folder it was unpacked to
@@ -105,6 +119,13 @@ class Image:
             elif l[0] == "data": self.data[l[1]] = at[l[-1]]
             else: self.patched.add(at[l[-1]])
     def u32(self, a): return struct.unpack_from("<I", self.mem, a - self.base)[0]
+    def tidies(self, a):
+        """a is an exception handler of C++ that only puts things away and never catches"""
+        code = bytes(self.code(a, 64))
+        for q in range(len(code) - 5):
+            v = struct.unpack_from("<I", code, q + 1)[0]
+            if code[q] == 0xB8 and self.inside(v) and self.inside(v + 16) and self.u32(v) & 0x1FFFFFFF in (0x19930520, 0x19930521, 0x19930522): return self.u32(v + 12) == 0       # FuncInfo: how many try blocks
+        return False
     def code(self, a, n):
         for at, b in self.more:
             if at <= a < at + len(b): return b[a - at:a - at + n]
@@ -149,6 +170,8 @@ class Fn:
         self.eh = False                                      # puts up an exception handler: a throw can come back into it
         self.follow()
         if start in img.prologs or start in img.jumpers: self.eh = False
+        # x86_raise and x86_unwind call the handlers from where the throw is: nothing comes back into a function without a catch (2003 of 2236), and setjmp was 3 % of the game's time
+        if self.eh and any(i and i.mnemonic == "push" and i.operands[0].type == X.X86_OP_IMM and img.t0 <= i.operands[0].imm & 0xFFFFFFFF < img.t1 and img.tidies(i.operands[0].imm & 0xFFFFFFFF) for i in self.ins.values()): self.eh = False
 
     def one(self, a):
         for i in self.md.disasm(self.img.code(a, 16), a, 1): return i
@@ -431,7 +454,10 @@ class Fn:
             if o[0].type == X.X86_OP_IMM:
                 t = o[0].imm & 0xFFFFFFFF
                 if not self.img.t0 <= t < self.img.t1 and self.img.known is None: raise NotImplementedError
-                return ["PUSH(0x%xu); SAVE %s LOAD" % (nxt, self.to(t))]
+                call = "PUSH(0x%xu); SAVE %s LOAD" % (nxt, self.to(t)); small = SMALL.get(self.img.hooks.get(t))
+                if not small: return [call]
+                self.uses |= small[0]; self.sets |= small[0]
+                return [small[1].replace("CALL", call)]
             return ["{ u32 t_ = %s; PUSH(0x%xu); SAVE icall(c, t_); LOAD }" % (g(o[0], 4), nxt)]
         if m == "ret":
             n = 4 + (o[0].imm if o else 0)

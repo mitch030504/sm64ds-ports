@@ -14,6 +14,19 @@ hook memset _memset
 hook memcmp _memcmp
 hook memchr _memchr
 hook strlen _strlen
+hook memcpy _memcpy
+hook dtol3 __dtol3
+hook alldiv __alldiv
+hook allmul __allmul
+hook aulldiv __aulldiv
+hook ftol3 __ftol3
+hook ltod3 __ltod3
+hook ultod3 __ultod3
+# small ones of the 3D that are called thousands of times a tick (cpu.c)
+hook isqrt ?isqrt64_whole@?A0xeee9b5d2@ntr@@YAI_K@Z
+hook param_count ?param_count@?A0xa005fcac@ntr@@YAHE@Z
+hook geom_time ??0GeomTimeScope@?A0xa005fcac@ntr@@QAE@H@Z
+hook geom_time_end ??1GeomTimeScope@?A0xa005fcac@ntr@@QAE@XZ
 # the candidates for the pictures between two ticks, sorted (cpu.c)
 hook cand_sort ??$_Sort_unchecked@PAUIpCand@?A0xa005fcac@ntr@@P6A_NABU123@0@Z@std@@YAXPAUIpCand@?A0xa005fcac@ntr@@0HP6A_NABU123@1@Z@Z
 # ---- three cores at once (win.c)
