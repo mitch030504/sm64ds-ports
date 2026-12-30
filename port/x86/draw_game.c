@@ -51,6 +51,8 @@ void HOOK_edges(Cpu *c) { g_soft = (i32)A(0) != 0; if (g_at) S32(c->esp + 4, 0);
 /* the level loop calls this when everything of the tick is drawn, before the picture is made */
 void HOOK_wipe_render(Cpu *c) { if (c->esp > g_flat) g_flat = 0; ORIG_wipe_render(c); g_level = 1; }
 /* g_flat: the stack where the scene began. An online match starts by a jump out of the title's scene into the level loop, and ORIG_scene_tick never comes back: the level loop stands higher */
+/* The title and its menus are kept, 8 MB and more a step, for pictures between two steps. Those are never shown: a scene has its 60 steps a second anyway. As its own first lines: nothing kept */
+void HOOK_scene_ip(Cpu *c) { if (!g_at) { ORIG_scene_ip(c); return; } S32(AT_ip_tick_ok, 0); BACKTO(0); }
 void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was; }
 /* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
    online picture off the chip, and then there is none between two ticks */

@@ -206,6 +206,8 @@ data name_proj ?g_nt_proj@@3PAMA
 data name_wide ?g_nt_widen@@3MA
 data cutscene _gRunningKuppaScript
 hook tick_picture ?ip_present_tick@@YAXXZ
+hook scene_ip ?scene_ip_hook@@YAXHPAXHH@Z
+data ip_tick_ok ?g_ip_tick_ok@@3HA
 data tick_owns ?ip_owns_picture@@YAHXZ
 data tick_alpha ?ip_present_alpha@@YAXN@Z
 data tick_plain ?ip_present_plain_or_skip@@YAXPAH_J@Z
