@@ -110,7 +110,9 @@ static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want)
     for (uint32_t i = 0; i < m.memoryTypeCount; ++i)
         if (bits >> i & 1 && (m.memoryTypes[i].propertyFlags & want) == want) return i;
     if (want & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) return mem_type(bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    return want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ? mem_type(bits, want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) : 0;
+    /* Mali has memory that is cached or coherent, never both. To read from it has to be the cached one: without a cache the title ran at 8 pictures a second (Oppo Find X9 Pro) */
+    if (want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) return mem_type(bits, want & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ? want & ~VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : (want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    return 0;
 }
 
 int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
@@ -128,6 +130,18 @@ int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
     VK(vkMapMemory(g_vk.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &b->at));
     b->size = size;
     return 1;
+}
+
+void gx_to_host(VkCommandBuffer cb)
+{
+    const VkMemoryBarrier m = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &m, 0, NULL, 0, NULL);
+}
+const void *gx_buffer_read(const GxBuffer *b)
+{
+    const VkMappedMemoryRange r = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, .memory = b->mem, .size = VK_WHOLE_SIZE};
+    VK(vkInvalidateMappedMemoryRanges(g_vk.dev, 1, &r));    /* nothing to do for coherent memory */
+    return b->at;
 }
 
 void gx_buffer_free(GxBuffer *b)
@@ -911,13 +925,14 @@ static void back_copy(VkImage img, VkImageLayout is, uint32_t w, uint32_t h)
     VkBufferImageCopy c = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {w, h, 1}};
     vkCmdCopyImageToBuffer(g_cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_back.buf, 1, &c);
     gx_barrier(g_cb, img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, is);
+    gx_to_host(g_cb);
 }
 void gx_read(VkImage img, VkImageLayout is, uint32_t w, uint32_t h, uint32_t *to)
 {
     now_begin();
     back_copy(img, is, w, h);
     now_end();
-    memcpy(to, g_back.at, 4ull * w * h);
+    memcpy(to, gx_buffer_read(&g_back), 4ull * w * h);
 }
 const uint32_t *gx_scene_read(GxScene *s, int *w, int *h)
 {
@@ -929,7 +944,7 @@ const uint32_t *gx_scene_read(GxScene *s, int *w, int *h)
     gx_scene_draw(s, g_cb, &t);
     back_copy(t.picture.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, t.w, t.h);
     now_end();
-    return g_back.at;
+    return gx_buffer_read(&g_back);
 }
 
 int gx_scene_stride(const GxScene *s) { return s->stride; }

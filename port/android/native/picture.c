@@ -529,11 +529,12 @@ static void shot(const Picture *p, int fly)                         /* testaid.c
     gx_barrier(cb, img.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     const VkBufferImageCopy c = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {(uint32_t)w, (uint32_t)h, 1}};
     vkCmdCopyImageToBuffer(cb, img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back.buf, 1, &c);
+    gx_to_host(cb);
     VK(vkEndCommandBuffer(cb));
     gx_vk_submit(cb, VK_NULL_HANDLE, VK_NULL_HANDLE, done);
     VK(vkWaitForFences(g_vk.dev, 1, &done, VK_TRUE, 5000000000ull));
     VK(vkResetFences(g_vk.dev, 1, &done));
-    memcpy(px, back.at, 4 * (size_t)w * (size_t)h);
+    memcpy(px, gx_buffer_read(&back), 4 * (size_t)w * (size_t)h);
     take(px, w, h);
     aid_present(px, w, h, 4 * w);
 }
@@ -775,12 +776,10 @@ void w2c_port_gpu_read(P *p, u32 fb, u32 cover)
     const uint32_t *px = gx_scene_read(g_new->s, &w, &h);
     const u32 stride = (u32)gx_scene_stride(g_new->s);
     if (!mem_ok(fb, 4ull * stride * (u32)h) || !mem_ok(cover, (uint64_t)stride * (u32)h)) return;
-    for (int y = 0; y < h; ++y, px += w)
-        for (int x = 0; x < w; ++x) {
-            const u32 i = (u32)y * stride + (u32)x;
-            if (px[x] >> 24) st32(fb + 4 * i, px[x] | 0xFF000000u);
-            st8(cover + i, px[x] >> 24 != 0);
-        }
+    for (int y = 0; y < h; ++y, px += w) {
+        u32 *to = (u32 *)(void *)mem_at(fb + 4 * (u32)y * stride, 4 * (u32)w); uint8_t *is = mem_at(cover + (u32)y * stride, (u32)w);
+        for (int x = 0; x < w; ++x) { const u32 v = px[x]; to[x] = v >> 24 ? v | 0xFF000000u : to[x]; is[x] = v >> 24 != 0; }
+    }
 }
 
 static u32 show(const Picture *p)
