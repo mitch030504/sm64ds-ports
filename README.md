@@ -137,7 +137,7 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 **Nobody has played this on a real iPhone or iPad yet.** What was tried, with a small test program in the game's place:
 
-- Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work
+- Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work (sound not tried on 27)
 - A rented iPhone 13, iOS 16 and 17: the app makes it there too. It could not run it, because the last step needs your own certificate
 
 Not known: whether a real device accepts the finished game, and whether devices with less than 4 GB of memory can make it.
