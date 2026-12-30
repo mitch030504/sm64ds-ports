@@ -61,11 +61,11 @@ static __weak Setup *g_setup;
     if (!(self = [super initWithFrame:r])) return nil;
     done = dispatch_semaphore_create(0); self.backgroundColor = [UIColor colorWithRed:.09 green:.16 blue:.33 alpha:1]; self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     UILabel *title = [UILabel new]; title.text = @"Super Mario 64 DS"; title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1]; title.textColor = UIColor.whiteColor;
-    text = [UILabel new]; text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody]; text.textColor = UIColor.whiteColor; text.numberOfLines = 0; text.textAlignment = NSTextAlignmentCenter;
+    text = [UILabel new]; text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody]; text.textColor = UIColor.whiteColor; text.numberOfLines = 0; text.textAlignment = NSTextAlignmentCenter; [text setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];      // a long error is cut, the button stays
     bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     UIButtonConfiguration *c = UIButtonConfiguration.filledButtonConfiguration; c.buttonSize = UIButtonConfigurationSizeLarge; go = [UIButton buttonWithConfiguration:c primaryAction:nil]; [go addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:@[title, text, bar, go]]; s.axis = UILayoutConstraintAxisVertical; s.alignment = UIStackViewAlignmentCenter; s.spacing = 18; s.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:s];
-    [NSLayoutConstraint activateConstraints:@[[s.centerXAnchor constraintEqualToAnchor:self.centerXAnchor], [s.centerYAnchor constraintEqualToAnchor:self.centerYAnchor], [s.widthAnchor constraintLessThanOrEqualToAnchor:self.safeAreaLayoutGuide.widthAnchor constant:-40], [s.widthAnchor constraintLessThanOrEqualToConstant:620], [bar.widthAnchor constraintEqualToConstant:360]]];
+    [NSLayoutConstraint activateConstraints:@[[s.centerXAnchor constraintEqualToAnchor:self.centerXAnchor], [s.centerYAnchor constraintEqualToAnchor:self.centerYAnchor], [s.heightAnchor constraintLessThanOrEqualToAnchor:self.safeAreaLayoutGuide.heightAnchor constant:-16], [s.widthAnchor constraintLessThanOrEqualToAnchor:self.safeAreaLayoutGuide.widthAnchor constant:-40], [s.widthAnchor constraintLessThanOrEqualToConstant:620], [bar.widthAnchor constraintEqualToConstant:360]]];
     return self;
 }
 - (void)tapped { dispatch_semaphore_signal(done); }

@@ -1,6 +1,6 @@
 """port/ios/phone/start.py: makes the game in the app, as android's Setup does with programs: Tango's release, the player's own cartridge dump, the translation. The app (setup.m) calls make() and hears of it by `say`.
 DEV: what phone/pack.sh packed, in the app. ROOT: kit/ (Tango's release with extracted/ out of the dump) and game/. Goes on where it was stopped. start.py DEV ROOT ROM.nds: the same on a computer, for tests."""
-import os, runpy, sys
+import os, runpy, ssl, sys, urllib.error
 
 
 class Failed(Exception): pass
@@ -44,8 +44,9 @@ def make(dev, root, rom, say):
         if run(tools + "/translate.py", dev, kit, root + "/game"): raise Failed("The game could not be made.")
         return ""
     except Failed as e: return str(e)
-    except OSError as e: return "No free space is left on this device." if e.errno == 28 else "%s\n\nIs there a connection to the internet?" % e
+    except (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError) as e: return "%s\n\nIs there a connection to the internet?" % e
     except Exception as e:
+        if getattr(e, "errno", 0) == 28: return "No free space is left on this device."
         import traceback
         traceback.print_exc(); return "%s: %s" % (type(e).__name__, e)
     finally: sys.stdout = out
