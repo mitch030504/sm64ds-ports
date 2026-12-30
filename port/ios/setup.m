@@ -166,7 +166,7 @@ static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void 
         NSString *r = nil;
         if (why) [self ask:why button:@"Try again"];
         if (!has_rom(home)) {
-            if (!asked) [self ask:@"Choose your own copy of the game: the European version, a .nds file.\n\nThe app then downloads Tango's PC version and makes the game for this device out of both. That can take 10 to 20 minutes, once." button:@"Choose my .nds file"];
+            if (!asked) [self ask:@"Choose your own copy of the game: the European version, a .nds file.\n\nThe app then downloads Tango's PC version and makes the game for this device out of both. That can take 10 to 30 minutes, once." button:@"Choose my .nds file"];
             if (!(r = [self choose])) { asked = NO; continue; }
         }
         asked = YES; why = [self make:home rom:r];

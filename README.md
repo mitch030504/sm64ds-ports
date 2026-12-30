@@ -135,18 +135,18 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 ## iPhone and iPad: testers wanted
 
-**Nobody has played this on a real iPhone or iPad yet.** What was tried, with a small test program in the game's place:
+**It runs on a real iPhone: an iPhone SE of 2016 with iOS 15.8, 2 GB of memory.** It made the game itself in 28 minutes, and Bob-omb Battlefield runs at about 59 pictures a second. That phone is jailbroken and the app was installed with TrollStore, so the way below, with SideStore, was not tried there. Tried with a small test program in the game's place:
 
 - Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work (sound not tried on 27)
 - A rented iPhone 13, iOS 16 and 17: the app makes it there too. It could not run it, because the last step needs your own certificate
 
-Not known: whether a real device accepts the finished game, and whether devices with less than 4 GB of memory can make it.
+Not known: whether a device that is not jailbroken accepts the finished game with the certificate from SideStore.
 
-As on Android, the app makes the game on the device itself, out of your own file. You need iOS 16 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
+As on Android, the app makes the game on the device itself, out of your own file. You need iOS 15 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
 
 1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
 2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/iphone-v0.5.0) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
-3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. From a measurement with the test program we expect 10 to 20 minutes on an iPhone 13. Keep the app open.
+3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. That took 28 minutes on the iPhone SE; from a measurement we expect 10 to 20 on an iPhone 13. Keep the app open.
 4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
 
 With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.

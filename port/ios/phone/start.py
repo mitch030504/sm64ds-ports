@@ -40,7 +40,7 @@ def make(dev, root, rom, say):
         if not os.path.isdir(kit + "/extracted/dsd"):
             lines.step("Unpacking your copy of the game")
             if run(kit + "/extract_assets.py"): raise Failed("Your copy of the game could not be unpacked.")
-        lines.step("Making the game. Once per version, 10 to 20 minutes or more. Keep the app open")
+        lines.step("Making the game. Once per version, 10 to 30 minutes. Keep the app open")
         if run(tools + "/translate.py", dev, kit, root + "/game"): raise Failed("The game could not be made.")
         return ""
     except Failed as e: return str(e)
