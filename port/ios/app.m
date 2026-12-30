@@ -119,7 +119,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
         return;
     }
     const struct { const char *name; void *to; } want[] = {{"host_pad", &g_game.pad}, {"host_press", &g_game.press}, {"host_letter", &g_game.letter}, {"screen_mouse", &g_game.mouse}, {"host_mouse_by", &g_game.by}, {"host_away", &g_game.away}, {"host_quit", &g_game.quit},
-        {"host_pasted", &g_game.pasted}, {"pic_surface", &g_game.surface}, {"pic_rest", &g_game.rest}, {"host_wheel", &g_game.wheel}, {"host_state", &g_game.state}};
+        {"host_pasted", &g_game.pasted}, {"pic_surface", &g_game.surface}, {"pic_rest", &g_game.rest}, {"host_wheel", &g_game.wheel}, {"host_state", &g_game.state}, {"host_variable", &g_game.variable}};
     for (size_t i = 0; i < sizeof want / sizeof *want; ++i) if (!(*(void **)want[i].to = dlsym(l, want[i].name))) { fprintf(stderr, "[app] no %s\n", want[i].name); [self fail:@"The game in this app does not fit it. Make both anew on your computer, with the same version."]; return; }
     int (*const run)(int, char **) = (int (*)(int, char **))dlsym(l, "main");
     void (**const left)(void) = dlsym(l, "host_leave"); void (**const ask)(const char *, const char *) = dlsym(l, "host_ask");
@@ -137,6 +137,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
     FILE *const f = fopen("env.txt", "r");
     while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; char *v = strchr(line, '='); if (v) { *v = 0; setenv(line, v + 1, 1); } }
     if (f) fclose(f);
+    online_start();
     g_game.surface((__bridge void *)layer, wide, high);
     dispatch_sync(dispatch_get_main_queue(), ^{
         g_on = YES; self->controls.hidden = NO;

@@ -7,11 +7,13 @@
 /* the game's functions, touch.h and picture.h. NULL until it is loaded: nothing here is used before g_on */
 extern struct Calls {
     void (*pad)(int, const HostPad *), (*press)(int, int), (*letter)(uint32_t), (*mouse)(int, int, int, int), (*by)(int, int), (*away)(int), (*quit)(void), (*pasted)(const char *), (*surface)(void *, int, int), (*rest)(int);
-    void (*wheel)(int); int (*state)(void);
+    void (*wheel)(int), (*variable)(const char *); int (*state)(void);
 } g_game;
 extern BOOL g_on;
 NSString *setup_home(void);                              /* setup.m: where kit/ and game/ are, made on this device */
 void *setup_game(UIViewController *on); void setup_url(NSURL *u);
+void online_start(void); NSString *online_name(void);     /* online.m: who is signed in, or nil */
+void online_sign(UIViewController *on, void (^say)(NSString *));         /* in, or out */
 void app_tap(int vk);                                    /* a key, down and up */
 
 @interface Controls : UIView                             /* over the picture: stick, buttons, camera, stylus */

@@ -12,6 +12,7 @@ void host_mouse(int x, int y, int button, int down);         /* x < 0: where it 
 void host_mouse_by(int x, int y);                            /* moved by so much, while the game holds the pointer */
 void host_wheel(int steps);
 void host_away(int on);                                      /* the app is in the background */
+void host_variable(const char *s);                           /* NAME=VALUE for the running program; no value takes it away */
 int host_state(void);                                        /* 1 a level  2 a menu to tap in  4 something is to be written  8 others play along  16 the game holds the pointer  32 a page for stick and A, no pen */
 extern void (*host_leave)(void);                             /* called when the game ends by itself, just before the process does */
 extern void (*host_ask)(const char *what, const char *text); /* clip.c wants the clipboard: "copy " with a text, or "paste", which host_pasted() answers; mods.c "say " with a line for the player, "" when it can go; driver.c "tell " with something the player has to answer with OK */

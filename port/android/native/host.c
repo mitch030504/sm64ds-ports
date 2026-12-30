@@ -253,6 +253,23 @@ int host_open(u32 title, u32 *w, u32 *h)
     pic_window(&x, &y); *w = (u32)x; *h = (u32)y;
     return 1;
 }
+/* the player signs in while the game runs (ios/online.m). The program's own _putenv does it, on a thread of its own: so its C library and Windows both know */
+static char g_set[4][700]; static unsigned g_set_in, g_set_out;
+void host_variable(const char *s)
+{
+    pthread_mutex_lock(&g_lock);
+    if (g_set_in - g_set_out < 4 && strlen(s) < sizeof *g_set) strcpy(g_set[g_set_in++ & 3], s); else fprintf(stderr, "[host] a variable is lost\n");
+    pthread_mutex_unlock(&g_lock);
+}
+static void variables(void)                                    /* with g_lock */
+{
+    static u32 f;
+    while (g_set_in != g_set_out) {
+        const char *s = g_set[g_set_out++ & 3];
+        const u32 at = f || (f = x86_named("__putenv")) ? heap_get((u32)strlen(s) + 1) : 0;         /* stays: a few hundred bytes, a few times a session */
+        if (at) { strcpy(STR(at), s); win_start(f, at); } else fprintf(stderr, "[host] a variable is not set\n");
+    }
+}
 int host_event(u32 *m, u32 *w, u32 *l)
 {
     static int ww, wh;
@@ -263,7 +280,7 @@ int host_event(u32 *m, u32 *w, u32 *l)
     pic_window(&x, &y);
     if (x != ww || y != wh) { const int first = !ww; ww = x; wh = y; if (!first) { *m = 5; *w = 0; *l = (u32)x | (u32)y << 16; return 1; } }       /* WM_SIZE: turned, folded, split */
     pthread_mutex_lock(&g_lock);
-    type_step();
+    type_step(); variables();
     int any = g_in != g_out;
     if (any) { const u32 e = g_q[g_out & 511].m, k = g_q[g_out & 511].w; if (e == 0x202 ? touched(1) : e == 0x205 ? touched(2) : !writing() && (e == 0x101 || e == 0x105) && touched(k & 255)) any = 0; }
     if (any) { *m = g_q[g_out & 511].m; *w = g_q[g_out & 511].w; *l = g_q[g_out++ & 511].l; }
