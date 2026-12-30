@@ -9,7 +9,7 @@ xcrun simctl list devices available | grep "$id"; xcrun simctl boot "$id"; xcrun
 codesign -s - -f $a; xcrun simctl install "$id" $a; xcrun simctl launch "$id" $app; sleep 8; xcrun simctl io "$id" screenshot seen/empty.png; xcrun simctl terminate "$id" $app      # no game in it: it says so
 if [ -n "${INSIDE:-}" ]; then mkdir -p $a/game $a/kit; cp own/simulator/game.dylib $a/Frameworks/; cp own/simulator/{image.bin,names.txt} $a/game/; cp own/own/kit/* $a/kit/; codesign -s - -f $a/Frameworks/game.dylib
 else cp "$here/more.py" $a/dev/src/port/android/tools/; echo 'import more; more.own(globals())' >> $a/dev/src/port/android/tools/cc.py; fi; codesign -s - -f $a
-xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; cp "$here/touch.txt" "$d/"; h="${d%/Documents}/Library/Application Support/sm64ds"
+xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; rm -f "$d/last-game.log"; cp "$here/touch.txt" "$d/"; h="${d%/Documents}/Library/Application Support/sm64ds"
 [ -n "${INSIDE:-}" ] || { mkdir -p "$h/kit/extracted/dsd"; cp own/own/kit/* "$h/kit/"; }       # as if Tango's release and the cartridge were there: the app makes our program out of the .exe
  [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"
 after() {                                                  # also when a step fails
