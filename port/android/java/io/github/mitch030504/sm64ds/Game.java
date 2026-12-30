@@ -122,20 +122,22 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
     private void speed(String[] n) {
         line.setText("");
         boolean smooth = !n[3].equals("0"), soft = !n[4].equals("0"); int three = Integer.parseInt(n[5]);
+        float has = getWindowManager().getDefaultDisplay().getRefreshRate(); int hz = n[6].equals("0") && has > 80 && has < 100 ? 60 : 0;
         AlertDialog.Builder b = new AlertDialog.Builder(this).setCancelable(false).setTitle("This phone's speed");
-        if (smooth && soft && three == 100) b.setMessage("Fast enough for everything the game has.").setPositiveButton("Play", (d, w) -> App.quit());
-        else b.setMessage("These settings keep the game at full speed on this phone:\n" + (smooth ? "" : "\n\u2022 Smooth motion off") + (soft ? "" : "\n\u2022 Edge smoothing off") + (three == 100 ? "" : "\n\u2022 3D resolution " + three + " %")
+        if (smooth && soft && three == 100 && hz == 0) b.setMessage("Fast enough for everything the game has.").setPositiveButton("Play", (d, w) -> App.quit());
+        else b.setMessage("These settings keep the game at full speed on this phone:\n" + (smooth ? "" : "\n\u2022 Smooth motion off") + (soft ? "" : "\n\u2022 Edge smoothing off") + (three == 100 ? "" : "\n\u2022 3D resolution " + three + " %") + (hz == 0 ? "" : "\n\u2022 " + hz + " pictures a second")
                 + "\n\nYou can change them later: in the launcher's settings, the 3D resolution in the \u2261 menu.")
-            .setPositiveButton("Use these", (d, w) -> { use(smooth, soft, three); App.quit(); }).setNegativeButton("Keep mine", (d, w) -> App.quit());
+            .setPositiveButton("Use these", (d, w) -> { use(smooth, soft, three, hz); App.quit(); }).setNegativeButton("Keep mine", (d, w) -> App.quit());
         b.show();
     }
-    private void use(boolean smooth, boolean soft, int three) {
+    private void use(boolean smooth, boolean soft, int three, int hz) {
         controls.three(three);
         java.io.File f = new java.io.File(getFilesDir(), "kit/settings.json"), part = new java.io.File(f.getPath() + ".part");
         try {
             org.json.JSONObject j = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).replace("\ufeff", ""));
             if (!smooth) j.put("SmoothMotion", 0);
             if (!soft) j.put("AntiAliasing", 0);
+            if (hz != 0) j.put("FrameRate", hz);
             java.nio.file.Files.write(part.toPath(), j.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (!part.renameTo(f)) throw new java.io.IOException("rename");
         } catch (java.io.IOException | org.json.JSONException e) { Toast.makeText(this, "The settings could not be saved: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
