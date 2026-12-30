@@ -64,7 +64,8 @@ def link(objs, out, more=()): sys.exit("no mods that are programs on an iPhone")
 
 
 def finish(d, objs):
-    new = d + "/game.dylib.new"
-    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "16.0", "26.0", "-dylib", "-undefined", "dynamic_lookup", "-install_name", "@rpath/game.dylib", "-o", new]
+    new, system = d + "/game.dylib.new", d + "/libSystem.tbd"               # iOS loads no library that does not name this one; its functions are found when the game starts
+    with open(system, "w") as f: f.write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios, arm64-ios-simulator ]\ninstall-name: /usr/lib/libSystem.B.dylib\n...\n")
+    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "16.0", "26.0", "-dylib", "-undefined", "dynamic_lookup", "-install_name", "@rpath/game.dylib", "-o", new, system]
          + objs + sorted(d + "/base/" + o for o in os.listdir(d + "/base")))
     os.replace(new, d + "/game.dylib")
