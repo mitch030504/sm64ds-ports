@@ -42,8 +42,13 @@ static BOOL presses(NSSet<UIPress *> *all, int down)
 @end
 
 @interface Screen : UIViewController
+- (int)play:(const char *)variables;
+- (void)fail:(NSString *)why;
 @end
-@implementation Screen { Metal *metal; Typing *typing; Controls *controls; UILabel *text; CADisplayLink *beat; BOOL wrote; CGFloat board, low; int w, h; }
+static Screen *shown;
+int app_play(const char *v) { return [shown play:v]; }
+void app_say(NSString *s) { [shown fail:s]; }
+@implementation Screen { Metal *metal; Typing *typing; Controls *controls; UILabel *text; CADisplayLink *beat; BOOL wrote; CGFloat board, low; int w, h, hz; void *game; NSString *here, *made; CAMetalLayer *layer; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
@@ -93,7 +98,6 @@ static BOOL link_kit(NSString *from, NSString *to)
     }
     return all.count > 0;
 }
-static void ended(void) { _exit(0); }                     // called when the game ends by itself
 static void order(const char *what, const char *with)      // touch.h, host_ask
 {
     NSString *o = @(what), *t = @(with) ?: @"";
@@ -105,14 +109,29 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
         else if ([o isEqual:@"tell "]) { UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:t preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [s presentViewController:a animated:YES completion:nil]; }
     });
 }
-- (void)start:(CAMetalLayer *)layer width:(int)wide height:(int)high hz:(int)hz
+// what the launcher, or the last game, says for the next one: NAME=VALUE, and after a 1 an argument
+static void said(const char *all, size_t n, char **argv, int *argc)
 {
-    NSString *here = docs(), *app = NSBundle.mainBundle.bundlePath; char line[4096];
+    extern char **environ; char name[200];
+    for (char **e = environ; *e;) {
+        const size_t k = strcspn(*e, "=");
+        if (k < sizeof name && (!strncmp(*e, "SM64DS_", 7) || !strncmp(*e, "PORT_", 5) || !strncmp(*e, "X86_", 4))) { memcpy(name, *e, k); name[k] = 0; unsetenv(name); e = environ; } else ++e;
+    }
+    for (const char *s = all; s < all + n && *s; s += strlen(s) + 1) {
+        const char *const v = strchr(s, '=');
+        if (*s == 1) { if (*argc < 66) argv[(*argc)++] = strdup(s + 1); }
+        else if (v && v - s < (long)sizeof name && (!strncmp(s, "SM64", 4) || !strncmp(s, "PORT_", 5) || !strncmp(s, "X86_", 4))) { memcpy(name, s, (size_t)(v - s)); name[v - s] = 0; setenv(name, v + 1, 1); }
+    }
+}
+// once: the game's library, the files it needs
+- (void)start:(CAMetalLayer *)layer width:(int)wide height:(int)high hz:(int)rate
+{
+    here = getenv("SM64DS_KIT") ? @(getenv("SM64DS_KIT")) : docs(); hz = rate; shown = self; NSString *const app = NSBundle.mainBundle.bundlePath;
     if (chdir(here.fileSystemRepresentation)) { [self fail:@"No folder for the game."]; return; }
     if (!getenv("SM64_STDERR") && freopen("last-game.log", "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     const BOOL inside = !access([app stringByAppendingPathComponent:@"Frameworks/game.dylib"].fileSystemRepresentation, F_OK);
-    void *const l = inside ? dlopen("@rpath/game.dylib", RTLD_NOW) : setup_game(self);
-    NSString *const from = inside ? app : setup_home(), *const game = [from stringByAppendingPathComponent:@"game"];
+    void *const l = game = inside ? dlopen("@rpath/game.dylib", RTLD_NOW) : setup_game(self);
+    NSString *const from = inside ? app : setup_home(); made = [from stringByAppendingPathComponent:@"game"];
     if (!l) {
         fprintf(stderr, "[app] %s\n", dlerror());
         [self fail:!inside ? @"This app was built without what makes the game." : @"The game in this app does not fit it. Make both anew on your computer, with the same version."];
@@ -121,38 +140,56 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
     const struct { const char *name; void *to; } want[] = {{"host_pad", &g_game.pad}, {"host_press", &g_game.press}, {"host_letter", &g_game.letter}, {"screen_mouse", &g_game.mouse}, {"host_mouse_by", &g_game.by}, {"host_away", &g_game.away}, {"host_quit", &g_game.quit},
         {"host_pasted", &g_game.pasted}, {"pic_surface", &g_game.surface}, {"pic_rest", &g_game.rest}, {"host_wheel", &g_game.wheel}, {"host_state", &g_game.state}, {"host_variable", &g_game.variable}};
     for (size_t i = 0; i < sizeof want / sizeof *want; ++i) if (!(*(void **)want[i].to = dlsym(l, want[i].name))) { fprintf(stderr, "[app] no %s\n", want[i].name); [self fail:@"The game in this app does not fit it. Make both anew on your computer, with the same version."]; return; }
-    int (*const run)(int, char **) = (int (*)(int, char **))dlsym(l, "main");
-    void (**const left)(void) = dlsym(l, "host_leave"); void (**const ask)(const char *, const char *) = dlsym(l, "host_ask");
-    if (!run || !left || !ask) { [self fail:@"The game in this app is not whole."]; return; }
+    if (!dlsym(l, "main") || !dlsym(l, "host_ask") || !dlsym(l, "win_stays") || again_keep(dlsym(l, "main"))) { [self fail:@"The game in this app is not whole."]; return; }
     if (!link_kit([from stringByAppendingPathComponent:@"kit"], here)) { [self fail:@"The game's files could not be laid out. Is there enough free space?"]; return; }
-    *left = ended; *ask = order;
 #if TARGET_OS_SIMULATOR
     setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);       // the simulator's Metal ends the app over them
 #endif
-    NSString *z = [@"Z:" stringByAppendingString:here];
-    setenv("SM64DS_ASSET_ROOT", z.UTF8String, 1); setenv("SM64DS_SHOT_DIR", [z stringByAppendingString:@"/screenshots"].UTF8String, 1); setenv("X86_DIR", game.UTF8String, 1); setenv("HOME", NSHomeDirectory().UTF8String, 1);
-    setenv("SM64DS_SCREEN_HZ", [NSString stringWithFormat:@"%d", hz].UTF8String, 1);
-    setenv("SM64DS_ASPECT", [NSString stringWithFormat:@"%.4f", (double)wide / high].UTF8String, 1);              // the whole screen: more of the world, nothing stretched
-    if (NSProcessInfo.processInfo.activeProcessorCount < 3) setenv("SM64DS_RENDER_SCALE", "2", 1);               // iPhone 6s, 7, SE: the processor puts the menus together, 20 a second at 3
-    FILE *const f = fopen("env.txt", "r");
-    while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; char *v = strchr(line, '='); if (v) { *v = 0; setenv(line, v + 1, 1); } }
-    if (f) fclose(f);
+    if (launch_there()) { launch_start(self, here); return; }
     online_start();
-    g_game.surface((__bridge void *)layer, wide, high);
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        g_on = YES; self->controls.hidden = NO; [self->controls setNeedsDisplay];
-        if (self->w != wide || self->h != high) g_game.surface(NULL, self->w, self->h);
-        keys_pads(self->controls);
+    const int r = [self play:NULL]; fflush(NULL); _exit(r);
+}
+// the game until it ends, and again when it asks for that, for another world: x86/win_file.c, win_next. One at a time, not on the main thread
+- (int)play:(const char *)variables
+{
+    char line[4096]; NSData *next = nil; size_t n = 0; while (variables && variables[n]) n += strlen(variables + n) + 1;
+    NSString *const run = [NSTemporaryDirectory() stringByAppendingPathComponent:@"run"], *const again = [run stringByAppendingPathComponent:@"again"], *const z = [@"Z:" stringByAppendingString:here];
+    [NSFileManager.defaultManager createDirectoryAtPath:run withIntermediateDirectories:YES attributes:nil error:nil]; unlink(again.fileSystemRepresentation);
+    for (;;) {
+        char *argv[70] = {"walk_window", strdup(made.fileSystemRepresentation), strdup(here.fileSystemRepresentation)}; int argc = 3;
+        if (next || variables) said(next ? next.bytes : variables, next ? next.length : n, argv, &argc);
+        __block int wide, high;
+        dispatch_sync(dispatch_get_main_queue(), ^{ again_put(); wide = self->w; high = self->h; });       // there, for this thread calls the game too
+        *(int *)dlsym(game, "win_stays") = 1; *(void (**)(const char *, const char *))dlsym(game, "host_ask") = order;
+        setenv("SM64DS_ASSET_ROOT", z.UTF8String, 1); setenv("SM64DS_SHOT_DIR", [z stringByAppendingString:@"/screenshots"].UTF8String, 1); setenv("X86_DIR", made.UTF8String, 1); setenv("HOME", NSHomeDirectory().UTF8String, 1); setenv("SM64DS_SCREEN", run.UTF8String, 1);
+        setenv("SM64DS_SCREEN_HZ", [NSString stringWithFormat:@"%d", hz].UTF8String, 1);
+        setenv("SM64DS_ASPECT", [NSString stringWithFormat:@"%.4f", (double)wide / high].UTF8String, 1);              // the whole screen: more of the world, nothing stretched
+        if (NSProcessInfo.processInfo.activeProcessorCount < 3) setenv("SM64DS_RENDER_SCALE", "2", 1);               // iPhone 6s, 7, SE: the processor puts the menus together, 20 a second at 3
+        chdir(here.fileSystemRepresentation);
+        FILE *const f = fopen("env.txt", "r");
+        while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; char *v = strchr(line, '='); if (v) { *v = 0; setenv(line, v + 1, 1); } }
+        if (f) fclose(f);
+        dispatch_sync(dispatch_get_main_queue(), ^{ self->layer = (CAMetalLayer *)self->metal.layer; });
+        g_game.surface((__bridge void *)layer, wide, high);
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            g_on = YES; self->controls.hidden = NO; [self->controls setNeedsDisplay];
+            if (self->w != wide || self->h != high) g_game.surface(NULL, self->w, self->h);
+            static BOOL heard; if (!heard) keys_pads(self->controls); else keys_away(); heard = YES;
 #if TARGET_OS_SIMULATOR
-        [self->controls script];
+            [self->controls script];
 #endif
-        self->beat = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
-        self->beat.preferredFrameRateRange = CAFrameRateRangeMake(30, hz, hz);        // the screen follows it: the game's own pictures come as fast
-        [self->beat addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-        if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) [self away:YES];
-    });
-    char *argv[] = {"walk_window", strdup(game.fileSystemRepresentation), strdup(here.fileSystemRepresentation), NULL};
-    exit(run(3, argv));
+            self->beat = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
+            self->beat.preferredFrameRateRange = CAFrameRateRangeMake(30, self->hz, self->hz);        // the screen follows it: the game's own pictures come as fast
+            [self->beat addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+            if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) [self away:YES];
+        });
+        const int r = ((int (*)(int, char **))dlsym(game, "main"))(argc, argv);
+        dispatch_sync(dispatch_get_main_queue(), ^{ [self->controls letGo]; g_on = NO; [self->beat invalidate]; self->beat = nil; self->controls.hidden = YES; [self->typing resignFirstResponder]; self->wrote = NO; });
+        for (int i = 1; i < argc; ++i) free(argv[i]);
+        next = [NSData dataWithContentsOfFile:again]; unlink(again.fileSystemRepresentation);
+        fprintf(stderr, "[app] the game ended: %d%s\n", r, next ? ", and starts again" : ""); fflush(stderr);
+        if (!next) return r;
+    }
 }
 - (void)step
 {
@@ -167,7 +204,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
 }
 - (void)board:(NSNotification *)n { const CGRect r = [self.view convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil]; board = MAX(0, self.view.bounds.size.height - r.origin.y); }
 // not in front: the game is told so. Not to be seen at all: nothing may be drawn either
-- (void)away:(BOOL)on { if (!g_on) return; if (on) { [controls letGo]; keys_away(); } g_game.away(on); }
+- (void)away:(BOOL)on { launch_rest(on); if (!g_on) return; if (on) { [controls letGo]; keys_away(); } g_game.away(on); }
 - (void)rest:(BOOL)on { if (!g_on) return; beat.paused = on; if (!on) sound_lost(); g_game.rest(on); }
 @end
 

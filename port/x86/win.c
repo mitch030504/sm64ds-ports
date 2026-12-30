@@ -15,6 +15,8 @@
 #include "plain.h"
 #ifndef PLAIN
 #include <linux/futex.h>
+#endif
+#ifndef __APPLE__
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
@@ -60,9 +62,23 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_c;
 static u32 g_next, g_now;
 static int g_held, g_first, g_let, g_main_has;     /* the turn is taken; the main thread wants it; the next one goes before the main thread; it has the turn */
+/* The program's end in an app that goes on (win_stays): each of its threads ends where it next wants the turn. Its memory and what it had open go after that, in main. */
+int win_stays; volatile int win_over; static int g_threads, g_code;
+static void count(int by) { __atomic_add_fetch(&g_threads, by, __ATOMIC_SEQ_CST); }
+static void gone(void) __attribute__((noreturn));
+static void gone(void)
+{
+    count(-1);
+#ifdef __APPLE__
+    pthread_exit(NULL);
+#else
+    for (;;) syscall(SYS_exit, 0);                                             /* the test on a PC: pthread_exit does not know a fiber's stack */
+#endif
+}
 static struct timespec in(u64 ns) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); ns += (u64)t.tv_nsec; t.tv_sec += (time_t)(ns / 1000000000u); t.tv_nsec = (long)(ns % 1000000000u); return t; }
 void win_enter(void)
 {
+    if (win_over) gone();
     const int first = win_main();
     pthread_mutex_lock(&g_m);
     const u32 mine = first ? 0 : g_next++;
@@ -70,6 +86,7 @@ void win_enter(void)
     while (g_held || (first ? g_let : mine != g_now || (g_first && !g_let))) {
         const struct timespec t = in(first || !g_main_has ? 200000 : 2000000);
         if (cond_by(&g_c, &g_m, &t) == ETIMEDOUT) x86_want = 1;       /* the one that runs lets go at its next loop */
+        if (win_over) { pthread_mutex_unlock(&g_m); gone(); }
     }
     if (first) g_first = 0; else { ++g_now; g_let = 0; }
     g_held = 1; g_main_has = first;
@@ -393,7 +410,13 @@ W(GetCurrentThread, 0) { return ~1u; }
 enum { H_NONE, H_THREAD, H_EVENT, H_MUTEX, H_SEMAPHORE, H_TIMER, H_PROCESS };
 void (*win_end)(void);
 static void done(u32 code) __attribute__((noreturn));
-static void done(u32 code) { if (win_end) win_end(); fflush(NULL); win_next(); _exit((int)code); }
+static void help_over(void);
+static void done(u32 code)
+{
+    if (win_stays) { g_code = (int)code; win_next(); win_over = 1; win_net_close(0); changed(); help_over(); win_leave(); gone(); }
+    if (win_end) win_end();
+    fflush(NULL); win_next(); _exit((int)code);
+}
 static struct Object { u8 kind, manual, on; u32 count, owner, code, refs; u64 due; char name[64]; pid_t pid; } g_ob[4096];
 #define OB(h) ((h) >= 0x10000u && (h) < 0x10000u + 4 * 4096u ? &g_ob[((h) - 0x10000u) / 4] : &g_ob[0])
 static u32 object(int kind)
@@ -555,6 +578,7 @@ static void thread_end(u32 code)
     w_VirtualFree(t->now, (const u32[]){t->teb, 0, 0x8000});
     me = NULL; free(t);
     win_leave();
+    count(-1);
 }
 /* The headset gives a game its cores 5 to 7 (xr.c); 7 is a quarter faster: for the game's own thread alone, from its first level on. What it starts goes where there is room. */
 void win_core(int first)
@@ -602,7 +626,8 @@ static u32 thread_start(u32 stack, u32 f, u32 arg, u32 id)
     if (id) S32(id, t->id);
     pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, STACK); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     const u32 h = t->handle;
-    if (pthread_create(&t->p, &at, thread_main, t)) { win_close(h); return win_error(8); }
+    count(1);
+    if (pthread_create(&t->p, &at, thread_main, t)) { count(-1); win_close(h); return win_error(8); }
     return h;
 }
 u32 win_start(u32 f, u32 arg) { return thread_start(0, f, arg, 0); }
@@ -708,9 +733,9 @@ enum { PROTECTED_IS_BUS = 1 };
 #else
 enum { PROTECTED_IS_BUS = 0 };
 #endif
+static struct sigaction g_before[2];
 static void on_fault(int s, siginfo_t *i, void *u)
 {
-    (void)u;
     const u64 at = (u64)(uintptr_t)i->si_addr - X86_AT;
     if ((s == SIGSEGV || (PROTECTED_IS_BUS && s == SIGBUS)) && at < 1ull << 32) {
         const u32 p = (u32)(at >> 12);
@@ -728,7 +753,8 @@ static void on_fault(int s, siginfo_t *i, void *u)
             }
             fprintf(stderr, "[x86] stopped: the program touched %08x\n", (u32)at); x86_where(c);
         }
-    } else { fprintf(stderr, "[x86] stopped: signal %d at %p\n", s, i->si_addr); if (me) x86_where(me->now); }
+    } else if (win_stays && !me && g_before[s == SIGBUS].sa_flags & SA_SIGINFO) { g_before[s == SIGBUS].sa_sigaction(s, i, u); return; }      /* the launcher's */
+    else { fprintf(stderr, "[x86] stopped: signal %d at %p\n", s, i->si_addr); if (me) x86_where(me->now); }
     signal(s, SIG_DFL); raise(s);
 }
 
@@ -933,9 +959,10 @@ static void *help_main(void *x)
 {
     const long k = (long)x; me = g_help[k].t; me->loose = 1; if (host_on()) win_core(5);
     host_worker();
-    for (;;) { sem_take(&g_help[k].go); const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_give(&g_helped); }
+    for (;;) { sem_take(&g_help[k].go); if (win_over) gone(); const u32 a[3] = {g_rows_ctx, (u32)g_help[k].y0, (u32)g_help[k].y1}; x86_call(&me->cpu, g_rows_fn, 3, a); sem_give(&g_helped); }
     return NULL;
 }
+static void help_over(void) { for (int k = 0; k < HELPERS; ++k) if (g_help[k].t) sem_give(&g_help[k].go); }
 void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, y1), ctx, switch) */
 {
     static int busy, there;
@@ -943,7 +970,7 @@ void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, 
     if (busy || rows < least || rows < 3 || L32(AT_par_serial) || win_loose()) { ORIG_parallel_rows(c); return; }
     if (!there) {
         there = 1; sem_make(&g_helped);
-        for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_make(&g_help[k].go); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; }
+        for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_make(&g_help[k].go); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; else count(1); }
     }
     if (!there) { ORIG_parallel_rows(c); return; }
     busy = 1; g_rows_fn = L32(c->esp + 12); g_rows_ctx = L32(c->esp + 16);
@@ -1001,9 +1028,18 @@ static __attribute__((noinline)) int start(char **argv, int argc)        /* on i
     host_start();
     win_files_init(argc - 2, argv + 2);
     struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER};
-    sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); signal(SIGPIPE, SIG_IGN);
+    sigaction(SIGSEGV, &sa, &g_before[0]); sigaction(SIGBUS, &sa, &g_before[1]); signal(SIGPIPE, SIG_IGN);
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, MAIN_STACK);
+    count(1);
     if (pthread_create(&t, &at, run, NULL)) { perror("thread"); return 1; }
     pthread_join(t, NULL);
-    return 0;
+    /* only with win_stays: a program that ends otherwise takes the process with it */
+    int left = 0; for (int k = 0; (left = __atomic_load_n(&g_threads, __ATOMIC_SEQ_CST)) > 0 && k < 500; ++k) nanosleep(&(struct timespec){0, 10000000}, NULL);
+    if (win_end) win_end();
+    win_files_close(); win_net_close(1);
+    sigaction(SIGSEGV, &g_before[0], NULL); sigaction(SIGBUS, &g_before[1], NULL);
+    if (!left) for (u32 k = 1; k < 1024; ++k) if (g_fiber[k]) { if (g_fiber[k]->stack) munmap(g_fiber[k]->stack, FIBER_STACK); free(g_fiber[k]); }
+    if (left) fprintf(stderr, "[win] %d threads did not come home: their memory stays\n", left); else munmap(AT(0), 1ull << 32);
+    fflush(NULL);
+    return g_code;
 }

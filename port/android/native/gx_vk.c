@@ -110,6 +110,23 @@ static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want)
     return want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ? mem_type(bits, want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) : 0;
 }
 
+/* everything large that is there, for gx_vk_close: many places keep their own */
+static struct Live { VkDeviceMemory mem; VkBuffer buf; VkImage img; VkImageView view; } *g_live; static size_t g_lives, g_live_room;
+static pthread_mutex_t g_live_lock = PTHREAD_MUTEX_INITIALIZER;
+static void live(struct Live l)
+{
+    pthread_mutex_lock(&g_live_lock);
+    if (g_lives == g_live_room && !(g_live = realloc(g_live, (g_live_room = g_live_room * 2 + 64) * sizeof *g_live))) host_fatal("no memory");
+    g_live[g_lives++] = l;
+    pthread_mutex_unlock(&g_live_lock);
+}
+static void dead(VkDeviceMemory mem)
+{
+    pthread_mutex_lock(&g_live_lock);
+    for (size_t k = 0; k < g_lives; ++k) if (g_live[k].mem == mem) { g_live[k] = g_live[--g_lives]; break; }
+    pthread_mutex_unlock(&g_live_lock);
+}
+
 int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
 {
     VkBufferCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = u};
@@ -123,14 +140,14 @@ int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
     VK(vkAllocateMemory(g_vk.dev, &ai, NULL, &b->mem));
     VK(vkBindBufferMemory(g_vk.dev, b->buf, b->mem, 0));
     VK(vkMapMemory(g_vk.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &b->at));
-    b->size = size;
+    b->size = size; live((struct Live){.mem = b->mem, .buf = b->buf});
     return 1;
 }
 
 void gx_buffer_free(GxBuffer *b)
 {
     if (!b->buf) return;
-    vkDestroyBuffer(g_vk.dev, b->buf, NULL);
+    dead(b->mem); vkDestroyBuffer(g_vk.dev, b->buf, NULL);
     vkFreeMemory(g_vk.dev, b->mem, NULL);
     memset(b, 0, sizeof *b);
 }
@@ -151,14 +168,14 @@ int gx_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, VkFormat f, VkSa
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = i->img, .format = f,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                 .subresourceRange = {a, 0, mips, 0, 1}};
-    VK(vkCreateImageView(g_vk.dev, &vi, NULL, &i->view));
+    VK(vkCreateImageView(g_vk.dev, &vi, NULL, &i->view)); live((struct Live){i->mem, VK_NULL_HANDLE, i->img, i->view});
     return 1;
 }
 
 void gx_image_free(GxImage *i)
 {
     if (!i->img) return;
-    vkDestroyImageView(g_vk.dev, i->view, NULL);
+    dead(i->mem); vkDestroyImageView(g_vk.dev, i->view, NULL);
     vkDestroyImage(g_vk.dev, i->img, NULL);
     vkFreeMemory(g_vk.dev, i->mem, NULL);
     memset(i, 0, sizeof *i);
@@ -445,6 +462,21 @@ static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, co
     g_pipe[g_npipe++] = (Pipe){key, *is, p};
     pthread_mutex_unlock(&g_pipe_lock);
     return p;
+}
+
+/* The game has ended and its process goes on (win_stays, x86/win.c). shortcut: the small things (layouts, passes, samplers, fences) are left to the driver */
+void gx_vk_close(void)
+{
+    if (!g_vk.dev) return;
+    vkDeviceWaitIdle(g_vk.dev);
+    for (int i = 0; i < g_npipe; ++i) vkDestroyPipeline(g_vk.dev, g_pipe[i].p, NULL);
+    for (size_t k = 0; k < g_lives; ++k) {
+        const struct Live l = g_live[k];
+        vkDestroyImageView(g_vk.dev, l.view, NULL); vkDestroyImage(g_vk.dev, l.img, NULL); vkDestroyBuffer(g_vk.dev, l.buf, NULL); vkFreeMemory(g_vk.dev, l.mem, NULL);
+    }
+    free(g_live); g_live = NULL; g_lives = g_live_room = 0; g_npipe = 0;
+    vkDestroyPipelineCache(g_vk.dev, g_cache, NULL); vkDestroyCommandPool(g_vk.dev, g_pool, NULL);
+    vkDestroyDevice(g_vk.dev, NULL); vkDestroyInstance(g_vk.inst, NULL); g_vk.dev = VK_NULL_HANDLE;
 }
 
 #ifdef __ANDROID__

@@ -231,7 +231,7 @@ int host_vk_by_name(const char *n)
 void (*host_leave)(void);
 static void ends(void)
 {
-    sound_stop(); pic_stop();
+    sound_stop(); pic_stop(); if (win_over) pic_close();
 #ifdef HOST_WINDOW
     window_close();
 #endif
@@ -309,7 +309,7 @@ static void rest(void)
     if (!g_away || g_state & 8) return;
     const uint64_t t = host_clock_ns(0);
     hush(1);
-    while (g_away && !(g_state & 8)) host_sleep_ns(20000000);
+    while (g_away && !(g_state & 8) && !win_over) host_sleep_ns(20000000);
     hush(0);
     host_log("[host] the game stood still for %.1f s\n", (double)(host_clock_ns(0) - t) * 1e-9);
 }
@@ -369,13 +369,12 @@ static void out_write(const void *p, u32 n) { if (SDL_QueueAudio(g_dev, p, n) ==
 static u64 out_played(void) { const u64 q = SDL_GetQueuedAudioSize(g_dev); return g_sent > q ? g_sent - q : 0; }
 static void out_close(void) { SDL_CloseAudioDevice(g_dev); g_dev = 0; }
 static void hush(int on) { if (g_dev) SDL_PauseAudioDevice(g_dev, on); }
-static void sound_stop(void) { if (g_dev) out_close(); }
 static struct { u32 h; u64 end; } g_wave[64]; static u32 g_wave_in, g_wave_out; static u64 g_wave_sent; static int g_wave_open;
 static pthread_mutex_t g_wave_lock = PTHREAD_MUTEX_INITIALIZER;
 static void wave_back(u32 h) { S32(h + 16, (L32(h + 16) & ~0x10u) | 1); }              /* dwFlags: WHDR_INQUEUE off, WHDR_DONE on */
 static void *wave_main(void *x)                                                        /* the program looks at the flag without asking anybody */
 {
-    for (;; host_sleep_ns(2000000)) {
+    for (; !win_over; host_sleep_ns(2000000)) {
         pthread_mutex_lock(&g_wave_lock);
         const u64 at = g_wave_open ? out_played() : 0;
         while (g_wave_open && g_wave_in != g_wave_out && g_wave[g_wave_out & 63].end <= at) wave_back(g_wave[g_wave_out++ & 63].h);
@@ -480,6 +479,12 @@ W(waveInStop, 1) { return mic_run(0, 0); }
 W(waveInReset, 1) { return mic_run(0, 1); }
 W(waveInClose, 1) { if (!g_mic) return 5; if (g_mic_in != g_mic_out) return 33; win_leave(); SDL_CloseAudioDevice(g_mic); win_enter(); g_mic = 0; return 0; }
 
+
+static void sound_stop(void)
+{
+    pthread_mutex_lock(&g_wave_lock); if (g_dev) out_close(); g_wave_open = 0; pthread_mutex_unlock(&g_wave_lock);
+    if (win_over && g_mic) { SDL_CloseAudioDevice(g_mic); g_mic = 0; }
+}
 
 /* ---------------------------------------------------------------- dwmapi: when the screen takes a picture */
 W(DwmGetCompositionTimingInfo, 2)

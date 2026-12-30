@@ -72,7 +72,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
     if (edit) return YES;
     if (k->bit == MORE) return !padUsed;                  // a gamepad opens it by holding its Options button
     if (padUsed) return NO;
-    if (k->bit == SIGN) return k->on && !played && (state & 3) == 0 && g_on && !online_name();      // the title; not between levels. Later it is behind the three lines
+    if (k->bit == SIGN) return k->on && !launch_there() && !played && (state & 3) == 0 && g_on && !online_name();      // the title; not between levels. Later it is behind the three lines
     if (self.page && (k->bit == STICK || k->bit == P_A)) return YES;
     if (!k->on && ((k->bit & 15) == 0 || (self.level ? !self.online || (k->bit & (P_UP | P_DOWN)) == 0 : !shownInMenus))) return NO;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
     if (k->bit == CHAT || k->bit == PARTY) return self.online && self.level;
@@ -277,7 +277,7 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
     void (^add)(NSString *, void (^)(Controls *)) = ^(NSString *name, void (^what)(Controls *)) { [a addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) { Controls *c = me; if (c) what(c); }]]; };
     void (^press)(NSString *, int) = ^(NSString *name, int vk) { add(name, ^(Controls *c) { app_tap(vk); }); };
     add(@"Keyboard", ^(Controls *c) { c.keyboard(); });
-    if (g_on) add(online_name() ? [@"Signed in as " stringByAppendingString:online_name()] : @"Sign in (tangos.dev)", ^(Controls *c) { [c sign]; });
+    if (g_on && !launch_there()) add(online_name() ? [@"Signed in as " stringByAppendingString:online_name()] : @"Sign in (tangos.dev)", ^(Controls *c) { [c sign]; });
     if (!self.level) add(shownInMenus ? @"Hide the buttons" : @"Show the buttons", ^(Controls *c) { c->shownInMenus = !c->shownInMenus; [c letGo]; });
     press(@"Change the camera", 'V'); press(@"Photo mode", 'P'); press(@"Take a picture", 0x71); press(@"Hide the display", 0x70); press(@"Map", 'M');
     if (self.online) press(@"Players list", 0x09);

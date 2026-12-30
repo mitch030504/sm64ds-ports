@@ -44,6 +44,8 @@ void win_core(int first);                /* the calling thread: on the cores fro
 u64 win_ticks(u64 ns);                                   /* the same of a time on CLOCK_MONOTONIC */
 extern void (*win_end)(void);                            /* what is to be put away before the program ends */
 void win_next(void);                                     /* the program it has started, if any, in its own place */
+extern int win_stays; extern volatile int win_over;      /* an app that goes on after the program (ios/app.m) sets the first; the second: the program has ended, its threads are going home */
+void win_files_close(void); void win_net_close(int all); /* 0: whoever waits there comes back; 1: closed */
 u32 win_event(int manual, int set); void win_set(u32 h, int on);
 u32 win_start(u32 f, u32 arg);
 u32 to_guest(u32 at, u32 room, const char *s);           /* copies with the 0; answers the length */

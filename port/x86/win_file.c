@@ -169,6 +169,7 @@ W(DuplicateHandle, 7)
     S32(a[3], a[1]); if (a[1] < 0xFFFFFFF0u && !(a[6] & 1)) win_dup(a[1]);
     return 1;
 }
+void win_files_close(void) { for (int k = 0; k < 2048; ++k) if (g_file[k]) { if (g_file[k]->dir) closedir(g_file[k]->dir); if (g_file[k]->fd > 2) close(g_file[k]->fd); free(g_file[k]); g_file[k] = NULL; } }
 /* \\.\pipe\discord-ipc-N, for "what I'm playing" on one's profile: on Linux a socket in the user's own folder, for a Flatpak or a Snap further in.
    Tests (X86_NET_TO) never reach the real one, only one in the folder X86_DISCORD. */
 static int discord(const char *pipe)

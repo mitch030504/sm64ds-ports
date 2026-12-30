@@ -14,6 +14,10 @@ NSString *setup_home(void);                              /* setup.m: where kit/ 
 void *setup_game(UIViewController *on); void setup_url(NSURL *u);
 void online_start(void); NSString *online_name(void);     /* online.m: who is signed in, or nil */
 void online_sign(UIViewController *on, void (^say)(NSString *));         /* in, or out */
+BOOL launch_there(void); void launch_start(UIViewController *on, NSString *kit); void launch_rest(BOOL on);       /* launch.m: Tango's launcher */
+int app_play(const char *variables);                     /* app.m: the game with these (NAME=VALUE, a zero after each, and one more), until it ends: its exit code */
+void app_say(NSString *s);
+int again_keep(const void *in); void again_put(void);    /* again.c */
 void app_tap(int vk);                                    /* a key, down and up */
 
 @interface Controls : UIView                             /* over the picture: stick, buttons, camera, stylus */

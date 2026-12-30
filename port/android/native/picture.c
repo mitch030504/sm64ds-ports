@@ -716,6 +716,18 @@ void pic_stop(void)
     gx_vk_keep();
 #endif
 }
+void pic_close(void)                                                 /* after pic_stop: all of it is given back, the window's pictures first */
+{
+    if (g_state <= 0) return;
+    pthread_mutex_lock(&g_win_lock);
+#if defined __ANDROID__ || defined HOST_WINDOW || defined __APPLE__
+    chain_free();
+    if (g_win.s) vkDestroySurfaceKHR(g_vk.inst, g_win.s, NULL);
+    g_win.s = VK_NULL_HANDLE;
+#endif
+    gx_vk_close(); g_state = -1;
+    pthread_mutex_unlock(&g_win_lock);
+}
 u32 w2c_port_gpu_card_ok(P *p) { static int is = -1; if (is < 0) { const char *e = getenv("SM64_HOST_CARD"); is = !(e && *e == '0'); } return is && w2c_port_gpu_ready(p); }
 
 u32 w2c_port_gpu_draw(P *p, u32 at)

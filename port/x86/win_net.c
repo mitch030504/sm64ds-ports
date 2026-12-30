@@ -40,17 +40,21 @@ static u32 answer(ssize_t r) { return r < 0 ? failed() : (u32)r; }
 static socklen_t address(struct sockaddr_storage *to, u32 at, u32 n) { memset(to, 0, sizeof *to); if (at) memcpy(to, AT(at), n < sizeof *to ? n : sizeof *to); return at ? (socklen_t)(n < sizeof *to ? n : sizeof *to) : 0; }
 static void address_back(u32 at, u32 n, const struct sockaddr_storage *from, socklen_t len) { if (at && n) { memcpy(AT(at), from, L32(n) < len ? L32(n) : len); S32(n, len); } }
 
+static u8 g_socks[65536];                          /* open, for win_stays (win.c) */
+static u32 opened(int f) { if ((unsigned)f < sizeof g_socks) g_socks[f] = 1; return SOCK + (u32)f; }
+void win_net_close(int all) { for (int f = 0; f < (int)sizeof g_socks; ++f) if (g_socks[f]) { if (all) { close(f); g_socks[f] = 0; } else shutdown(f, SHUT_RDWR); } }
+
 W(WSAStartup, 2) { memset(AT(a[1]), 0, 400); S16(a[1], a[0]); S16(a[1] + 2, 0x202); return 0; }
 W(WSACleanup, 0) { return 0; }
 W(WSAGetLastError, 0) { return L32(c->fs + 0x34); }
 W(WSASetLastError, 1) { win_error(a[0]); return 0; }
-W(socket, 3) { if (a[0] != 2) { win_error(10047); return ~0u; } const int f = socket(AF_INET, (int)a[1] | SOCK_CLOEXEC, (int)a[2]); return f < 0 ? failed() : SOCK + (u32)f; }
-W(closesocket, 1) { return answer(close(FD(a[0]))); }
+W(socket, 3) { if (a[0] != 2) { win_error(10047); return ~0u; } const int f = socket(AF_INET, (int)a[1] | SOCK_CLOEXEC, (int)a[2]); return f < 0 ? failed() : opened(f); }
+W(closesocket, 1) { if (FD(a[0]) >= 0) g_socks[FD(a[0])] = 0; return answer(close(FD(a[0]))); }
 W(shutdown, 2) { return answer(shutdown(FD(a[0]), (int)a[1])); }
 W(bind, 3) { struct sockaddr_storage s; const socklen_t n = address(&s, a[1], a[2]); return answer(bind(FD(a[0]), (void *)&s, n)); }
 W(listen, 2) { return answer(listen(FD(a[0]), (int)(a[1] > 128 ? 128 : a[1]))); }
 W(connect, 3) { struct sockaddr_storage s; const socklen_t n = address(&s, a[1], a[2]); int r; APART(r, connect(FD(a[0]), (void *)&s, n)); return answer(r); }
-W(accept, 3) { struct sockaddr_storage s; socklen_t n = sizeof s; int r; APART(r, accept4(FD(a[0]), (void *)&s, &n, SOCK_CLOEXEC)); if (r < 0) return failed(); address_back(a[1], a[2], &s, n); return SOCK + (u32)r; }
+W(accept, 3) { struct sockaddr_storage s; socklen_t n = sizeof s; int r; APART(r, accept4(FD(a[0]), (void *)&s, &n, SOCK_CLOEXEC)); if (r < 0) return failed(); address_back(a[1], a[2], &s, n); return opened(r); }
 W(send, 4) { ssize_t r; APART(r, send(FD(a[0]), AT(a[1]), a[2], MSG_NOSIGNAL)); return answer(r); }
 W(sendto, 6) { struct sockaddr_storage s; const socklen_t n = address(&s, a[4], a[5]); ssize_t r; APART(r, sendto(FD(a[0]), AT(a[1]), a[2], MSG_NOSIGNAL, n ? (void *)&s : NULL, n)); return answer(r); }
 static u32 receive(const u32 *a, u32 from, u32 n)
@@ -148,6 +152,7 @@ W(WinHttpSetTimeouts, 5) { Web *w = WEB(a[0]); if (!w) return win_error(6); w->m
 W(WinHttpSetOption, 4) { return 1; }
 W(WinHttpAddRequestHeaders, 4) { return win_error(87); }
 W(WinHttpCloseHandle, 1) { Web *w = WEB(a[0]); if (!w) return win_error(6); free(w->text); free(w->verb); free(w->body); free(w->head); w->kind = 0; return 1; }
+static int over(void *x, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d) { (void)x; (void)a; (void)b; (void)c; (void)d; return win_over; }
 W(WinHttpSendRequest, 7)                         /* (request, headers, their length, body, its length, all, -) */
 {
     Web *w = WEB(a[0]), *to = w ? WEB(w->of) : NULL, *s = to ? WEB(to->of) : NULL; if (!s || w->kind != Z_REQUEST) return win_error(6);
@@ -160,6 +165,7 @@ W(WinHttpSendRequest, 7)                         /* (request, headers, their len
     void *body = NULL; if (a[4]) { body = malloc(a[4]); memcpy(body, AT(a[3]), a[4]); }
     const char *ca = getenv("CURL_CA_BUNDLE"); if (ca) curl_easy_setopt(u, CURLOPT_CAINFO, ca);      /* Android: the app says where; the library itself does not look there */
     curl_easy_setopt(u, CURLOPT_URL, url); curl_easy_setopt(u, CURLOPT_USERAGENT, s->text); curl_easy_setopt(u, CURLOPT_NOSIGNAL, 1L);
+    if (win_stays) { curl_easy_setopt(u, CURLOPT_XFERINFOFUNCTION, over); curl_easy_setopt(u, CURLOPT_NOPROGRESS, 0L); }
     if (strcmp(w->verb, "GET") && *w->verb) {
         if (!strcmp(w->verb, "HEAD")) curl_easy_setopt(u, CURLOPT_NOBODY, 1L);
         else { curl_easy_setopt(u, CURLOPT_POST, 1L); curl_easy_setopt(u, CURLOPT_POSTFIELDS, body ? body : ""); curl_easy_setopt(u, CURLOPT_POSTFIELDSIZE, (long)a[4]); if (strcmp(w->verb, "POST")) curl_easy_setopt(u, CURLOPT_CUSTOMREQUEST, w->verb); }

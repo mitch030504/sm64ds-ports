@@ -14,6 +14,7 @@ typedef struct {
     int windows;                                    /* it can show pictures in a window (VK_KHR_swapchain) */
 } GxDevice;
 extern GxDevice g_vk;
+void gx_vk_close(void);
 int gx_vk_open(void);                               /* 1 or 0 */
 void gx_vk_lock(void);                              /* the queue */
 void gx_vk_unlock(void);
