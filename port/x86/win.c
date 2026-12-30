@@ -110,7 +110,18 @@ static void change_wait(u32 seen, u64 until)
 /* ---------------------------------------------------------------- time */
 static struct timespec g_t0;
 u64 win_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (u64)((t.tv_sec - g_t0.tv_sec) * 10000000ll + (t.tv_nsec - g_t0.tv_nsec) / 100) + 36000000000ull; }
-u64 ticks(void) { return win_now() * 300; }              /* a processor of 3 GHz */
+/* a processor of 3 GHz. The program asks for every piece of 3D it keeps, for its statistics: the counter that clock_gettime reads as well, without the wait for it */
+u64 ticks(void)
+{
+#ifdef __aarch64__
+    static u64 each; u64 now, f;                             /* ticks in one of the counter's, times 2^32 */
+    if (!each) { __asm__("mrs %0, cntfrq_el0" : "=r"(f)); each = (u64)(((unsigned __int128)3000000000u << 32) / f); }
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
+    return (u64)((unsigned __int128)now * each >> 32);
+#else
+    return win_now() * 300;
+#endif
+}
 static u64 wall(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (u64)t.tv_sec * 10000000u + (u64)t.tv_nsec / 100 + 116444736000000000ull; }
 u64 win_ticks(u64 ns) { return (u64)(((i64)ns - g_t0.tv_sec * 1000000000ll - g_t0.tv_nsec) / 100) + 36000000000ull; }
 W(QueryPerformanceCounter, 1) { S64(a[0], win_now()); return 1; }

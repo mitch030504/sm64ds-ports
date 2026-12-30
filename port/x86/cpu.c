@@ -140,6 +140,22 @@ void HOOK_isqrt(Cpu *c)                                      /* the whole part *
     while (r < 0xFFFFFFFFu && (r + 1) * (r + 1) <= n) ++r;
     DONE(r);
 }
+/* 4 x 4 numbers, a row at a time; the same sums in the same order */
+void HOOK_mat_mul(Cpu *c)                                    /* where to, a, b */
+{
+    const V b0 = LV16(ARG(3)), b1 = LV16(ARG(3) + 16), b2 = LV16(ARG(3) + 32), b3 = LV16(ARG(3) + 48); V r[4]; float a[16];
+    memcpy(a, AT(ARG(2)), sizeof a);
+    for (int k = 0; k < 4; ++k) {
+        const vf_ p0 = b0.vf * a[4 * k], p1 = b1.vf * a[4 * k + 1], p2 = b2.vf * a[4 * k + 2], p3 = b3.vf * a[4 * k + 3];
+        vf_ s = p0 + (vf_){0}; s = s + p1; s = s + p2; s = s + p3; r[k].vf = s;
+    }
+    memcpy(AT(ARG(1)), r, sizeof r); DONE(ARG(1));
+}
+void HOOK_mat_ident(Cpu *c)
+{
+    static const float one[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    memcpy(AT(ARG(1)), one, sizeof one); DONE(ARG(1));
+}
 void HOOK_param_count(Cpu *c)                                /* how many words a command of the 3D chip takes: the program's answers, asked once */
 {
     static u8 n[256]; static volatile int known;
