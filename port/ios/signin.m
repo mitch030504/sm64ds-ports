@@ -12,11 +12,14 @@
 
 static NSString *part(NSURLComponents *c, NSString *n) { for (NSURLQueryItem *i in c.queryItems) if ([i.name isEqual:n]) return i.value; return nil; }
 static void safari(NSURL *u) { SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen; [g_on_screen presentViewController:s animated:YES completion:nil]; }
-static void tell(NSURL *page, NSString *name, NSString *value)          // the launcher, as a browser on this iPhone would
+static void tell(NSURL *page, NSString *name, NSString *value, void (^heard)(BOOL))          // the launcher, as a browser on this iPhone would
 {
     NSURLComponents *const p = [NSURLComponents componentsWithURL:page resolvingAgainstBaseURL:NO], *const c = [NSURLComponents componentsWithString:@"http://127.0.0.1/cb"];
     c.port = @(part(p, @"port").intValue); c.queryItems = @[[NSURLQueryItem queryItemWithName:name value:value], [NSURLQueryItem queryItemWithName:@"state" value:part(p, @"state")]];
-    [[NSURLSession.sharedSession dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) { if (e) fprintf(stderr, "[signin] %s\n", e.localizedDescription.UTF8String); }] resume];
+    [[NSURLSession.sharedSession dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        if (e) fprintf(stderr, "[signin] %s\n", e.localizedDescription.UTF8String);
+        if (heard) heard(!e && ((NSHTTPURLResponse *)r).statusCode == 200);
+    }] resume];
 }
 // what was pasted: the address the other device ended at. nil: not of this signing in
 NSString *signin_code(NSString *pasted, NSURL *page)
@@ -67,7 +70,11 @@ static NSString *asked(NSString *path, NSURL *page, NSString *wrong)
     else if ([first hasPrefix:[NSString stringWithFormat:@"POST %@ ", path]]) {
         NSString *const sent = [NSString stringWithUTF8String:body] ?: @"", *const a = [sent hasPrefix:@"a="] ? [[sent substringFromIndex:2] stringByReplacingOccurrencesOfString:@"+" withString:@" "].stringByRemovingPercentEncoding : nil, *const code = signin_code(a ?: @"", page);
         if (!code) say = asked(path, page, @"<p class=no>That is not the address of this sign-in. It starts with http://127.0.0.1 and has code= in it. Use the link below, not an older page.</p>");
-        else { say = @"<h1>Sent</h1><p>Look at the iPhone. You can close this page.</p>"; if (!atomic_exchange(&done, true)) dispatch_async(dispatch_get_main_queue(), ^{ tell(self->page, @"code", code); [self close]; }); }
+        else {
+            __block BOOL got = NO; dispatch_semaphore_t const s = dispatch_semaphore_create(0); tell(page, @"code", code, ^(BOOL ok) { got = ok; dispatch_semaphore_signal(s); }); dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            say = got ? @"<h1>Sent</h1><p>Look at the iPhone. You can close this page.</p>" : @"<h1>Too late</h1><p>The launcher no longer waits for this sign-in. Press Cancel on the iPhone and sign in again.</p>";
+            if (got) { atomic_store(&done, true); dispatch_async(dispatch_get_main_queue(), ^{ [self close]; }); }
+        }
     } else { status = @"404 Not Found"; say = @"<p>Not found.</p>"; }
     NSData *const d = [[NSString stringWithFormat:@"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Sign in for the iPhone</title><style>body{font:18px/1.5 system-ui,sans-serif;max-width:34em;margin:2em auto;padding:0 1em}input,button{font:inherit;padding:.5em;width:100%%;box-sizing:border-box;margin:.3em 0}.no{color:#b00020;background:#fff}</style>%@", say] dataUsingEncoding:NSUTF8StringEncoding];
     NSMutableData *const o = [[[NSString stringWithFormat:@"HTTP/1.1 %@\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %lu\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n", status, (unsigned long)d.length] dataUsingEncoding:NSUTF8StringEncoding] mutableCopy]; [o appendData:d];
@@ -78,7 +85,7 @@ static NSString *asked(NSString *path, NSURL *page, NSString *wrong)
 {
     [super viewDidLoad]; self.view.backgroundColor = UIColor.systemBackgroundColor; NSString *const at = [self open];
     text = [UILabel new]; text.numberOfLines = 0; text.adjustsFontForContentSizeCategory = YES; text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    text.text = at ? [NSString stringWithFormat:@"Scan this with a device on the same Wi-Fi, or open this address there:\n\n%@\n\nIt explains the rest. Keep this open until you are done.", at] : @"This needs Wi-Fi. Connect the iPhone to the same Wi-Fi as the other device and try again.";
+    text.text = at ? [NSString stringWithFormat:@"Scan this with a device on the same Wi-Fi, or open this address there:\n\n%@\n\nIt explains the rest. Keep this open until you are done: the launcher waits 5 minutes.", at] : @"This needs Wi-Fi. Connect the iPhone to the same Wi-Fi as the other device and try again.";
     UIButton *const no = [UIButton buttonWithType:UIButtonTypeSystem]; [no setTitle:@"Cancel" forState:UIControlStateNormal]; no.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]; [no addTarget:self action:@selector(cancel) forControlEvents:UIControlEventTouchUpInside]; [no.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     qr = [UIImageView new]; qr.contentMode = UIViewContentModeScaleAspectFit; qr.hidden = !at; qr.isAccessibilityElement = YES; qr.accessibilityLabel = @"QR code of the address";
     if (at) {
@@ -91,7 +98,7 @@ static NSString *asked(NSString *path, NSURL *page, NSString *wrong)
 }
 - (void)dealloc { if (in) dispatch_source_cancel(in); }
 - (void)close { if (in) { dispatch_source_cancel(in); in = nil; } [self.presentingViewController dismissViewControllerAnimated:YES completion:nil]; }
-- (void)cancel { if (!atomic_exchange(&done, true)) tell(page, @"error", @"cancelled"); [self close]; }
+- (void)cancel { if (!atomic_exchange(&done, true)) tell(page, @"error", @"cancelled", nil); [self close]; }
 @end
 
 void signin_page(NSURL *u)                                      // on the main thread: any page the launcher opens
@@ -101,6 +108,6 @@ void signin_page(NSURL *u)                                      // on the main t
     UIAlertController *const a = [UIAlertController alertControllerWithTitle:@"Sign in" message:@"On an older iOS some sign-in pages, such as GitHub's two-factor page, do not work in the iPhone's browser. Use another device then." preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"On this iPhone" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { safari(u); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"On another device (QR code)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [g_on_screen presentViewController:[[Other alloc] initWith:u] animated:YES completion:nil]; }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { tell(u, @"error", @"cancelled"); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { tell(u, @"error", @"cancelled", nil); }]];
     [g_on_screen presentViewController:a animated:YES completion:nil];
 }
