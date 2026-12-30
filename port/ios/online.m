@@ -4,7 +4,7 @@
 #import <SafariServices/SafariServices.h>
 #import <Security/Security.h>
 #include <arpa/inet.h>
-#include <poll.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #import "shell.h"
 
@@ -196,28 +196,30 @@ static NSString *heard(char *b, NSString *state, BOOL *cancelled, NSString **pag
 }
 static NSString *wait_code(int fd, NSString *state, SignIn *w)
 {
-    enum { MANY = 8 }; struct pollfd p[MANY + 1] = {{fd, POLLIN, 0}}; static char b[MANY + 1][4096]; int n[MANY + 1] = {0}, next = 0; NSString *code; BOOL cancelled = NO; const NSTimeInterval end = NSProcessInfo.processInfo.systemUptime + 300;
-    for (int i = 1; i <= MANY; ++i) p[i].fd = -1;                                                // browsers open connections ahead and say nothing on them
+    enum { MANY = 8 }; int p[MANY + 1] = {fd}, n[MANY + 1] = {0}, next = 0; static char b[MANY + 1][4096]; NSString *code; BOOL cancelled = NO; const NSTimeInterval end = NSProcessInfo.processInfo.systemUptime + 300;
+    for (int i = 1; i <= MANY; ++i) p[i] = -1;                                                   // browsers open connections ahead and say nothing on them
     while (!code && !cancelled && !w->over && NSProcessInfo.processInfo.systemUptime < end) {
-        if (poll(p, MANY + 1, 250) <= 0) continue;
-        if (p[0].revents) { const int s = accept(fd, NULL, NULL); if (s >= 0) { next = next % MANY + 1; if (p[next].fd >= 0) close(p[next].fd); p[next].fd = s; n[next] = 0; } }
-        for (int i = 1; i <= MANY && !code && !cancelled; ++i) if (p[i].fd >= 0 && p[i].revents) {
-            const ssize_t r = recv(p[i].fd, b[i] + n[i], sizeof b[i] - 1 - n[i], 0); if (r > 0) { b[i][n[i] += r] = 0; if (!strstr(b[i], "\r\n\r\n") && n[i] < (int)sizeof b[i] - 1) continue; }
+        fd_set in; FD_ZERO(&in); int top = 0; struct timeval t = {0, 250000};                     // not poll: iOS 15's hears nothing at all when one of the numbers is -1
+        for (int i = 0; i <= MANY; ++i) if (p[i] >= 0) { FD_SET(p[i], &in); top = MAX(top, p[i]); }
+        if (select(top + 1, &in, NULL, NULL, &t) <= 0) continue;
+        for (int i = 1; i <= MANY && !code && !cancelled; ++i) if (p[i] >= 0 && FD_ISSET(p[i], &in)) {
+            const ssize_t r = recv(p[i], b[i] + n[i], sizeof b[i] - 1 - n[i], 0); if (r > 0) { b[i][n[i] += r] = 0; if (!strstr(b[i], "\r\n\r\n") && n[i] < (int)sizeof b[i] - 1) continue; }
             if (r > 0) {
                 NSString *page; code = heard(b[i], state, &cancelled, &page); NSString *h = page ? [NSString stringWithFormat:@"<!doctype html><meta name=viewport content='width=device-width'><p style='font:20px sans-serif;text-align:center;margin-top:20vh'>%@", page] : @"Not found.";
                 const char *o = [NSString stringWithFormat:@"HTTP/1.1 %@\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %lu\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n%@", page ? @"200 OK" : @"404 Not Found", (unsigned long)h.length, h].UTF8String;
-                const int on = 1; setsockopt(p[i].fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on); send(p[i].fd, o, strlen(o), 0);
+                const int on = 1; setsockopt(p[i], SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on); send(p[i], o, strlen(o), 0);
             }
-            close(p[i].fd); p[i].fd = -1;
+            close(p[i]); p[i] = -1;
         }
+        if (FD_ISSET(fd, &in)) { const int s = accept(fd, NULL, NULL); if (s >= FD_SETSIZE) close(s); else if (s >= 0) { next = next % MANY + 1; if (p[next] >= 0) close(p[next]); p[next] = s; n[next] = 0; } }
     }
-    for (int i = 1; i <= MANY; ++i) if (p[i].fd >= 0) close(p[i].fd);
+    for (int i = 1; i <= MANY; ++i) if (p[i] >= 0) close(p[i]);
     return code;
 }
 static void sign_in(UIViewController *on, void (^say)(NSString *))
 {
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; const int fd = socket(AF_INET, SOCK_STREAM, 0);          // nobody else in the network reaches it
-    if (fd < 0 || bind(fd, (struct sockaddr *)&a, l) || listen(fd, 8) || getsockname(fd, (struct sockaddr *)&a, &l)) { if (fd >= 0) close(fd); say(@"This iPhone cannot offer the page for signing in."); return; }
+    if (fd < 0 || fd >= FD_SETSIZE || bind(fd, (struct sockaddr *)&a, l) || listen(fd, 8) || getsockname(fd, (struct sockaddr *)&a, &l)) { if (fd >= 0) close(fd); say(@"This iPhone cannot offer the page for signing in."); return; }
     NSString *verifier = chance(64), *state = chance(32); unsigned char h[CC_SHA256_DIGEST_LENGTH]; CC_SHA256(verifier.UTF8String, 64, h);
     NSString *challenge = [[[[[NSData dataWithBytes:h length:sizeof h] base64EncodedStringWithOptions:0] stringByReplacingOccurrencesOfString:@"+" withString:@"-"] stringByReplacingOccurrencesOfString:@"/" withString:@"_"] stringByReplacingOccurrencesOfString:@"=" withString:@""];
     NSURL *u = [NSURL URLWithString:[NSString stringWithFormat:@"%@/auth/game?challenge=%@&state=%@&port=%d", site(), challenge, state, ntohs(a.sin_port)]];
