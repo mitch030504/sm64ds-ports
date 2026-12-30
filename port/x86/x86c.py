@@ -366,16 +366,46 @@ class Fn:
             out.append("    if (_setjmp(eh_.buf)) { eh_go(c); c->eh = c->eh->prev; return; }")
             body = [re.sub(r"\breturn;", "{ c->eh = eh_.prev; return; }", l) for l in body]
         out.append("    u32 " + ", ".join("%s = c->%s" % (r, r) for r in regs) + ";")
-        if xmm: out.append("    V " + ", ".join("%s = c->%s" % (r, r) for r in xmm) + ";")
+        if xmm: out.append("    V " + ", ".join("%s = XIN(S_%x, %s)" % (r, self.start, r[3:]) for r in xmm) + ";")
         out.append("    u32 fa = 0, fb = 0, fr = 0; int cf = 0, zf = 0, sf = 0, of = 0, pf = 0; double xa = 0, xb = 0; (void)fa; (void)fb; (void)fr; (void)cf; (void)zf; (void)sf; (void)of; (void)pf; (void)xa; (void)xb;")
-        save = " ".join("c->%s = %s;" % (r, r) for r in regs) + " " + " ".join("c->%s = %s;" % (r, r) for r in xmm)
-        load = " ".join("%s = c->%s;" % (r, r) for r in regs) + " " + " ".join("%s = c->%s;" % (r, r) for r in xmm)
+        save = " ".join("c->%s = %s;" % (r, r) for r in regs)
+        load = " ".join("%s = c->%s;" % (r, r) for r in regs)
         out.append("#define SAVE " + save); out.append("#define LOAD " + load)
+        self.flow = self.carries(body)
+        if xmm:
+            out.append("#define XS(m) " + " ".join("if ((m) >> %s & 1) c->%s = %s;" % (r[3:], r, r) for r in xmm)); out.append("#define XL(m) " + " ".join("if ((m) >> %s & 1) %s = c->%s;" % (r[3:], r, r) for r in xmm))
+        else: body = [re.sub(r" X[SL]\([^()]*\)", "", l) for l in body]
         if self.start != min(self.block): out.append("    goto L_%x;" % self.start)
         out += body
-        out += ["#undef SAVE", "#undef LOAD", "}"]
+        out += ["#undef SAVE", "#undef LOAD"] + ["#undef XS", "#undef XL"] * bool(xmm) + ["}"]
         return "\n".join(out)
 
+    def carries(self, body):
+        """what carry() has to know, from the C text: (the xmm registers written here, the blocks). A block: (what happens
+        in it, last first, and the blocks after it); what happens: ("x", read, written), ("c" or "t", function called or gone on to), ("w", called where no xmm is looked at), ("r",)"""
+        blocks, cur, wrote = {}, None, 0
+        for l in body:
+            m = re.match(r" L_(\w+):;$", l)
+            if m: cur = blocks[int(m[1], 16)] = []; continue
+            sure = "if (" not in l
+            if sure and ("trap(c, " in l or "icall(c, t_); LOAD" in l): cur.append(("x", 0, XMMS))    # nothing after it happens; a call by address leaves nothing in them to be read
+            for t in l.split(";"):
+                if "xmm" in t:
+                    r = w = 0
+                    for low, n, f, set_ in re.findall(r"(v_cvtps2pd\(|v_cvtdq2pd\()?xmm(\d)(?:\.(\w+\[\w+\]))?( = )?", t):
+                        k = LANES.get(f, 0 if set_ else 7) if f else 3 if low else 7
+                        if set_: w |= k << 3 * int(n); wrote |= 7 << 3 * int(n)
+                        else: r |= k << 3 * int(n)
+                    if r | w: cur.append(("x", r, w if sure else 0))
+                m = re.search(r"XS\(S_(\w+)( \|)?", t)
+                if m: cur.append(("t" if m[2] else "c", int(m[1], 16)))
+                elif "XS(E_" in t: cur.append(("r",))
+        blocks = {b: (l[::-1], [x for x in self.succ.get(b, ()) if x in blocks]) for b, l in blocks.items()}
+        if not any("xmm" in l for l in body):                # none here: it cannot make an argument of one or look at a result, only a jump at its end hands them on
+            blocks = {self.start: (sorted({("w",) + e[1:] if e[0] == "c" else e for l, _ in blocks.values() for e in l if e[0] != "x"}), [])}
+        return wrote, blocks
+
+    def away(self, t): return "SAVE XS(S_%x | E_%x) %s" % (t, self.start, self.to(t))
     def to(self, t): return "f_%x(c);" % t if self.img.t0 <= t < self.img.t1 and (self.img.known is None or t in self.img.known) else "icall(c, 0x%xu);" % t
 
     def write_block(self, b, body):
@@ -404,7 +434,7 @@ class Fn:
             if n in self.ins and end not in ("ret", "retf", "int3", "ud2", "hlt", "iretd") and n not in self.block: body.append("    goto L_%x;" % n)
             elif n not in self.ins and end not in ("ret", "retf", "int3", "ud2", "hlt", "iretd", "int"): body.append("    trap(c, 0x%xu);" % n)
             elif n in self.block and end not in ("ret", "retf", "int3", "ud2", "hlt", "iretd") and self.follows(b) != n: body.append("    goto L_%x;" % n)
-        elif j[0] == "fall" or len(j) > 2: body.append("    SAVE f_%x(c); return;" % j[-1])
+        elif j[0] == "fall" or len(j) > 2: body.append("    %s return;" % self.away(j[-1]))
         elif j[0] in ("cond", "ctail") and self.follows(b) != n: body.append("    goto L_%x;" % n if n in self.block else "    trap(c, 0x%xu);" % n)
     def follows(self, b):
         if not hasattr(self, "_next"):
@@ -434,10 +464,10 @@ class Fn:
         # ---- control
         if m == "jmp":
             if j[0] == "goto": return ["BACK(0x%x)" % a if j[1] <= a else "", "goto L_%x;" % j[1]]
-            if j[0] in ("tail", "away"): return ["SAVE %s return;" % self.to(j[1])]
+            if j[0] in ("tail", "away"): return [self.away(j[1]) + " return;"]
             if j[0] == "table":
                 return ["switch (%s) {" % g(o[0], 4)] + ["case 0x%xu: goto L_%x;" % (t, t) for t in sorted(set(j[1]))] + ["default: trap(c, 0x%xu); }" % a]
-            t = g(o[0], 4); return ["{ u32 t_ = %s; SAVE %s(c, t_); return; }" % (t, "eh_jump" if self.start in self.img.jumpers else "icall")]
+            t = g(o[0], 4); return ["{ u32 t_ = %s; SAVE XS(E_%x) %s(c, t_); return; }" % (t, self.start, "eh_jump" if self.start in self.img.jumpers else "icall")]
         if m in ("jecxz", "jcxz", "loop", "loope", "loopne"):
             self.uses.add("ecx")
             if m == "loop": self.sets.add("ecx"); x = "--ecx != 0"
@@ -447,21 +477,21 @@ class Fn:
         if m[0] == "j":
             x = self.cond(m[1:], self.cur)
             self.spill(s, j)
-            if j[0] == "ctail": return s + ["if (%s) { SAVE %s return; }" % (x, self.to(j[1]))]
+            if j[0] == "ctail": return s + ["if (%s) { %s return; }" % (x, self.away(j[1]))]
             return s + ["if (%s) {" % x, "BACK(0x%x)" % a if j[1] <= a else "", "goto L_%x; }" % j[1]]
         if m == "call":
             self.cur = None
             if o[0].type == X.X86_OP_IMM:
                 t = o[0].imm & 0xFFFFFFFF
                 if not self.img.t0 <= t < self.img.t1 and self.img.known is None: raise NotImplementedError
-                call = "PUSH(0x%xu); SAVE %s LOAD" % (nxt, self.to(t)); small = SMALL.get(self.img.hooks.get(t))
+                call = "PUSH(0x%xu); SAVE XS(S_%x) %s LOAD XL(E_%x)" % (nxt, t, self.to(t), t); small = SMALL.get(self.img.hooks.get(t))
                 if not small: return [call]
                 self.uses |= small[0]; self.sets |= small[0]
                 return [small[1].replace("CALL", call)]
             return ["{ u32 t_ = %s; PUSH(0x%xu); SAVE icall(c, t_); LOAD }" % (g(o[0], 4), nxt)]
         if m == "ret":
             n = 4 + (o[0].imm if o else 0)
-            return ["esp += %du; SAVE return;" % n]
+            return ["esp += %du; SAVE XS(E_%x) return;" % (n, self.start)]
         if m == "int3": return ["trap(c, 0x%xu);" % a]
         if m == "int" and o[0].imm == 0x29: return ["trap(c, 0x%xu);" % a]
         # ---- moves
@@ -793,6 +823,86 @@ class Fn:
         if m == "pmovmskb": v = g(o[1]); return [p(o[0], "v_mask(%s)" % v)]
         raise NotImplementedError
 
+# ---------------------------------------------------------------------------------------------------- what a call has to carry
+# Three bits for each xmm register: bytes 0-3, 4-7 and 8-15. Most code uses the low part only and copies the rest along.
+XMMS = (1 << 24) - 1
+LANES = {"f[0]": 1, "u[0]": 1, "i[0]": 1, "f[1]": 2, "u[1]": 2, "i[1]": 2, "d[0]": 3, "q[0]": 3, "d[1]": 4, "q[1]": 4}
+def live(blocks, end, call):
+    """the parts of xmm registers somebody still reads, at the start of each block; end: at the function's end; call(e, now): before a call, when `now` are read after it"""
+    at, todo, before = dict.fromkeys(blocks, 0), list(blocks), collections.defaultdict(set)
+    for b, (_, after) in blocks.items():
+        for a in after: before[a].add(b)
+    wait = set(todo)
+    while todo:
+        b = todo.pop(); wait.discard(b); l, after = blocks[b]; now = 0
+        for a in after: now |= at[a]
+        for e in l:
+            if e[0] == "x": now = now & ~e[2] | (e[1] if end != XMMS else 0)
+            elif e[0] == "r": now |= end
+            elif e[0] == "w": now and call(e, now)
+            else: now = call(e, now | end if e[0] == "t" else now)
+        if now != at[b]:
+            at[b] = now
+            for x in before[b] - wait: wait.add(x); todo.append(x)
+    return at
+
+def handed_over(m):
+    """an argument or a result has its lowest bytes in use: without them it is code that works with whole registers on numbers that fill part of one"""
+    low = m & 0o11111111
+    return m & (low | low << 1 | low << 2)
+
+def carry(flows):
+    """{function: (S, E)}: the xmm registers that go with a call of it, and come back with it. A call by address (icall) carries none: Windows' rules have no arguments and no results there, and every mod keeps to those."""
+    wrote, by, past = {f: x[0] for f, x in flows.items()}, collections.defaultdict(set), dict.fromkeys(flows, XMMS)
+    for f, (_, blocks) in flows.items():
+        for l, _ in blocks.values():
+            for e in l:
+                if e[0] in "ctw" and e[1] in flows: by[e[1]].add(f)
+    on = {f: {e[1] for l, _ in x[1].values() for e in l if e[0] == "t"} for f, x in flows.items()}
+    # what a function writes: itself, or whichever it goes on to. Where one that it only calls writes more, that is an error's way out: its caller was compiled to find the register as it was
+    def settle(todo, one):                                   # one(f): whoever is to be looked at again because of what came out
+        wait = set(todo)
+        while todo:
+            f = todo.pop(); wait.discard(f)
+            for g in one(f):
+                if g not in wait: wait.add(g); todo.append(g)
+    def writes(f):
+        l = [g for g in by[f] if wrote[f] & ~wrote[g] and f in on[g]]
+        for g in l: wrote[g] |= wrote[f]
+        return l
+    def reaches(f):
+        l = [g for g in by[f] if every[f] & ~every[g]]
+        for g in l: every[g] |= every[f]
+        return l
+    every = dict(wrote); settle([f for f in flows if every[f]], reaches); settle([f for f in flows if wrote[f]], writes)
+    # to be sure, for releases to come: a register somebody reads after a call although only something deeper down wrote it does come back with it (none in 1.3.9)
+    odd = []
+    def read(e, now):
+        now = handed_over(now) & every.get(e[1], 0) & ~wrote.get(e[1], 0)
+        if now: wrote[e[1]] |= now; odd.append(e[1])
+        return 0
+    for f, x in flows.items():
+        if len(x[1]) > 1 or x[0]: live(x[1], 0, read)
+    if odd: settle(odd[:], writes); print("results that come from deeper down: " + " ".join("%x" % f for f in sorted(set(odd))), file=sys.stderr)
+    def leaves(f):                                           # what some way through it does not write
+        now = live(flows[f][1], XMMS, lambda e, now: now & past.get(e[1], XMMS))[f]
+        if now == past[f]: return ()
+        past[f] = now; return by[f]
+    settle([f for f, x in flows.items() if x[0] or len(x[1]) > 1], leaves)
+    takes, gives, more = dict.fromkeys(flows, 0), dict.fromkeys(flows, 0), []
+    def call(e, now):
+        f = e[1]
+        if f not in flows: return XMMS
+        if handed_over(now) & ~gives[f]: gives[f] |= handed_over(now); more.append(f)
+        return takes[f] | now & past[f]
+    def handed(f):
+        more.clear(); now = handed_over(live(flows[f][1], gives[f] & wrote[f], call)[f])
+        if not now & ~takes[f]: return more[:]
+        takes[f] |= now; return more + list(by[f])
+    settle([f for f, x in flows.items() if x[0] or len(x[1]) > 1], handed)
+    regs = lambda m: sum(1 << n for n in range(8) if m >> 3 * n & 7)
+    return {f: (regs(takes[f]), regs(gives[f] & wrote[f])) for f in flows}
+
 # ---------------------------------------------------------------------------------------------------- all of it
 def loose_entries(img, starts):
     """addresses inside functions that the program keeps in its data: exception filters and the like, started like functions"""
@@ -805,14 +915,14 @@ def loose_entries(img, starts):
     return out
 
 def work(part):
-    out, odd, calls = [], collections.Counter(), set()
+    out, odd, calls, flows = [], collections.Counter(), set(), {}
     for a in part:
         f = Fn(IMG, MD, a, STARTS); f.odd = odd
         calls |= f.calls | {j[1] for j in f.jumps.values() if j[0] in ("tail", "ctail")}
-        try: out.append((a, f.text(), len(f.ins)))
+        try: out.append((a, f.text(), len(f.ins))); flows[a] = f.flow
         except Exception as e:
             print("cannot translate %x: %r" % (a, e), file=sys.stderr); out.append((a, "void f_%x(Cpu *c) { trap(c, 0x%xu); }" % (a, a), 0))
-    return out, odd, calls
+    return out, odd, calls, flows
 
 def spread(parts, n):
     """work() on each part in processes of their own, n at a time, the results in order; nobody waits for a slow one. Not mp's Pool: that wants semaphores, which an Android app does not have"""
@@ -841,16 +951,20 @@ def main():
     if a.only: todo = [f for f in todo if any(o in n for o in a.only for n in IMG.names.get(f, [])) or "%x" % f in a.only]
     os.makedirs(a.out, exist_ok=True)
     odd, total, files = collections.Counter(), 0, 0
-    parts, k, made = [todo[i:i + a.per] for i in range(0, len(todo), a.per)], -1, set(todo)
+    parts, k, made, flows, needs = [todo[i:i + a.per] for i in range(0, len(todo), a.per)], -1, set(todo), {}, {}
     while parts:
       called = set()
-      for out, o, calls in spread(parts, a.j):
-        k += 1; called |= calls
-        text = '#include "cpu.h"\n#include "funcs.h"\n' + "\n".join(t for _, t, _ in out) + "\n"
+      for out, o, calls, fl in spread(parts, a.j):
+        k += 1; called |= calls; flows.update(fl); needs[k] = set(fl) | {e[1] for x in fl.values() for l, _ in x[1].values() for e in l if e[0] in "ctw"}
+        text = '#include "cpu.h"\n#include "funcs.h"\n#include "x%03d.h"\n' % k + "\n".join(t for _, t, _ in out) + "\n"
         p = os.path.join(a.out, "x%03d.c" % k); files += 1; total += sum(n for _, _, n in out); odd += o
         if not os.path.exists(p) or open(p).read() != text: open(p, "w").write(text)
       more = sorted(x for x in called - made if IMG.t0 <= x < IMG.t1) if not a.only and not a.live else []       # called, but without a name
       made |= set(more); todo += more; parts = [more[i:i + a.per] for i in range(0, len(more), a.per)]
+    known = carry(flows) if not a.only and not part else {}       # mods hand on everything
+    for k, fs in needs.items():
+        p = os.path.join(a.out, "x%03d.h" % k); text = "enum {\n" + "".join("S_%x = %d, E_%x = %d,\n" % (f, s, f, e) for f in sorted(fs) for s, e in [known.get(f, (255, 255))]) + "};\n"
+        if not os.path.exists(p) or open(p).read() != text: open(p, "w").write(text)
     open(os.path.join(a.out, "funcs.h"), "w").write("".join("void f_%x(Cpu *c);\n" % f for f in sorted(STARTS | loose | set(todo) | (IMG.known or set()))) + "".join("void o_%x(Cpu *c);\n" % f for f in sorted(IMG.hooks)))
     open(os.path.join(a.out, "hooks.h"), "w").write("/* our own code in place of the program's: void HOOK_x(Cpu *c); the original stays callable as ORIG_x */\n" + "".join("#define HOOK_%s f_%x\n#define ORIG_%s o_%x\nvoid f_%x(Cpu *c); void o_%x(Cpu *c);\n" % (n, f, n, f, f, f) for f, n in sorted(IMG.hooks.items())) + "".join("#define AT_%s 0x%xu\n" % x for x in sorted(IMG.data.items())))
     if part:                                                 # a library of its own: everything in it stays inside but this

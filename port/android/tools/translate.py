@@ -86,6 +86,8 @@ else:
     finish(part, objs[len(game):])
     os.remove(part + "/translated")
     for j in game: os.remove(j[0])
+    for f in os.listdir(part):
+        if f[0] == "x" and f.endswith(".h"): os.remove(part + "/" + f)          # what the calls carry (x86c.py)
     write(part, stamp)
     shutil.rmtree(out, ignore_errors=True)
     os.replace(part, out)

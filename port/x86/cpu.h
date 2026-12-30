@@ -45,6 +45,12 @@ static inline V LV16(u32 a) { V v; memcpy(&v, AT(a), 16); return v; }
 static inline V LV8(u32 a) { V v; v.q[0] = L64(a); v.q[1] = 0; return v; }
 static inline V LV4(u32 a) { V v; v.q[0] = L32(a); v.q[1] = 0; return v; }
 static inline void SV16(u32 a, V v) { memcpy(AT(a), &v, 16); }
+/* An xmm register as a function starts: only what the translator says is handed over (x86c.py, carry) may matter. -DX86_JUNK: the others hold rubbish, to see that it is so. */
+#ifdef X86_JUNK
+#define XIN(m, n) ((m) >> n & 1 ? c->xmm##n : (V){.q = {0x7FF4DEAD7FA4BEEFull, 0x7FF4DEAD7FA4BEEFull}})
+#else
+#define XIN(m, n) c->xmm##n
+#endif
 #define PUSH(v) do { esp -= 4; S32(esp, v); } while (0)
 
 /* cpu.c, win.c */

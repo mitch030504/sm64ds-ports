@@ -17,6 +17,7 @@ open(g + "/table.c", "w").write('#include "cpu.h"\n#include "funcs.h"\nconst Ent
     "const u32 x86_entry = 0x10001000u, x86_base = 0x10000000u, x86_size = 0x1000000u;\nconst u32 x86_text[2] = {0x10001000u, 0x10800000u};\nconst u32 x86_patched[] = {0};\n")
 P
 if [ -z "${2:-}" ]; then
+    if python3 -c "import capstone" 2> /dev/null; then python3 "$x86/ci/carry_test.py"; fi
     for p in headset phone linux; do
         rm -rf $p; cp -r game $p; P=$p OPENXR_INCLUDE="$x86/third_party/openxr" "$x86/build-lib.sh" $p -O1 | tee $p.log
         [ -x $p/walk_window ] || { echo "$p: does not build"; exit 1; }
