@@ -4,7 +4,6 @@
 // reads from there what is touched (android/native/link.h); while the game runs nobody looks, and it sleeps.
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
-#import <SafariServices/SafariServices.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -97,34 +96,13 @@ static Panel *g_panel;
 // ---- what our System.Diagnostics.Process (launcher/Process.cs) asks for, from the launcher's threads
 static volatile int g_game_number, g_game_ended;
 #define ASKED __attribute__((visibility("default"), used))
-static void page(NSURL *u);
-// GitHub's page for the second factor needs iOS 17: before, its button and its menu do nothing. What the menu leads to has addresses of its own, and all pages of this app share their cookies
-@interface Closed : NSObject <SFSafariViewControllerDelegate>
-@end
-@implementation Closed
-- (void)safariViewControllerDidFinish:(SFSafariViewController *)s
-{
-    UIAlertController *const a = [UIAlertController alertControllerWithTitle:@"Signed in?" message:@"If GitHub's page for two-factor authentication did not react: it needs a newer iOS. You can type a code instead." preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"Code from an authenticator app" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { page([NSURL URLWithString:@"https://github.com/sessions/two-factor/app"]); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Recovery code" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { page([NSURL URLWithString:@"https://github.com/sessions/two-factor/recovery"]); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
-    [g_on_screen presentViewController:a animated:YES completion:nil];
-}
-@end
-static void page(NSURL *u)                                       // on the main thread
-{
-    static Closed *closed; if (!closed) closed = [Closed new];
-    void (^const show)(void) = ^{
-        SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen;
-        if (@available(iOS 17, *)) {} else if ([u.query containsString:@"state="] || [u.host isEqual:@"github.com"]) s.delegate = closed;       // signing in, not any page
-        [g_on_screen presentViewController:s animated:YES completion:nil];
-    };
-    if (g_on_screen.presentedViewController) [g_on_screen dismissViewControllerAnimated:NO completion:show]; else show();
-}
 ASKED int launcher_page(const char *address)
 {
     NSURL *const u = [NSURL URLWithString:@(address)]; if (!u) return 0;
-    dispatch_async(dispatch_get_main_queue(), ^{ page(u); });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        void (^const show)(void) = ^{ [g_on_screen presentViewController:page_for(u) animated:YES completion:nil]; };
+        if (g_on_screen.presentedViewController) [g_on_screen dismissViewControllerAnimated:NO completion:show]; else show();
+    });
     return 1;
 }
 ASKED int launcher_play(const char *variables)                   // NAME=VALUE, a zero after each, and one more

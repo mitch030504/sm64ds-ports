@@ -71,8 +71,8 @@ shell)                                                          # shell OUT NEED
     make() {                                                    # SDK TARGET SLICE APP
         rm -rf "$4"; mkdir -p "$4/Frameworks"; t=$(mktemp -d); py=$k/Python.xcframework/ios-arm64; [ "$1" = iphoneos ] || py=$k/Python.xcframework/ios-arm64_x86_64-simulator
         for x in "$here/phone/sign.cpp" "$k"/zsign/src/{openssl,macho,archo,signing}.cpp "$k"/zsign/src/common/{fs,util,log,sha,json}.cpp; do xcrun -sdk "$1" clang++ -target "$2" -std=c++17 -O2 -w -I"$k/zsign/src" -I"$k/zsign/src/common" -I"$net/$1/include" -c "$x" -o "$t/$(basename "$x" .cpp).o"; done
-        xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys,launch,setup}.m "$here"/{again,launcher/compile}.c "$n/sound.c" "$t"/*.o -F"$py" -framework Python "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
-            -framework UIKit -framework UniformTypeIdentifiers -framework Foundation -framework QuartzCore -framework Metal -framework IOSurface -framework CoreGraphics -framework GameController -framework AVFAudio -framework AudioToolbox -framework Security -framework SafariServices -framework CoreFoundation -framework SystemConfiguration \
+        xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fobjc-arc -I"$n" -I"$n/sdl" "$here"/{app,controls,keys,launch,page,setup}.m "$here"/{again,launcher/compile}.c "$n/sound.c" "$t"/*.o -F"$py" -framework Python "$mvk/MoltenVK/static/MoltenVK.xcframework/$3/libMoltenVK.a" "$net/$1"/lib/lib{curl,ssl,crypto}.a "${u[@]}" \
+            -framework UIKit -framework UniformTypeIdentifiers -framework Foundation -framework QuartzCore -framework Metal -framework IOSurface -framework CoreGraphics -framework GameController -framework AVFAudio -framework AudioToolbox -framework Security -framework SafariServices -framework WebKit -framework CoreFoundation -framework SystemConfiguration \
             -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
         # ---- what makes the game: our C and the translator, Python with its binary modules as libraries (an .fwork file says where each is), the compiler
         cp -r "$dev" "$4/dev"; cp -r "$tools/$1/clang" "$4/dev/clang"; cp "$tools/$1/libmaker.dylib" "$k/$1/libcapstone.dylib" "$4/Frameworks/"; cp -r "$py/Python.framework" "$4/Frameworks/"; rm -rf "$4/Frameworks/Python.framework/Headers"
@@ -83,7 +83,7 @@ shell)                                                          # shell OUT NEED
             for x in crypt32 kernel32 winmm xinput1_4; do xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -dynamiclib -Wl,-undefined,dynamic_lookup -install_name "@rpath/$x.dll.dylib" -I"$n/sdl" "$port/x86/launcher/winlibs.c" -o "$4/Frameworks/$x.dll.dylib"; done
         fi
         cp "$tools/$1/LLVM-LICENSE.txt" "$4/"; cp "$k/zsign/LICENSE" "$4/zsign-LICENSE.txt"; cp "$k/capstone/LICENSE.TXT" "$4/capstone-LICENSE.txt"; cp "$dev/python/LICENSE.txt" "$4/Python-LICENSE.txt"
-        cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/$1"/*-LICENSE.txt "$4/"; cp "$port/../LICENSE" "$here"/icon/*.png "$4/"
+        cp "$mvk/LICENSE" "$4/MoltenVK-LICENSE.txt"; cp "$net/$1"/*-LICENSE.txt "$4/"; cp "$port/../LICENSE" "$here"/icon/*.png "$here/page.js" "$4/"
         plutil -convert binary1 -o "$4/Info.plist" "$here/app.plist"; plutil -replace CFBundleShortVersionString -string "$(cat "$port/x86/launcher/version")" "$4/Info.plist"
     }
     make iphonesimulator arm64-apple-ios$min-simulator ios-arm64_x86_64-simulator "$out/simulator/SM64DS.app"
