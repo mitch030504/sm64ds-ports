@@ -140,7 +140,7 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
     online_start();
     g_game.surface((__bridge void *)layer, wide, high);
     dispatch_sync(dispatch_get_main_queue(), ^{
-        g_on = YES; self->controls.hidden = NO;
+        g_on = YES; self->controls.hidden = NO; [self->controls setNeedsDisplay];
         if (self->w != wide || self->h != high) g_game.surface(NULL, self->w, self->h);
         keys_pads(self->controls);
 #if TARGET_OS_SIMULATOR

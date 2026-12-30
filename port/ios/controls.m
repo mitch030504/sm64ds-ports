@@ -17,7 +17,7 @@ enum { KNOBS = sizeof g_knob / sizeof *g_knob };
 static Knob *const S = g_knob;                            // the stick
 
 @implementation Controls {
-    int state, alpha; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit; Knob *chosen; CGPoint off;
+    int state, alpha; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit, played; Knob *chosen; CGPoint off;
     CGPoint stick, thumb;
     __unsafe_unretained UITouch *look, *pen; CGPoint lookAt, penAt; NSTimeInterval lookSince; BOOL drags, pressed, rolls;
     UIView *bar; UILabel *line; UIImpactFeedbackGenerator *tick;
@@ -72,7 +72,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
     if (edit) return YES;
     if (k->bit == MORE) return !padUsed;                  // a gamepad opens it by holding its Options button
     if (padUsed) return NO;
-    if (k->bit == SIGN) return k->on && (state & 3) == 2 && g_on && !online_name();                 // the title and its pages, not a level's pause (3)
+    if (k->bit == SIGN) return k->on && !played && (state & 3) == 0 && g_on && !online_name();      // the title; not between levels. Later it is behind the three lines
     if (self.page && (k->bit == STICK || k->bit == P_A)) return YES;
     if (!k->on && ((k->bit & 15) == 0 || (self.level ? !self.online || (k->bit & (P_UP | P_DOWN)) == 0 : !shownInMenus))) return NO;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
     if (k->bit == CHAT || k->bit == PARTY) return self.online && self.level;
@@ -88,7 +88,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
 {
     if (now == state) return;
     const BOOL was = self.level, wasPage = self.page;
-    state = now;
+    state = now; if (now & 1) played = YES;
     if (was != self.level || wasPage != self.page) { shownInMenus = NO; [self letGo]; [self place]; }
     [self setNeedsDisplay];
 }
