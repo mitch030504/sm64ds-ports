@@ -10,7 +10,7 @@ for a, b in ("x86", "x86"), ("android/native", "android/native"), ("third_party"
     if not os.path.lexists(dev + "/src/port/" + b): os.symlink(port + "/" + a, dev + "/src/port/" + b)
 if not os.path.lexists(dev + "/zig"): os.symlink(os.path.dirname(ziglang.__file__), dev + "/zig")
 shutil.copy(port + "/ios/tools/cc.py", tools)
-for s in "gx.vert", "gx.frag", "full.vert", "compose.frag": subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", "-mfmt=c", "-o", "%s/spv/%s.inc" % (dev, s), "%s/android/native/%s" % (port, s)], check=True)
+for s, more in ("gx.vert", []), ("gx.frag", []), ("full.vert", []), ("compose.frag", []), ("gx_z.frag", ["-DZ"]): subprocess.run(["glslc", "--target-env=vulkan1.1", "-O", "-mfmt=c", *more, "-o", "%s/spv/%s.inc" % (dev, s), "%s/android/native/%s" % (port, s.replace("_z", ""))], check=True)
 sys.path.insert(0, tools); sys.dont_write_bytecode = True
 import cc
 game = [own + "/c/" + f for f in sorted(os.listdir(own + "/c")) if f.endswith(".c")]
