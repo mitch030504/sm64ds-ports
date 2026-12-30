@@ -16,6 +16,7 @@ static void tell(NSURL *page, NSString *name, NSString *value, void (^heard)(BOO
 {
     NSURLComponents *const p = [NSURLComponents componentsWithURL:page resolvingAgainstBaseURL:NO], *const c = [NSURLComponents componentsWithString:@"http://127.0.0.1/cb"];
     c.port = @(part(p, @"port").intValue); c.queryItems = @[[NSURLQueryItem queryItemWithName:name value:value], [NSURLQueryItem queryItemWithName:@"state" value:part(p, @"state")]];
+    c.percentEncodedQuery = [c.percentEncodedQuery stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];         // a plain + would be read as a space
     [[NSURLSession.sharedSession dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
         if (e) fprintf(stderr, "[signin] %s\n", e.localizedDescription.UTF8String);
         if (heard) heard(!e && ((NSHTTPURLResponse *)r).statusCode == 200);
