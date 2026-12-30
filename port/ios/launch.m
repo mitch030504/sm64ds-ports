@@ -100,7 +100,7 @@ ASKED int launcher_page(const char *address)
 {
     NSURL *const u = [NSURL URLWithString:@(address)]; if (!u) return 0;
     dispatch_async(dispatch_get_main_queue(), ^{
-        void (^const show)(void) = ^{ signin_page(u); };
+        void (^const show)(void) = ^{ signin_page(u, g_on_screen); };
         if (g_on_screen.presentedViewController) [g_on_screen dismissViewControllerAnimated:NO completion:show]; else show();
     });
     return 1;

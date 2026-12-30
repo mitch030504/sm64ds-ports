@@ -11,7 +11,7 @@
 #import "shell.h"
 
 static NSString *part(NSURLComponents *c, NSString *n) { for (NSURLQueryItem *i in c.queryItems) if ([i.name isEqual:n]) return i.value; return nil; }
-static void safari(NSURL *u) { SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen; [g_on_screen presentViewController:s animated:YES completion:nil]; }
+static void safari(NSURL *u, UIViewController *on) { SFSafariViewController *const s = [[SFSafariViewController alloc] initWithURL:u]; s.modalPresentationStyle = UIModalPresentationFullScreen; [on presentViewController:s animated:YES completion:nil]; }
 static void tell(NSURL *page, NSString *name, NSString *value, void (^heard)(BOOL))          // the launcher, as a browser on this iPhone would
 {
     NSURLComponents *const p = [NSURLComponents componentsWithURL:page resolvingAgainstBaseURL:NO], *const c = [NSURLComponents componentsWithString:@"http://127.0.0.1/cb"];
@@ -101,13 +101,13 @@ static NSString *asked(NSString *path, NSURL *page, NSString *wrong)
 - (void)cancel { if (!atomic_exchange(&done, true)) tell(page, @"error", @"cancelled", nil); [self close]; }
 @end
 
-void signin_page(NSURL *u)                                      // on the main thread: any page the launcher opens
+void signin_page(NSURL *u, UIViewController *on)                                      // on the main thread: any page the launcher opens
 {
     NSURLComponents *const c = [NSURLComponents componentsWithURL:u resolvingAgainstBaseURL:NO]; const int port = part(c, @"port").intValue;
-    if (!part(c, @"state").length || !part(c, @"challenge").length || port <= 0 || port > 65535) { safari(u); return; }
+    if (!part(c, @"state").length || !part(c, @"challenge").length || port <= 0 || port > 65535) { safari(u, on); return; }
     UIAlertController *const a = [UIAlertController alertControllerWithTitle:@"Sign in" message:@"On an older iOS some sign-in pages, such as GitHub's two-factor page, do not work in the iPhone's browser. Use another device then." preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"On this iPhone" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { safari(u); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"On another device (QR code)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [g_on_screen presentViewController:[[Other alloc] initWith:u] animated:YES completion:nil]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"On this iPhone" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { safari(u, on); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"On another device (QR code)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [on presentViewController:[[Other alloc] initWith:u] animated:YES completion:nil]; }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { tell(u, @"error", @"cancelled", nil); }]];
-    [g_on_screen presentViewController:a animated:YES completion:nil];
+    [on presentViewController:a animated:YES completion:nil];
 }
