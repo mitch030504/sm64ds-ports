@@ -40,6 +40,10 @@ jobs:
         run: . "$RUNNER_TEMP/py/bin/activate"; port/ios/phone/pack.sh dev; tar czf dev.tar.gz dev
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: dev, path: dev.tar.gz, if-no-files-found: error, retention-days: 3}
+      - name: .NET and Avalonia for Tango's launcher, which the app takes from the player's copy
+        run: port/ios/launcher/net.sh il launcher; rm -r launcher/pkg; tar czf launcher.tar.gz launcher
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: launcher, path: launcher.tar.gz, if-no-files-found: error, retention-days: 3}
 
   build:                                                    # an Intel Mac can build it, and there is one free sooner
     needs: linux
@@ -54,15 +58,25 @@ jobs:
         with: {name: own, path: own}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: dev}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: launcher}
+      - id: net
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: {path: "net/iphone*\n!net/*.log", key: "ios-net-3-${{ hashFiles('port/linux/build.sh') }}"}      # its versions are there; another number when build.sh builds them otherwise
+      - if: steps.net.outputs.cache-hit != 'true'
+        run: port/ios/build.sh net net
+      - if: steps.net.outputs.cache-hit != 'true'                # at once: a quarter of an hour's work, also when the rest fails
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: {path: "net/iphone*\n!net/*.log", key: "ios-net-3-${{ hashFiles('port/linux/build.sh') }}"}
+      - name: The launcher's .NET, compiled ahead
+        run: tar xzf launcher.tar.gz; time port/ios/launcher/net.sh native launcher
       - name: Build
         run: |
           gh release download v1.4.2 -R KhronosGroup/MoltenVK -p MoltenVK-all.tar
           echo "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276  MoltenVK-all.tar" | shasum -a 256 -c; tar xf MoltenVK-all.tar
-          xcodebuild -version; time port/ios/build.sh net net; port/ios/build.sh maker maker; tar xzf dev.tar.gz
+          xcodebuild -version; port/ios/build.sh maker maker; tar xzf dev.tar.gz
           run=$(gh run list -R "$GITHUB_REPOSITORY" -w ios-tools -s success -L 1 --json databaseId -q '.[0].databaseId'); for x in iphoneos iphonesimulator; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n tools-$x -D tools/$x; done
-          port/ios/build.sh shell out own/device/needs.txt net MoltenVK "$PWD/maker" "$PWD/dev" "$PWD/tools"
+          port/ios/build.sh shell out own/device/needs.txt net MoltenVK "$PWD/maker" "$PWD/dev" "$PWD/tools" "$PWD/launcher"
           python3 port/ios/tools/ipa.py out/SM64DS-iphone.ipa own/device own/own/kit out/own.ipa; ls -lR out
           tar cf simulator.tar -C out simulator
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

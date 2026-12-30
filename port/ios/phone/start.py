@@ -42,7 +42,11 @@ def make(dev, root, rom, say):
             if run(kit + "/extract_assets.py"): raise Failed("Your copy of the game could not be unpacked.")
         lines.step("Making the game. Once per version, 10 to 30 minutes. Keep the app open")
         if run(tools + "/translate.py", dev, kit, root + "/game"): raise Failed("The game could not be made.")
+        if os.path.isdir(dev + "/net"):
+            lines.step("Making the launcher"); import launcher
+            launcher.make(dev, kit, root + "/launcher")
         return ""
+    except SystemExit as e: return str(e)
     except Failed as e: return str(e)
     except (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError) as e: return "%s\n\nIs there a connection to the internet?" % e
     except Exception as e:

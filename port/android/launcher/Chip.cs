@@ -68,6 +68,9 @@ static unsafe class Chip
     {
         try
         {
+#if IOS
+            var chip = new Eagl();                       // ios/launcher/Eagl.cs
+#else
             var lib = NativeLibrary.Load("libEGL.so");
             var ask = (delegate* unmanaged<byte*, nint>)NativeLibrary.GetExport(lib, "eglGetProcAddress");
             var egl = new EglInterface(name =>
@@ -76,6 +79,7 @@ static unsafe class Chip
                 fixed (byte* s = System.Text.Encoding.ASCII.GetBytes(name + "\0")) return ask(s);
             });
             var chip = new EglPlatformGraphics(new EglDisplay(new EglDisplayCreationOptions { Egl = egl, SupportsMultipleContexts = true, SupportsContextSharing = true }));
+#endif
             using (var trial = (IGlContext)chip.CreateContext()) using (trial.MakeCurrent()) if (trial.Version.Major < 3) throw new NotSupportedException("OpenGL ES " + trial.Version.Major);
             var windows = AvaloniaLocator.Current.GetService<IWindowingPlatform>()!;
             AvaloniaLocator.CurrentMutable.Bind<IWindowingPlatform>().ToConstant(new Windows(windows));

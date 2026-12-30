@@ -1,5 +1,6 @@
 // port/ios/launch.m -- Tango's launcher in the app: made ready and compiled on this iPhone, run by Mono (Frameworks/libmonosgen-2.0.dylib), beside the game in the same process, for iOS lets an app start no other.
-// Its folder has bcl/ (.NET's own files), l/ (the launcher's), w/ (names of Windows' files it asks for), net.dylib, all of it compiled, and names, the files in it. As on Android it draws into the file screen and
+// The app has dev/net (launcher/net.sh): bcl/ (.NET's own files), l/ (Avalonia and ours), w/ (names of Windows' files it asks for), names (what of it is compiled, in Frameworks/net.dylib). The launcher itself is in
+// Library/Application Support/sm64ds/launcher, with launcher.dylib (phone/launcher.py). As on Android it draws into the file screen and
 // reads from there what is touched (android/native/link.h); while the game runs nobody looks, and it sleeps.
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -13,11 +14,12 @@
 #include "link.h"
 
 static Link *g_link; static UIViewController *g_on_screen;
-static NSString *folder(void) { const char *const e = getenv("SM64DS_LAUNCHER_AT"); return e ? @(e) : [setup_home() stringByAppendingPathComponent:@"launcher"]; }      // the variable: tests
+static NSString *folder(void) { return [setup_home() stringByAppendingPathComponent:@"launcher"]; }
+static NSString *net(void) { return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"dev/net"]; }
 static NSString *in_app(NSString *n) { return [[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"] stringByAppendingPathComponent:n]; }
 BOOL launch_there(void)
 {
-    static int is = -1; if (is < 0) is = !access([folder() stringByAppendingPathComponent:@"names"].fileSystemRepresentation, F_OK) && !access(in_app(@"libmonosgen-2.0.dylib").fileSystemRepresentation, F_OK);
+    static int is = -1; if (is < 0) is = !access([folder() stringByAppendingPathComponent:@"launcher.dylib"].fileSystemRepresentation, F_OK) && !access([net() stringByAppendingPathComponent:@"names"].fileSystemRepresentation, F_OK);
     return is;
 }
 
@@ -126,22 +128,22 @@ ASKED int launcher_ended(int game) { return game == g_game_number ? g_game_ended
 static void said(const char *domain, const char *level, const char *text, int fatal, void *x) { fprintf(stderr, "[launcher] %s: %s\n", level ?: "", text); }
 static void *run(void *x)
 {
-    NSString *const at = folder(), *const main = [at stringByAppendingPathComponent:@"l/SM64DSLauncher.Ava.dll"], *const own = [at stringByAppendingPathComponent:@"net.dylib"];
-    void *const m = dlopen(in_app(@"libmonosgen-2.0.dylib").fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL), *const code = dlopen((access(own.fileSystemRepresentation, F_OK) ? in_app(@"net.dylib") : own).fileSystemRepresentation, RTLD_NOW);
-    if (!m || !code) { fprintf(stderr, "[launcher] %s\n", dlerror()); return "The launcher does not fit this app."; }
+    NSString *const at = folder(), *const from = net(), *const main = [at stringByAppendingPathComponent:@"SM64DSLauncher.Ava.dll"];
+    void *const m = dlopen(in_app(@"libmonosgen-2.0.dylib").fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL), *const code = dlopen(in_app(@"net.dylib").fileSystemRepresentation, RTLD_NOW), *const own = dlopen([at stringByAppendingPathComponent:@"launcher.dylib"].fileSystemRepresentation, RTLD_NOW);
+    if (!m || !code || !own) { fprintf(stderr, "[launcher] %s\n", dlerror()); return "The launcher does not fit this app."; }
 #define F(r, name, ...) r (*const name)(__VA_ARGS__) = (r (*)(__VA_ARGS__))dlsym(m, #name); if (!name) return "The launcher's .NET is not whole."
     F(int, monovm_initialize, int, const char **, const char **); F(void, mono_jit_set_aot_mode, int); F(void, mono_aot_register_module, void **); F(void *, mono_jit_init, const char *); F(void *, mono_assembly_open, const char *, int *);
     F(int, mono_jit_exec, void *, void *, int, char **); F(void, mono_trace_set_log_handler, void (*)(const char *, const char *, const char *, int, void *), void *);
 #undef F
     NSMutableArray<NSString *> *all = [NSMutableArray new];
-    for (NSString *d in @[@"bcl", @"l", @"w"]) for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:[at stringByAppendingPathComponent:d] error:nil]) if ([n hasSuffix:@".dll"]) [all addObject:[NSString stringWithFormat:@"%@/%@/%@", at, d, n]];
+    for (NSString *d in @[[from stringByAppendingPathComponent:@"bcl"], [from stringByAppendingPathComponent:@"l"], [from stringByAppendingPathComponent:@"w"], at]) for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:d error:nil]) if ([n hasSuffix:@".dll"]) [all addObject:[d stringByAppendingPathComponent:n]];
     const char *const names[] = {"TRUSTED_PLATFORM_ASSEMBLIES", "APP_CONTEXT_BASE_DIRECTORY", "NATIVE_DLL_SEARCH_DIRECTORIES", "APP_PATHS", "RUNTIME_IDENTIFIER", "System.Globalization.Invariant", "STARTUP_HOOKS", "System.Reflection.Metadata.MetadataUpdater.IsSupported"};
-    const char *const values[] = {[all componentsJoinedByString:@":"].UTF8String, [at stringByAppendingString:@"/l/"].UTF8String, in_app(@"/").UTF8String, [at stringByAppendingString:@"/l"].UTF8String, "ios-arm64", "true", [at stringByAppendingString:@"/l/hook.dll"].UTF8String, "false"};
+    const char *const values[] = {[all componentsJoinedByString:@":"].UTF8String, [at stringByAppendingString:@"/"].UTF8String, in_app(@"/").UTF8String, [NSString stringWithFormat:@"%@/l:%@", from, at].UTF8String, "ios-arm64", "true", [from stringByAppendingString:@"/l/hook.dll"].UTF8String, "false"};
     mono_trace_set_log_handler(said, NULL); mono_jit_set_aot_mode(5);      // MONO_AOT_MODE_INTERP: what was compiled, and its interpreter for the rest
-    for (NSString *n in [[NSString stringWithContentsOfFile:[at stringByAppendingPathComponent:@"names"] encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
+    for (NSString *n in [[@"SM64DSLauncher.Ava\n" stringByAppendingString:[NSString stringWithContentsOfFile:[from stringByAppendingPathComponent:@"names"] encoding:NSUTF8StringEncoding error:nil] ?: @""] componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
         if (!n.length) continue;
         NSString *const s = [NSString stringWithFormat:@"mono_aot_module_%@_info", [[n stringByReplacingOccurrencesOfString:@"." withString:@"_"] stringByReplacingOccurrencesOfString:@"-" withString:@"_"]];
-        void **const info = dlsym(code, s.UTF8String); if (info) mono_aot_register_module(*info); else fprintf(stderr, "[launcher] %s is not compiled\n", n.UTF8String);
+        void **const info = dlsym(code, s.UTF8String) ?: dlsym(own, s.UTF8String); if (info) mono_aot_register_module(*info); else fprintf(stderr, "[launcher] %s is not compiled\n", n.UTF8String);
     }
     int st = monovm_initialize(8, (const char **)names, (const char **)values);
     void *const d = st ? NULL : mono_jit_init("SM64DS"), *const a = d ? mono_assembly_open(main.fileSystemRepresentation, &st) : NULL;

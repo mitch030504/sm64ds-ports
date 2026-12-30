@@ -31,8 +31,8 @@ uint32_t XInputGetState(uint32_t i, XState *s)
         const uint32_t now = (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);  /* the app moves its pointer with the gamepad, but not while the launcher waits for a button */
         return pwrite(pads, &now, sizeof now, 16) < 0 ? 1167 : 0;
     }
-#ifdef __ANDROID__
-    return 1167;                                                             /* there the app says it: android/native/app.c, quest/panel.c */
+#if defined(__ANDROID__) || defined(__APPLE__)
+    return 1167;                                                             /* there the app says it: android/native/app.c, quest/panel.c, ios/launch.m */
 #else
     static SDL_GameController *c;
     static int up;

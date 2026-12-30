@@ -22,10 +22,17 @@ NSString *setup_home(void)
 static NSString *text_of(NSString *p) { return [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil] ?: @""; }
 static NSString *bare(NSString *s) { return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 static BOOL is_there(NSString *p) { return !access(p.fileSystemRepresentation, F_OK); }
-// as translate.py says it: nothing to do, as nearly always
+static NSString *own(NSString *home) { return [home stringByAppendingPathComponent:@"launcher/launcher.dylib"]; }
+static BOOL with_launcher(void) { return is_there(in_app(@"dev/net/id")); }
+// as translate.py and launcher.py say it: nothing to do, as nearly always
 static BOOL made(NSString *home)
 {
-    struct stat s; if (stat([home stringByAppendingPathComponent:@"kit/walk_window.exe"].fileSystemRepresentation, &s)) return NO;
+    struct stat s;
+    if (with_launcher()) {
+        if (stat([home stringByAppendingPathComponent:@"kit/SM64DSLauncher.exe"].fileSystemRepresentation, &s) || !is_there(own(home))) return NO;
+        if (![text_of([home stringByAppendingPathComponent:@"launcher/made"]) isEqual:[NSString stringWithFormat:@"%@ %lld %lld", bare(text_of(in_app(@"dev/net/id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec]]) return NO;
+    }
+    if (stat([home stringByAppendingPathComponent:@"kit/walk_window.exe"].fileSystemRepresentation, &s)) return NO;
     NSString *want = [NSString stringWithFormat:@"%@ %lld %lld\n%@", bare(text_of(in_app(@"dev/base.id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec, bare(text_of(in_app(@"dev/game.id")))];
     return [text_of([home stringByAppendingPathComponent:@"game/made"]) isEqual:want];
 }
@@ -161,7 +168,7 @@ static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void 
 
 - (void *)run:(NSString *)home
 {
-    NSString *lib = [home stringByAppendingPathComponent:@"game/game.dylib"], *why = nil; BOOL asked = NO;
+    NSString *why = nil; BOOL asked = NO;
     while (!made(home)) {
         NSString *r = nil;
         if (why) [self ask:why button:@"Try again"];
@@ -172,8 +179,13 @@ static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void 
         asked = YES; why = [self make:home rom:r];
         if (!why.length) why = made(home) ? nil : @"The game was made, but not for this version of the app.";
     }
+    void *const game = [self open:[home stringByAppendingPathComponent:@"game/game.dylib"]]; if (with_launcher()) [self open:own(home)];
+    return game;
+}
+- (void *)open:(NSString *)lib                                   // signs it when iOS wants that
+{
     for (;;) {
-        void *l = dlopen(lib.fileSystemRepresentation, RTLD_NOW);
+        NSString *why = nil; void *l = dlopen(lib.fileSystemRepresentation, RTLD_NOW);
         if (l) return l;
         fprintf(stderr, "[setup] %s\n", dlerror());
         NSArray *who = certificate(); why = who ? [self sign:lib with:who] : nil;
@@ -202,7 +214,7 @@ void *setup_game(UIViewController *on)
 {
     if (!is_there(in_app(@"dev/base.id"))) return NULL;
     NSString *home = setup_home(); void *l;
-    if (made(home) && (l = dlopen([home stringByAppendingPathComponent:@"game/game.dylib"].fileSystemRepresentation, RTLD_NOW))) return l;
+    if (made(home) && (l = dlopen([home stringByAppendingPathComponent:@"game/game.dylib"].fileSystemRepresentation, RTLD_NOW)) && (!with_launcher() || dlopen(own(home).fileSystemRepresentation, RTLD_NOW))) return l;
     __block Setup *s; dispatch_sync(dispatch_get_main_queue(), ^{ s = [[Setup alloc] initWithFrame:on.view.bounds]; s->on = on; g_setup = s; [on.view addSubview:s]; });
     l = [s run:home]; dispatch_async(dispatch_get_main_queue(), ^{ [s removeFromSuperview]; }); return l;
 }

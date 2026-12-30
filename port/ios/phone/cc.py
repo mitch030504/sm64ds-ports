@@ -64,10 +64,12 @@ def run(cmd):
 def link(objs, out, more=()): sys.exit("no mods that are programs on an iPhone")
 
 
-def finish(d, objs):
-    new, system = d + "/game.dylib.new", d + "/libSystem.tbd"               # iOS loads no library that does not name this one; its functions are found when the game starts
+def finish(d, objs): library(d, "game.dylib", objs + sorted(d + "/base/" + o for o in os.listdir(d + "/base")))
+
+
+def library(d, name, objs):
+    new, system = d + "/" + name + ".new", d + "/libSystem.tbd"             # iOS loads no library that does not name this one; its functions are found when the game starts
     with open(system, "w") as f: f.write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios, arm64-ios-simulator ]\ninstall-name: /usr/lib/libSystem.B.dylib\n...\n")
     # -adhoc_codesign: signed by nobody, which a jailbroken device takes as it is; elsewhere setup.m signs it with the player's certificate
-    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "15.0", "26.0", "-dylib", "-adhoc_codesign", "-undefined", "dynamic_lookup", "-install_name", "@rpath/game.dylib", "-o", new, system]
-         + objs + sorted(d + "/base/" + o for o in os.listdir(d + "/base")))
-    os.replace(new, d + "/game.dylib")
+    call(maker.tool_link, ["ld64.lld", "-arch", "arm64", "-platform_version", "ios-simulator" if SIM else "ios", "15.0", "26.0", "-dylib", "-adhoc_codesign", "-undefined", "dynamic_lookup", "-install_name", "@rpath/" + name, "-o", new, system] + objs)
+    os.replace(new, d + "/" + name)
