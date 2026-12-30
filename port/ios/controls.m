@@ -2,7 +2,7 @@
 // camera and a tap is the DS's stylus. In menus the whole screen is the stylus. A gamepad makes all of it go away, a touch brings it back. The player can move, resize, hide and show every button.
 #import "shell.h"
 
-enum { LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21, SIGN = 1 << 22 };
+enum { LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21 };
 // side 0 left or top, 1 right or bottom; dx, dy from that corner
 typedef struct { const char *id, *name, *say; int bit, sideX, sideY; CGFloat dx, dy, size; BOOL usual; CGFloat x, y, r, scale, ownX, ownY; BOOL on; __unsafe_unretained UITouch *finger; } Knob;       // ownX < 0: the usual place
 static Knob g_knob[] = {
@@ -10,14 +10,14 @@ static Knob g_knob[] = {
     {"y", "Y", "look", P_Y, 1, 1, 166, 146, 25, YES}, {"lt", "LT", "camera", LT, 1, 1, 232, 50, 25, YES}, {"start", "II", "", P_START, 1, 0, 150, 30, 20, YES}, {"more", "\u2261", "", MORE, 0, 0, 170, 30, 20, YES},
     {"chat", "chat", "", CHAT, 0, 0, 225, 30, 22, YES}, {"party", "party", "", PARTY, 0, 0, 280, 30, 22, YES}, {"x", "X", "run", P_X, 1, 1, 222, 118, 27, NO}, {"lb", "LB", "", P_LB, 0, 1, 60, 220, 24, NO},
     {"rb", "RB", "", P_RB, 0, 1, 130, 220, 24, NO}, {"up", "\u25B2", "", P_UP, 0, 1, 265, 135, 21, NO}, {"down", "\u25BC", "", P_DOWN, 0, 1, 265, 45, 21, NO}, {"left", "\u25C0", "", P_LEFT, 0, 1, 220, 90, 21, NO},
-    {"right", "\u25B6", "", P_RIGHT, 0, 1, 310, 90, 21, NO}, {"r3", "R3", "view", P_R3, 1, 1, 290, 50, 22, NO}, {"back", "back", "", P_BACK, 1, 0, 205, 30, 20, NO}, {"sign", "sign in", "", SIGN, 0, 0, 240, 34, 25, YES},
+    {"right", "\u25B6", "", P_RIGHT, 0, 1, 310, 90, 21, NO}, {"r3", "R3", "view", P_R3, 1, 1, 290, 50, 22, NO}, {"back", "back", "", P_BACK, 1, 0, 205, 30, 20, NO},
 };
 enum { KNOBS = sizeof g_knob / sizeof *g_knob };
 #define EACH(k) for (Knob *k = g_knob; k < g_knob + KNOBS; ++k)
 static Knob *const S = g_knob;                            // the stick
 
 @implementation Controls {
-    int state, alpha; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit, played; Knob *chosen; CGPoint off;
+    int state, alpha; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit; Knob *chosen; CGPoint off;
     CGPoint stick, thumb;
     __unsafe_unretained UITouch *look, *pen; CGPoint lookAt, penAt; NSTimeInterval lookSince; BOOL drags, pressed, rolls;
     UIView *bar; UILabel *line; UIImpactFeedbackGenerator *tick;
@@ -58,7 +58,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
         k->x = k->ownX >= 0 ? k->ownX * w : k->sideX == 0 ? in.left + k->dx * s : w - in.right - k->dx * s;
         k->y = k->ownY >= 0 ? k->ownY * h : k->sideY == 0 ? in.top + k->dy * s : h - k->dy * s;
         if (k->ownX < 0 && k->sideY == 0) { const CGFloat over = h * .25 + 24 * s - 150 * s; if (over > 0) k->x += k->sideX == 0 ? MAX(0, over - 20 * s) : -over; }       // beside the game's counters in both corners, which grow with the height
-        if (k->ownX < 0 && !edit && !self.level) { if (k->bit == MORE) k->x = w * .43; else if (k->bit == SIGN) k->x = w * .53; }        // where the game's pages have no button of their own
+        if (k->ownX < 0 && !edit && !self.level) { if (k->bit == MORE) k->x = w * .43; }        // where the game's pages have no button of their own
     }
     [self setNeedsDisplay];
 }
@@ -72,7 +72,6 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
     if (edit) return YES;
     if (k->bit == MORE) return !padUsed;                  // a gamepad opens it by holding its Options button
     if (padUsed) return NO;
-    if (k->bit == SIGN) return k->on && !launch_there() && !played && (state & 3) == 0 && g_on && !online_name();      // the title; not between levels. Later it is behind the three lines
     if (self.page && (k->bit == STICK || k->bit == P_A)) return YES;
     if (!k->on && ((k->bit & 15) == 0 || (self.level ? !self.online || (k->bit & (P_UP | P_DOWN)) == 0 : !shownInMenus))) return NO;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
     if (k->bit == CHAT || k->bit == PARTY) return self.online && self.level;
@@ -88,7 +87,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
 {
     if (now == state) return;
     const BOOL was = self.level, wasPage = self.page;
-    state = now; if (now & 1) played = YES;
+    state = now;
     if (was != self.level || wasPage != self.page) { shownInMenus = NO; [self letGo]; [self place]; }
     [self setNeedsDisplay];
 }
@@ -193,7 +192,7 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
         }
     } else EACH(k) if (k->finger == t) {
         k->finger = nil;
-        if (k->bit == STICK) thumb = CGPointZero; else if (k->bit == MORE) [self more]; else if (k->bit == CHAT) app_tap('T'); else if (k->bit == PARTY) app_tap('O'); else if (k->bit == SIGN) [self sign];
+        if (k->bit == STICK) thumb = CGPointZero; else if (k->bit == MORE) [self more]; else if (k->bit == CHAT) app_tap('T'); else if (k->bit == PARTY) app_tap('O');
         [self tell]; [self setNeedsDisplay];
     }
 }
@@ -262,11 +261,6 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
     NSData *d = [NSData dataWithContentsOfFile:@"settings.json"]; NSDictionary *s = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
     return [s isKindOfClass:NSDictionary.class] && [s[@"DebugMenu"] isKindOfClass:NSNumber.class] && [s[@"DebugMenu"] boolValue];
 }
-- (void)sign
-{
-    __weak Controls *me = self; [self letGo];
-    online_sign(self.window.rootViewController, ^(NSString *s) { [me say:s]; [me setNeedsDisplay]; });
-}
 - (void)more
 {
     UIViewController *top = self.window.rootViewController;
@@ -277,7 +271,6 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
     void (^add)(NSString *, void (^)(Controls *)) = ^(NSString *name, void (^what)(Controls *)) { [a addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) { Controls *c = me; if (c) what(c); }]]; };
     void (^press)(NSString *, int) = ^(NSString *name, int vk) { add(name, ^(Controls *c) { app_tap(vk); }); };
     add(@"Keyboard", ^(Controls *c) { c.keyboard(); });
-    if (g_on && !launch_there()) add(online_name() ? [@"Signed in as " stringByAppendingString:online_name()] : @"Sign in (tangos.dev)", ^(Controls *c) { [c sign]; });
     if (!self.level) add(shownInMenus ? @"Hide the buttons" : @"Show the buttons", ^(Controls *c) { c->shownInMenus = !c->shownInMenus; [c letGo]; });
     press(@"Change the camera", 'V'); press(@"Photo mode", 'P'); press(@"Take a picture", 0x71); press(@"Hide the display", 0x70); press(@"Map", 'M');
     if (self.online) press(@"Players list", 0x09);

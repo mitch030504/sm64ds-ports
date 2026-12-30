@@ -146,7 +146,6 @@ static void said(const char *all, size_t n, char **argv, int *argc)
     setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);       // the simulator's Metal ends the app over them
 #endif
     if (launch_there()) { launch_start(self, here); return; }
-    online_start();
     const int r = [self play:NULL]; fflush(NULL); _exit(r);
 }
 // the game until it ends, and again when it asks for that, for another world: x86/win_file.c, win_next. One at a time, not on the main thread
