@@ -130,7 +130,7 @@ static void said(const char *all, size_t n, char **argv, int *argc)
     if (chdir(here.fileSystemRepresentation)) { [self fail:@"No folder for the game."]; return; }
     if (!getenv("SM64_STDERR") && freopen("last-game.log", "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     const BOOL inside = !access([app stringByAppendingPathComponent:@"Frameworks/game.dylib"].fileSystemRepresentation, F_OK);
-    void *const l = game = inside ? dlopen("@rpath/game.dylib", RTLD_NOW) : setup_game(self);
+    void *const l = game = inside ? dlopen("@rpath/game.dylib", RTLD_NOW) : (setup_fresh(here), setup_game(self));
     NSString *const from = inside ? app : setup_home(); made = [from stringByAppendingPathComponent:@"game"];
     if (!l) {
         fprintf(stderr, "[app] %s\n", dlerror());

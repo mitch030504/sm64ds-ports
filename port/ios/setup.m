@@ -209,6 +209,19 @@ void setup_url(NSURL *u)
     const OSStatus r = SecItemAdd((CFDictionaryRef)q, NULL); if (r) fprintf(stderr, "[setup] the keychain: %d\n", (int)r);
     [g_setup tapped];
 }
+// Tango's launcher has brought an update into the folder it works in, in place of the links to kit/: into kit/ with it. NO: the game and the launcher have to be made anew
+BOOL setup_fresh(NSString *here)
+{
+    if (!with_launcher()) return YES;
+    NSFileManager *const f = NSFileManager.defaultManager; NSString *const home = setup_home(), *const kit = [home stringByAppendingPathComponent:@"kit"]; struct stat s; BOOL news = NO;
+    for (NSString *n in @[@"walk_window.exe", @"SM64DSLauncher.exe"]) news |= !lstat([here stringByAppendingPathComponent:n].fileSystemRepresentation, &s) && S_ISREG(s.st_mode);
+    for (NSString *n in news ? [f contentsOfDirectoryAtPath:here error:nil] : @[]) {
+        NSString *const a = [here stringByAppendingPathComponent:n], *const b = [kit stringByAppendingPathComponent:n];
+        if ([n isEqual:@"settings.json"] || lstat(a.fileSystemRepresentation, &s) || !S_ISREG(s.st_mode) || !is_there(b)) continue;
+        if (!rename(a.fileSystemRepresentation, b.fileSystemRepresentation)) symlink(b.fileSystemRepresentation, a.fileSystemRepresentation);
+    }
+    return made(home);
+}
 // from the game's thread: the game, opened; makes it first when it is not there. NULL: this app was built without what that needs
 void *setup_game(UIViewController *on)
 {

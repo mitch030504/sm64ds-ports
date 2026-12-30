@@ -13,7 +13,7 @@
 #import "shell.h"
 #include "link.h"
 
-static Link *g_link; static UIViewController *g_on_screen;
+static Link *g_link; static UIViewController *g_on_screen; static NSString *g_kit;
 static NSString *folder(void) { return [setup_home() stringByAppendingPathComponent:@"launcher"]; }
 static NSString *net(void) { return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"dev/net"]; }
 static NSString *in_app(NSString *n) { return [[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"] stringByAppendingPathComponent:n]; }
@@ -116,6 +116,7 @@ ASKED int launcher_play(const char *variables)                   // NAME=VALUE, 
     g_game_ended = -1; const int mine = ++g_game_number; pthread_mutex_unlock(&one);
     [NSThread detachNewThreadWithBlock:^{
         dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:YES]; });
+        if (!setup_fresh(g_kit)) { app_say(@"Tango's update is there. Close the app and open it again: it then makes the game anew."); return; }
         const int r = app_play(all.bytes);
         dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:NO]; });
         g_game_ended = r == -1 ? 1 : r;
@@ -166,7 +167,7 @@ void launch_start(UIViewController *on, NSString *kit)           // not on the m
     const int f = open([seen stringByAppendingPathComponent:@"screen"].fileSystemRepresentation, O_RDWR | O_CREAT | O_TRUNC, 0600);
     void *const m = f >= 0 && !ftruncate(f, LINK_SIZE) ? mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED; if (f >= 0) close(f);
     if (m == MAP_FAILED) { app_say(@"There is not enough free space."); return; }
-    g_link = m; g_on_screen = on;
+    g_link = m; g_on_screen = on; g_kit = kit;
     setenv("SM64DS_SCREEN", seen.fileSystemRepresentation, 1); setenv("SM64DS_KIT", kit.fileSystemRepresentation, 1); setenv("HOME", home.fileSystemRepresentation, 1); setenv("SM64DS_LOG", [seen stringByAppendingPathComponent:@"run.log"].fileSystemRepresentation, 1);
     dispatch_sync(dispatch_get_main_queue(), ^{
         const CGSize z = on.view.window.windowScene.screen.nativeBounds.size; g_link->screen = (uint32_t)MAX(z.width, z.height) | (uint32_t)MIN(z.width, z.height) << 16;
