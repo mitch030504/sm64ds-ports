@@ -9,7 +9,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
 | **Android phones and tablets** | early version, tried on two real phones | [install](#android-phones-and-tablets) |
 | **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
-| **iPhone and iPad** | **never tried on a real one**: testers wanted | [install](#iphone-and-ipad-not-tried-on-one-yet) |
+| **iPhone and iPad** | **the game itself was never tried on a real one**: testers wanted | [install](#iphone-and-ipad-testers-wanted) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -133,15 +133,20 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 `port/linux/build.sh DIR VERSION` makes the AppImage in `DIR`.
 
-## iPhone and iPad: not tried on one yet
+## iPhone and iPad: testers wanted
 
-**Nobody has played this on a real iPhone or iPad. Testers wanted!** In Apple's simulator the app works with a small test program in the game's place (iOS 18, 26 and 27). Whether a real device accepts the finished game, how long making it takes and whether older devices have enough memory is not known.
+**Nobody has played this on a real iPhone or iPad yet.** What was tried, with a small test program in the game's place:
+
+- Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work
+- A rented iPhone 13, iOS 16 and 17: the app makes it there too. It could not run it, because the last step needs your own certificate
+
+Not known: whether a real device accepts the finished game, and whether devices with less than 4 GB of memory can make it.
 
 As on Android, the app makes the game on the device itself, out of your own file. You need iOS 16 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
 
 1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
 2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/v0.5.0-iphone) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
-3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. That takes at least some minutes. Keep the app open.
+3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. From a measurement with the test program we expect 10 to 20 minutes on an iPhone 13. Keep the app open.
 4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
 
 With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
