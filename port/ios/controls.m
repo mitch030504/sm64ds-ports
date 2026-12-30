@@ -72,7 +72,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
     if (edit) return YES;
     if (k->bit == MORE) return !padUsed;                  // a gamepad opens it by holding its Options button
     if (padUsed) return NO;
-    if (k->bit == SIGN) return k->on && (state & 3) == 0 && g_on && !online_name();                 // the title and its pages
+    if (k->bit == SIGN) return k->on && (state & 3) == 2 && g_on && !online_name();                 // the title and its pages, not a level's pause (3)
     if (self.page && (k->bit == STICK || k->bit == P_A)) return YES;
     if (!k->on && ((k->bit & 15) == 0 || (self.level ? !self.online || (k->bit & (P_UP | P_DOWN)) == 0 : !shownInMenus))) return NO;        // the debug menu wants a d-pad, a party its up (invite, accept) and down (leave)
     if (k->bit == CHAT || k->bit == PARTY) return self.online && self.level;
