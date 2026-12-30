@@ -18,6 +18,7 @@ if not os.path.exists(own) or open(own).read() != head:
 clang = ["clang", "-target", "arm64-apple-ios15.0" + ("-simulator" if SIM else ""), "-mcpu=apple-a9", "-resource-dir", os.environ["MAKER_CLANG"], "-isystem", dev + "/libc",
          "-g0", "-fomit-frame-pointer", "-fno-stack-protector", "-include", own]
 LD = ["base"]
+room = lambda: 1 << 20                                                    # setup.m has looked at the memory, for J
 BASE = "-fPIC -std=gnu11 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -O2 -w".split()                       # as tools/cc.py
 FLAGS = ["-Wno-everything", "-I" + dev + "/inc", "-I" + src + "/ios/sdl"]
 FILES = ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods draw_game".split()] + ["%s/%s.c" % (native, n) for n in "host clip picture gx_vk driver moves second testaid".split()]

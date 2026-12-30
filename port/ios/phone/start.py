@@ -14,8 +14,8 @@ class Lines:
     def write(self, s):
         *all, self.rest = (self.rest + s).split("\n")
         for l in all:
-            w = l.split()
-            if len(w) == 4 and w[0] in ("at", "translated") and w[2] == "of" and w[1].isdigit() and w[3].isdigit(): self.say(self.what, int(w[1]), int(w[3]))
+            w = l.replace(",", " ").split()                                # translate.py may add ", N s left"
+            if len(w) in (4, 7) and w[0] in ("at", "translated") and w[2] == "of" and w[1].isdigit() and w[3].isdigit(): self.say(self.what + (". About %d minutes left" % (int(w[4]) // 60 + 1) if len(w) == 7 else ""), int(w[1]), int(w[3]))
             elif w: sys.stderr.write(l + "\n")
         return len(s)
 
