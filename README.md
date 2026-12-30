@@ -9,7 +9,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
 | **Android phones and tablets** | early version, tried on two real phones | [install](#android-phones-and-tablets) |
 | **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
-| **iPhone and iPad** | **not playable**: only a test app, testers wanted | [help](#iphone-and-ipad-only-a-test) |
+| **iPhone and iPad** | **the game itself was never tried on a real one**: testers wanted | [install](#iphone-and-ipad-testers-wanted) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -137,17 +137,27 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 `port/linux/build.sh DIR VERSION` makes the AppImage in `DIR`.
 
-## iPhone and iPad: only a test
+## iPhone and iPad: testers wanted
 
-There is no game for these yet. `SM64DS-iphone-TEST.ipa` in the [releases](https://github.com/mitch030504/sm64ds-ports/releases) is a small app that shows turning cubes and finds out what the game would get on a real device: enough memory addresses, its graphics, its speed. So far it has only run in Apple's simulator.
+**Nobody has played this on a real iPhone or iPad yet.** What was tried, with a small test program in the game's place:
 
-**You can help** with an iPhone or iPad with iOS 16 or newer and a computer:
+- Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work (sound not tried on 27)
+- A rented iPhone 13, iOS 16 and 17: the app makes it there too. It could not run it, because the last step needs your own certificate
 
-1. The file is not signed. Install it with a sideloading program such as Sideloadly and your own Apple ID. With a free one it works for 7 days.
-2. Open it and wait until it says "done", about 20 seconds.
-3. Send a screenshot in an [issue](https://github.com/mitch030504/sm64ds-ports/issues). The app sends nothing by itself, and needs no `.nds` file.
+Not known: whether a real device accepts the finished game, and whether devices with less than 4 GB of memory can make it.
 
-If the game comes, you will need a computer to make it: iOS does not let an app translate and run a program on the device, as the Android version does.
+As on Android, the app makes the game on the device itself, out of your own file. You need iOS 16 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
+
+1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
+2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/iphone-v0.5.0) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
+3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. From a measurement with the test program we expect 10 to 20 minutes on an iPhone 13. Keep the app open.
+4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
+
+With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
+
+There are no online worlds and no launcher: Tango's launcher does not run on iOS. The three lines at the top are the menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
+
+**Please tell in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) how far you got**, also when it works: which device, which iOS, how long it took, and the file `last-game.log` from the app's folder in the Files app. Never send your certificate or your `.nds` file.
 
 ## Controls in VR
 
@@ -199,6 +209,7 @@ launcher. They start from the finished PC release instead.
 | `port/x86/quest/` | the Quest app |
 | `port/wasm/host_*/` | drawing for both eyes, the headset, its controllers |
 | `port/android/` | the phone app: screen, touch, sound, and what builds the game on the phone |
+| `port/ios/` | the iPhone app, on the branch [`ios-game`](https://github.com/mitch030504/sm64ds-ports/tree/ios-game): start page, touch, and the compiler and signing inside it |
 | `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
 Every push and pull request is checked and built by GitHub (`.github/workflows/ports.yml`): the files stand under the run on the [Actions page](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml), the apps signed with a key for tests, so they don't install over a released one.
