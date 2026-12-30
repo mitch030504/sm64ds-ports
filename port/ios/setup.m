@@ -78,7 +78,7 @@ static __weak Setup *g_setup;
     });
 }
 // from the game's thread: says it and waits for the button
-- (void)ask:(NSString *)t button:(NSString *)b { [self fresh]; [self tell:t button:b part:0]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
+- (void)ask:(NSString *)t button:(NSString *)b { fprintf(stderr, "[setup] asks: %s\n", t.UTF8String); [self fresh]; [self tell:t button:b part:0]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
 
 - (NSString *)choose
 {
