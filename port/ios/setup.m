@@ -69,6 +69,7 @@ static __weak Setup *g_setup;
     return self;
 }
 - (void)tapped { dispatch_semaphore_signal(done); }
+- (void)fresh { BOOL more = YES; while (more) more = !dispatch_semaphore_wait(done, DISPATCH_TIME_NOW); }      // taps from before do not count
 - (void)tell:(NSString *)t button:(NSString *)b part:(float)p
 {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -77,11 +78,11 @@ static __weak Setup *g_setup;
     });
 }
 // from the game's thread: says it and waits for the button
-- (void)ask:(NSString *)t button:(NSString *)b { while (!dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)); [self tell:t button:b part:0]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
+- (void)ask:(NSString *)t button:(NSString *)b { [self fresh]; [self tell:t button:b part:0]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
 
 - (NSString *)choose
 {
-    rom = nil; while (!dispatch_semaphore_wait(done, DISPATCH_TIME_NOW));
+    rom = nil; [self fresh];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES]; p.delegate = self;
         [self->on presentViewController:p animated:YES completion:nil];
@@ -179,7 +180,7 @@ static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void 
         if (who && !why && (l = dlopen(lib.fileSystemRepresentation, RTLD_NOW))) return l;
         if (who) { if (!why) { fprintf(stderr, "[setup] signed, and still: %s\n", dlerror()); why = @"iOS does not take the game with this certificate."; } forget(); }
         [self ask:[NSString stringWithFormat:@"%@The game is made. iOS only runs what is signed with your own certificate, and SideStore has that.\n\nTap the button and choose Export. The certificate stays on this device.", why ? [why stringByAppendingString:@"\n\n"] : @""] button:@"Get it from SideStore"];
-        while (!certificate()) { while (!dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)); [self store]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
+        while (!certificate()) { [self fresh]; [self store]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
     }
 }
 @end
