@@ -151,7 +151,7 @@ As on Android, the app makes the game on the device itself, out of your own file
 
 With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
 
-There are no online worlds and no launcher: Tango's launcher does not run on iOS. The three lines at the top are the menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
+Playing online does not work yet: Tango's launcher, which finds the servers and signs you in, does not run on iOS. **Adventure Online** in the menu keeps saying "Finding a server"; tap Cancel. The three lines at the top are the menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
 
 **Please tell in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) how far you got**, also when it works: which device, which iOS, how long it took, and the file `last-game.log` from the app's folder in the Files app. Never send your certificate or your `.nds` file.
 

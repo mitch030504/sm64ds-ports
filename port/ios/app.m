@@ -132,6 +132,8 @@ static void order(const char *what, const char *with)      // touch.h, host_ask
     NSString *z = [@"Z:" stringByAppendingString:here];
     setenv("SM64DS_ASSET_ROOT", z.UTF8String, 1); setenv("SM64DS_SHOT_DIR", [z stringByAppendingString:@"/screenshots"].UTF8String, 1); setenv("X86_DIR", game.UTF8String, 1); setenv("HOME", NSHomeDirectory().UTF8String, 1);
     setenv("SM64DS_SCREEN_HZ", [NSString stringWithFormat:@"%d", hz].UTF8String, 1);
+    setenv("SM64DS_ASPECT", [NSString stringWithFormat:@"%.4f", (double)wide / high].UTF8String, 1);              // the whole screen: more of the world, nothing stretched
+    if (NSProcessInfo.processInfo.activeProcessorCount < 3) setenv("SM64DS_RENDER_SCALE", "2", 1);               // iPhone 6s, 7, SE: the processor puts the menus together, 20 a second at 3
     FILE *const f = fopen("env.txt", "r");
     while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; char *v = strchr(line, '='); if (v) { *v = 0; setenv(line, v + 1, 1); } }
     if (f) fclose(f);
