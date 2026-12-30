@@ -9,7 +9,7 @@ Everything runs on the device itself: no PC, no streaming, no emulator.
 | **Meta Quest 3 and 3S, in VR** | never tried on a real one | [install](#meta-quest-3-and-3s-not-tried-on-one-yet) |
 | **Android phones and tablets** | early version, tried on three real phones | [install](#android-phones-and-tablets) |
 | **Linux desktop (x86_64)** | new, tried on one PC without a visible screen | [install](#linux-desktop-new) |
-| **iPhone and iPad** | **the game itself was never tried on a real one**: testers wanted | [install](#iphone-and-ipad-testers-wanted) |
+| **iPhone and iPad** | early version, tried on one real iPhone, jailbroken: testers wanted | [install](#iphone-and-ipad-testers-wanted) |
 
 **Nothing of the game is in here.** You need your own cartridge dump (European version, `.nds`). The app or installer does the rest:
 
@@ -140,23 +140,25 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 ## iPhone and iPad: testers wanted
 
-**It runs on a real iPhone: an iPhone SE of 2016 with iOS 15.8, 2 GB of memory.** It made the game itself in 28 minutes, and Bob-omb Battlefield runs at about 58 pictures a second. That phone is jailbroken and the app was installed with TrollStore, so the way below, with SideStore, was not tried there. Tried with a small test program in the game's place:
+**It runs on a real iPhone: an iPhone SE of 2016 with iOS 15.8, 2 GB of memory.** It made the game and Tango's launcher itself in 32 minutes. Bob-omb Battlefield runs at about 58 pictures a second there, and signing in and Adventure Online on Tango's server work.
 
-- Apple's simulator, iOS 18, 26 and 27: the app makes it, runs it, and picture, touch, keyboard and sound work (sound not tried on 27)
-- A rented iPhone 13, iOS 16 and 17: the app makes it there too. It could not run it, because the last step needs your own certificate
-
-Not known: whether a device that is not jailbroken accepts the finished game with the certificate from SideStore.
+**That phone is jailbroken and the app was installed with TrollStore.** Not known: whether a device that is not jailbroken accepts the finished game with the certificate from SideStore, as described below. Only parts of that way were tried, with a small test program in the game's place, in Apple's simulator (iOS 18 and 26) and on a rented iPhone 13 (iOS 16 and 17).
 
 As on Android, the app makes the game on the device itself, out of your own file. You need iOS 15 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
 
 1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
 2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/iphone-v0.5.1) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
-3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. That took 28 minutes on the iPhone SE; from a measurement we expect 10 to 20 on an iPhone 13. Keep the app open.
+3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game and the launcher out of both, once per version. That took 32 minutes on the iPhone SE; from a measurement we expect 10 to 20 on an iPhone 13. Keep the app open.
 4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
 
 With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
 
-Playing online does not work yet: Tango's launcher, which finds the servers and signs you in, does not run on iOS. **Adventure Online** in the menu keeps saying "Finding a server"; tap Cancel. The three lines at the top are the menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
+**You start in Tango's launcher**, as on the other devices: PLAY, settings, mods and signing in. Its moving pictures are left out. The three lines at the top of the game are our menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
+
+**Signing in**, for Adventure Online: tap **Sign in** in the launcher and choose where.
+
+- **On this iPhone** opens the page in the iPhone's browser. On iOS 15, GitHub's page for two-factor authentication does not work there: use the other way.
+- **On another device** shows a QR code. Open it with a phone or computer on the same Wi-Fi and sign in there. The browser then says that `127.0.0.1` cannot be reached. That is right: copy that whole address, paste it into the page of the QR code and send it. You have 5 minutes. If the page of the QR code does not open, check that the browser may reach devices on your local network, and that no VPN is on.
 
 **Please tell in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) how far you got**, also when it works: which device, which iOS, how long it took, and the file `last-game.log` from the app's folder in the Files app. Never send your certificate or your `.nds` file.
 
