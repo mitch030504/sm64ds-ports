@@ -179,7 +179,7 @@ static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void 
         if (who && !why && (l = dlopen(lib.fileSystemRepresentation, RTLD_NOW))) return l;
         if (who) { if (!why) { fprintf(stderr, "[setup] signed, and still: %s\n", dlerror()); why = @"iOS does not take the game with this certificate."; } forget(); }
         [self ask:[NSString stringWithFormat:@"%@The game is made. iOS only runs what is signed with your own certificate, and SideStore has that.\n\nTap the button and choose Export. The certificate stays on this device.", why ? [why stringByAppendingString:@"\n\n"] : @""] button:@"Get it from SideStore"];
-        if (!certificate()) { while (!dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)); [self store]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
+        while (!certificate()) { while (!dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)); [self store]; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); }
     }
 }
 @end
