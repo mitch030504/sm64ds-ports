@@ -50,8 +50,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.5.1.tar.gz | tar xz
-cd sm64ds-ports-0.5.1
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.6.0.tar.gz | tar xz
+cd sm64ds-ports-0.6.0
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -108,7 +108,7 @@ You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every o
 What works:
 
 - The launcher: settings, mods from the catalogue and from a file, videos, changelog, updates of the game
-- Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place
+- Every control by touch; a thumb can slide from one button to the next. The **≡** button at the top has the rest: photo mode, map, save states, keyboard. Under **Buttons, stick, camera speed** you move, resize and hide the buttons, set how fast a finger turns the camera, and choose whether the stick comes to your thumb or stays in its place. The d-pad shows by itself when you play online (up and down for a party, left for its panel); **On / off** there shows it always, for the zoom in photo mode for example
 - Gamepad: the d-pad goes from button to button in the launcher, the left stick moves a pointer there. Hold **Back** (Select) for the menu, also in the game: its button **≡** goes away with the others until you touch the screen. A gamepad that can rumble does; the menu switches it off. Keyboard and mouse work too
 - **≡** beside the launcher (at the bottom on a narrow screen): back up your saves to a .zip, restore them and undo that, and read the log. Progress in Adventure Online is not in the backup; Tango's server keeps it
 - **Speed.** The first time you press PLAY, the app plays a level by itself for about 20 seconds, silent and with a save of its own, and suggests settings that suit your phone: use them or keep yours. In the game, **≡**, Test this phone's speed does it again, and **≡**, 3D resolution draws the 3D at 75 or 50 % (text and counters stay sharp): much less work for the graphics chip. When a phone is too slow for a moment, it leaves out pictures and the game keeps its speed
@@ -153,7 +153,7 @@ As on Android, the app makes the game on the device itself, out of your own file
 
 With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
 
-**You start in Tango's launcher**, as on the other devices: PLAY, settings, mods and signing in. Its moving pictures are left out. The three lines at the top of the game are our menu, with the keyboard, the camera and moving the buttons. Your saves are in the Files app, in the app's folder `save`.
+**You start in Tango's launcher**, as on the other devices: PLAY, settings, mods and signing in. Its moving pictures are left out. The three lines at the top of the game are our menu, with the keyboard, the camera, and moving, showing and hiding the buttons. The d-pad shows by itself when you play online. Your saves are in the Files app, in the app's folder `save`.
 
 **Signing in**, for Adventure Online: tap **Sign in** in the launcher and choose where.
 
