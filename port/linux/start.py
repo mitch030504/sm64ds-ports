@@ -28,8 +28,8 @@ def tool(say, what, name, *args):
     p = subprocess.Popen(["nice", sys.executable, tools + "/" + name + ".py", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     last = []
     for l in p.stdout:
-        w = l.split()
-        if len(w) == 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
+        w = l.replace(",", " ").split()                                    # translate.py may add ", N s left"
+        if len(w) >= 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
         else: last = (last + [l])[-40:]
     if p.wait() not in (0, 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
     return p.returncode
