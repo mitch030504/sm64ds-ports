@@ -145,7 +145,7 @@ Not known: whether a real device accepts the finished game, and whether devices 
 As on Android, the app makes the game on the device itself, out of your own file. You need iOS 16 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
 
 1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
-2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/v0.5.0-iphone) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
+2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases/tag/iphone-v0.5.0) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
 3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game out of both, once per version. From a measurement with the test program we expect 10 to 20 minutes on an iPhone 13. Keep the app open.
 4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
 
