@@ -155,6 +155,43 @@ There are no online worlds and no launcher: Tango's launcher does not run on iOS
 
 **Please tell in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) how far you got**, also when it works: which device, which iOS, how long it took, and the file `last-game.log` from the app's folder in the Files app. Never send your certificate or your `.nds` file.
 
+## Controls in VR
+
+**Menus, the launcher and flat screens** are worked by pointing. A beam comes out of your hand; the other hand takes over when you pull its trigger.
+
+**In a level** the buttons are those of a gamepad: left stick walks, right stick turns the camera, A jumps, B attacks. The launcher's Controls page changes them:
+click a button there, point away from the screen and press the new one.
+
+| | |
+|---|---|
+| Trigger | clicks where the hand points: the launcher, the pause menu, minigames, the keyboard |
+| Right stick up/down | scrolls where the hand points |
+| Left grip | shows and hides the keyboard: typing in the launcher, chat, photo mode, map, save states, party and more |
+| Right grip | touches the screen in a level, where the trigger belongs to the game |
+| Hold View | looks straight ahead again, at the right height |
+| Hold View + right stick up/down | sets the height |
+
+The bottom row of the keyboard changes how a level looks:
+
+- **View**: game (the game's camera), table (small, in your room) or Mario (out of his eyes)
+- **Turn**: smooth, or in steps of 30 or 45 degrees
+- **Edges**: clear, or darker while things move fast. Helps if VR makes you ill
+- **World**: how large everything is
+
+The launcher stands on a screen of its own in the headset. A real keyboard and mouse work there too. Links, and the page to sign in, open in
+the Frame's own browser with its own keyboard; close it to be back in the launcher. For a window as on a PC instead, set the launch options
+of the Steam entry to `SM64DS_VR_FLAT=1 %command%`.
+
+## Known limits in VR
+
+- Not tried yet: voice chat with the headset's own microphone. Signing in was tried with a made-up account server, not with a real Tango account
+- The launcher's **Render scale** counts for the flat 2D parts only, and in VR nothing above 4 is used, because more only costs pictures
+- In very full places the roundest shapes far away are drawn with fewer triangles for a moment, to stay at 120 pictures a second
+- When a level closes, a few pictures are shown twice
+- F6 (**Report** on the keyboard in the headset) saves its report in `~/sm64ds-vr/reports` and does not send it to Tango. Add the file to an
+  [issue](https://github.com/mitch030504/sm64ds-ports/issues) here if you like
+- Mods that are Windows programs are translated too. The six tried so far load and run; one made for another version of the game does not, just as on Windows
+
 ## How it works
 
 This is a fork of [tangosdev/sm64ds-pc-port](https://github.com/tangosdev/sm64ds-pc-port). What is new is in the folders below; everything else
