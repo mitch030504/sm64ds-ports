@@ -12,7 +12,7 @@ extern struct Calls {
 extern BOOL g_on;
 NSString *setup_home(void);                              /* setup.m: where kit/ and game/ are, made on this device */
 void *setup_game(UIViewController *on); BOOL setup_fresh(NSString *here); void setup_url(NSURL *u);
-UIViewController *page_for(NSURL *u);                   /* page.m: a page in the app */
+void signin_page(NSURL *u);                             /* signin.m: a page the launcher opens */
 BOOL launch_there(void); void launch_start(UIViewController *on, NSString *kit); void launch_rest(BOOL on);       /* launch.m: Tango's launcher */
 int app_play(const char *variables);                     /* app.m: the game with these (NAME=VALUE, a zero after each, and one more), until it ends: its exit code */
 void app_say(NSString *s);
