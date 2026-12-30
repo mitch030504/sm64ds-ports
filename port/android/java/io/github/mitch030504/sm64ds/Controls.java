@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -28,7 +29,7 @@ final class Controls extends View {
             this.id = id; this.name = name; this.say = say; this.bit = bit; this.sideX = sideX; this.sideY = sideY; this.dx = dx; this.dy = dy; this.size = size; this.usual = usual;
         }
     }
-    private static final int LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21;
+    private static final int LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21, DPAD = Keys.UP | Keys.DOWN | Keys.LEFT | Keys.RIGHT;
     private final Knob[] knobs = {
         new Knob("stick", "", "", STICK, 0, 1, 120, 115, 62, true),
         new Knob("a", "A", "jump", Keys.A, 1, 1, 76, 92, 38, true),
@@ -43,13 +44,12 @@ final class Controls extends View {
         new Knob("x", "X", "run", Keys.X, 1, 1, 222, 118, 27, false),
         new Knob("lb", "LB", "", Keys.LB, 0, 1, 60, 220, 24, false),
         new Knob("rb", "RB", "", Keys.RB, 0, 1, 130, 220, 24, false),
-        new Knob("up", "\u25B2", "", Keys.UP, 0, 1, 265, 135, 21, false),
-        new Knob("down", "\u25BC", "", Keys.DOWN, 0, 1, 265, 45, 21, false),
-        new Knob("left", "\u25C0", "", Keys.LEFT, 0, 1, 220, 90, 21, false),
-        new Knob("right", "\u25B6", "", Keys.RIGHT, 0, 1, 310, 90, 21, false),
+        new Knob("dpad", "", "", DPAD, 0, 1, 265, 90, 54, false),
         new Knob("r3", "R3", "view", Keys.R3, 1, 1, 290, 50, 22, false),
         new Knob("back", "back", "", Keys.BACK, 1, 0, 205, 30, 20, false),
     };
+    private int way;                                         // the arm of the d-pad under the thumb
+    private final Path cross = new Path();
     private final Game game;
     private final SharedPreferences kept;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -84,7 +84,8 @@ final class Controls extends View {
     }
     private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); App.three(three = kept.getInt("three", 100)); for (Knob k : knobs) read(k); }
     private void read(Knob k) {
-        k.on = kept.getBoolean(k.id + ".on", k.usual); k.scale = kept.getFloat(k.id + ".scale", 1);
+        k.on = kept.getBoolean(k.id + ".on", k.usual || k.bit == DPAD && (kept.getBoolean("up.on", false) || kept.getBoolean("left.on", false)));       // it was four buttons before 0.6
+        k.scale = kept.getFloat(k.id + ".scale", 1);
         k.ownX = kept.contains(k.id + ".x") ? (Float) kept.getFloat(k.id + ".x", 0) : null; k.ownY = kept.contains(k.id + ".y") ? (Float) kept.getFloat(k.id + ".y", 0) : null;
     }
     private void keep(Knob k) { kept.edit().putBoolean(k.id + ".on", k.on).putFloat(k.id + ".scale", k.scale).putFloat(k.id + ".x", k.x / getWidth()).putFloat(k.id + ".y", k.y / getHeight()).apply(); read(k); }
@@ -158,7 +159,7 @@ final class Controls extends View {
 
     private void tell() {
         int bits = 0;
-        for (Knob k : knobs) if (k.finger >= 0) bits |= k.bit;
+        for (Knob k : knobs) if (k.finger >= 0) bits |= k.bit == DPAD ? way : k.bit;
         float r = Math.max(1, knobs[0].r);
         App.pad(0, !padUsed, bits & 0xFFFF, (bits & LT) != 0 ? 1 : 0, (bits & RT) != 0 ? 1 : 0, thumbX / r, -thumbY / r, 0, 0);
     }
@@ -189,12 +190,14 @@ final class Controls extends View {
         }
         return true;
     }
+    private static int arm(float x, float y, float r) { return Math.hypot(x, y) < r * .2f ? 0 : Math.abs(x) > Math.abs(y) ? x < 0 ? Keys.LEFT : Keys.RIGHT : y < 0 ? Keys.UP : Keys.DOWN; }       // of the d-pad, under the thumb
     private void down(int id, float x, float y) {
         Knob hit = null; float best = 1.3f;
-        for (Knob k : knobs) if (there(k) && k.bit != STICK) { float f = (float) Math.hypot(x - k.x, y - k.y) / k.r; if (f < best) { best = f; hit = k; } }
+        for (Knob k : knobs) if (there(k) && k.bit != STICK) { float f = (float) Math.hypot(x - k.x, y - k.y) / k.r; if (f < best && (k.bit != DPAD || f < 1.1f)) { best = f; hit = k; } }
         if (hit != null) {
             if (hit.finger >= 0) return;
             hit.finger = id;
+            if (hit.bit == DPAD) way = arm(x - hit.x, y - hit.y, hit.r);
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             if (hit.bit <= RT) tell();
             invalidate();
@@ -237,7 +240,12 @@ final class Controls extends View {
             tell();
             invalidate();
         } else for (Knob k : knobs) if (k.finger == id && k.bit <= RT) {       // a thumb slides from one button to the next; beside them all it keeps the last
-            for (Knob o : knobs) if (o != k && o.bit <= RT && o.finger < 0 && there(o) && Math.hypot(x - o.x, y - o.y) < o.r) {
+            if (k.bit == DPAD) {
+                int now = arm(x - k.x, y - k.y, k.r);
+                if (now != way) { way = now; if (now != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); tell(); invalidate(); }
+                return;
+            }
+            for (Knob o : knobs) if (o != k && o.bit <= RT && o.bit != DPAD && o.finger < 0 && there(o) && Math.hypot(x - o.x, y - o.y) < o.r) {
                 k.finger = -1; o.finger = id;
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 tell();
@@ -308,6 +316,7 @@ final class Controls extends View {
             float x = k.x, y = k.y, a = edit ? k.on ? 1 : .35f : k.bit == MORE && !level() ? .5f : 1;
             int full = (int) (255 * a * (edit ? .8f : alpha / 100f));
             if (k.bit == STICK && held) { x = stickX; y = stickY; }
+            if (k.bit == DPAD) { dpad(c, k, full); continue; }
             fill.setColor(Color.argb(held && k.bit != STICK ? Math.min(255, full * 3 / 2) : full / 3, 20, 24, 40));
             c.drawCircle(x, y, k.r, fill);
             line.setColor(Color.argb(full * 2 / 3, 20, 24, 40));                    // a dark rim, or it is lost on snow and paper
@@ -326,6 +335,24 @@ final class Controls extends View {
             c.drawText(k.name, x, y + size * (k.say.isEmpty() ? .35f : .12f), text);
             if (!k.say.isEmpty()) { text.setTextSize(k.r * .42f); c.drawText(k.say, x, y + k.r * .6f, text); }
         }
+    }
+
+    private void dpad(Canvas c, Knob k, int full) {
+        float r = k.r, w = r * .34f;
+        cross.rewind(); cross.moveTo(-w, -r);
+        for (float[] p : new float[][]{{w, -r}, {w, -w}, {r, -w}, {r, w}, {w, w}, {w, r}, {-w, r}, {-w, w}, {-r, w}, {-r, -w}, {-w, -w}}) cross.lineTo(p[0], p[1]);
+        cross.close();
+        c.save(); c.translate(k.x, k.y);
+        fill.setColor(Color.argb(full / 3, 20, 24, 40)); c.drawPath(cross, fill);
+        line.setStrokeWidth(4.5f * d); line.setColor(Color.argb(full / 2, 20, 24, 40)); c.drawPath(cross, line);        // the dark rim
+        line.setStrokeWidth(1.5f * d); line.setColor(k == chosen ? Color.rgb(255, 200, 40) : Color.argb(full, 255, 255, 255)); c.drawPath(cross, line);
+        for (int b : new int[]{Keys.UP, Keys.RIGHT, Keys.DOWN, Keys.LEFT}) {
+            if (k.finger >= 0 && way == b) { fill.setColor(Color.argb(Math.min(255, full * 3 / 2), 20, 24, 40)); c.drawRect(-w, -r, w, -w, fill); }
+            cross.rewind(); cross.moveTo(0, -r * .82f); cross.lineTo(r * .17f, -r * .55f); cross.lineTo(-r * .17f, -r * .55f); cross.close();
+            fill.setColor(Color.argb(Math.min(255, full * 5 / 4), 255, 255, 255)); c.drawPath(cross, fill);
+            c.rotate(90);
+        }
+        c.restore();
     }
 
     // ---- the panel behind the three lines

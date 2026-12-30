@@ -18,6 +18,9 @@
 23000 down 6 a
 23500 move 6 b
 24000 up 6 b
+24200 down 10 dpad 0 -.7
+24400 move 10 dpad .7 .1
+24600 up 10 dpad
 25000 key 75
 29000 key 75
 30000 key 77

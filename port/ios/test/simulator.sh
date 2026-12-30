@@ -20,7 +20,7 @@ after() {                                                  # also when a step fa
 }
 trap after EXIT
 shot() { for i in $(seq 90); do grep -q " keys $1 " "$d/save/log.txt" 2> /dev/null && break; sleep .5; done; sleep "$2"; xcrun simctl io "$id" screenshot "seen/$3.png"; }      # so long after our program heard that many keys
-SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app
+SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=2 xcrun simctl launch "$id" $app -dpad.on 1          # a setting: the d-pad is there offline too
 for i in $(seq 240); do [ $i != 6 ] || xcrun simctl io "$id" screenshot seen/making.png; [ -s "$d/save/own.txt" ] && break; ! grep -q "\[setup\] asks" "$d/last-game.log" 2> /dev/null || break; sleep 1; done; ls -la "$d"
 [ -s "$d/save/own.txt" ] || { xcrun simctl io "$id" screenshot seen/stuck.png; cat "$d/last-game.log"; echo "WRONG: our program does not run"; exit 1; }
 shot 1 2 level; shot 2 2.5 keyboard; shot 5 4 panel

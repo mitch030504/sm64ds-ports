@@ -2,22 +2,22 @@
 // camera and a tap is the DS's stylus. In menus the whole screen is the stylus. A gamepad makes all of it go away, a touch brings it back. The player can move, resize, hide and show every button.
 #import "shell.h"
 
-enum { LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21 };
+enum { LT = 1 << 16, RT = 1 << 17, STICK = 1 << 18, MORE = 1 << 19, CHAT = 1 << 20, PARTY = 1 << 21, DPAD = P_UP | P_DOWN | P_LEFT | P_RIGHT };
 // side 0 left or top, 1 right or bottom; dx, dy from that corner
 typedef struct { const char *id, *name, *say; int bit, sideX, sideY; CGFloat dx, dy, size; BOOL usual; CGFloat x, y, r, scale, ownX, ownY; BOOL on; __unsafe_unretained UITouch *finger; } Knob;       // ownX < 0: the usual place
 static Knob g_knob[] = {
     {"stick", "", "", STICK, 0, 1, 120, 115, 62, YES}, {"a", "A", "jump", P_A, 1, 1, 76, 92, 38, YES}, {"b", "B", "punch", P_B, 1, 1, 162, 66, 33, YES}, {"rt", "RT", "crouch", RT, 1, 1, 100, 184, 33, YES},
     {"y", "Y", "look", P_Y, 1, 1, 166, 146, 25, YES}, {"lt", "LT", "camera", LT, 1, 1, 232, 50, 25, YES}, {"start", "II", "", P_START, 1, 0, 150, 30, 20, YES}, {"more", "\u2261", "", MORE, 0, 0, 170, 30, 20, YES},
     {"chat", "chat", "", CHAT, 0, 0, 225, 30, 22, YES}, {"party", "party", "", PARTY, 0, 0, 280, 30, 22, YES}, {"x", "X", "run", P_X, 1, 1, 222, 118, 27, NO}, {"lb", "LB", "", P_LB, 0, 1, 60, 220, 24, NO},
-    {"rb", "RB", "", P_RB, 0, 1, 130, 220, 24, NO}, {"up", "\u25B2", "", P_UP, 0, 1, 265, 135, 21, NO}, {"down", "\u25BC", "", P_DOWN, 0, 1, 265, 45, 21, NO}, {"left", "\u25C0", "", P_LEFT, 0, 1, 220, 90, 21, NO},
-    {"right", "\u25B6", "", P_RIGHT, 0, 1, 310, 90, 21, NO}, {"r3", "R3", "view", P_R3, 1, 1, 290, 50, 22, NO}, {"back", "back", "", P_BACK, 1, 0, 205, 30, 20, NO},
+    {"rb", "RB", "", P_RB, 0, 1, 130, 220, 24, NO}, {"dpad", "", "", DPAD, 0, 1, 265, 90, 54, NO},
+    {"r3", "R3", "view", P_R3, 1, 1, 290, 50, 22, NO}, {"back", "back", "", P_BACK, 1, 0, 205, 30, 20, NO},
 };
 enum { KNOBS = sizeof g_knob / sizeof *g_knob };
 #define EACH(k) for (Knob *k = g_knob; k < g_knob + KNOBS; ++k)
 static Knob *const S = g_knob;                            // the stick
 
 @implementation Controls {
-    int state, alpha; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit; Knob *chosen; CGPoint off;
+    int state, alpha, way; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit; Knob *chosen; CGPoint off;
     CGPoint stick, thumb;
     __unsafe_unretained UITouch *look, *pen; CGPoint lookAt, penAt; NSTimeInterval lookSince; BOOL drags, pressed, rolls;
     UIView *bar; UILabel *line; UIImpactFeedbackGenerator *tick;
@@ -39,7 +39,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
 - (void)read
 {
     alpha = (int)number(@"alpha", 55); speed = number(@"speed", 1); fixed = number(@"fixed", 0) != 0;
-    EACH(k) { k->on = number(key(k, "on"), k->usual) != 0; k->scale = number(key(k, "scale"), 1); k->ownX = number(key(k, "x"), -1); k->ownY = number(key(k, "y"), -1); }
+    EACH(k) { k->on = number(key(k, "on"), k->usual || (k->bit == DPAD && (number(@"up.on", 0) || number(@"left.on", 0)))) != 0; k->scale = number(key(k, "scale"), 1); k->ownX = number(key(k, "x"), -1); k->ownY = number(key(k, "y"), -1); }
 }
 - (void)keep:(Knob *)k
 {
@@ -94,7 +94,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
 - (void)tell
 {
     int bits = 0;
-    EACH(k) if (k->finger) bits |= k->bit;
+    EACH(k) if (k->finger) bits |= k->bit == DPAD ? way : k->bit;
     const CGFloat r = MAX(1, S->r);
     const HostPad p = {!padUsed, (uint32_t)(bits & 0xFFFF), bits & LT ? 255 : 0, bits & RT ? 255 : 0, (int16_t)(thumb.x / r * 32767), (int16_t)(-thumb.y / r * 32767), 0, 0};
     if (g_on) g_game.pad(0, &p);
@@ -111,6 +111,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
 }
 
 // ---- fingers
+static int arm(CGFloat x, CGFloat y, CGFloat r) { return hypot(x, y) < r * .2 ? 0 : fabs(x) > fabs(y) ? x < 0 ? P_LEFT : P_RIGHT : y < 0 ? P_UP : P_DOWN; }       // of the d-pad, under the thumb
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e
 {
     if (padUsed) [self pad:NO];
@@ -130,10 +131,10 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
 - (void)down:(UITouch *)t at:(CGPoint)p
 {
     Knob *hit = NULL; CGFloat best = 1.3; const CGSize z = self.bounds.size;
-    EACH(k) if (k->bit != STICK && [self there:k]) { const CGFloat f = far(p, k->x, k->y) / k->r; if (f < best) { best = f; hit = k; } }
+    EACH(k) if (k->bit != STICK && [self there:k]) { const CGFloat f = far(p, k->x, k->y) / k->r; if (f < best && (k->bit != DPAD || f < 1.1)) { best = f; hit = k; } }
     if (hit) {
         if (hit->finger) return;
-        hit->finger = t; [tick impactOccurred];
+        hit->finger = t; [tick impactOccurred]; if (hit->bit == DPAD) way = arm(p.x - hit->x, p.y - hit->y, hit->r);
         if (hit->bit <= RT) [self tell];
         [self setNeedsDisplay];
     } else if ([self there:S] && !S->finger && (self.level && !fixed ? p.x < z.width * .4 && p.y > z.height * .3 : far(p, S->x, S->y) < S->r * 1.4)) {
@@ -171,7 +172,8 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
         }
         [self tell]; [self setNeedsDisplay];
     } else EACH(k) if (k->finger == t && k->bit <= RT) {   // a thumb slides from one button to the next; beside them all it keeps the last
-        EACH(o) if (o != k && o->bit <= RT && !o->finger && [self there:o] && far(p, o->x, o->y) < o->r) { k->finger = nil; o->finger = t; [tick impactOccurred]; [self tell]; [self setNeedsDisplay]; return; }
+        if (k->bit == DPAD) { const int now = arm(p.x - k->x, p.y - k->y, k->r); if (now != way) { way = now; if (now) [tick impactOccurred]; [self tell]; [self setNeedsDisplay]; } return; }
+        EACH(o) if (o != k && o->bit <= RT && o->bit != DPAD && !o->finger && [self there:o] && far(p, o->x, o->y) < o->r) { k->finger = nil; o->finger = t; [tick impactOccurred]; [self tell]; [self setNeedsDisplay]; return; }
         return;
     }
 }
@@ -198,20 +200,20 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
 }
 
 #if TARGET_OS_SIMULATOR
-// Documents/touch.txt instead of fingers, for tests: "MS down FINGER X Y" (in hundredths of the screen) or "MS down FINGER BUTTON", "MS move FINGER X Y", "MS up FINGER X Y", "MS key VK"
+// Documents/touch.txt instead of fingers, for tests: "MS down FINGER X Y" (in hundredths of the screen) or "MS down FINGER BUTTON [X Y]" (in its own radius from its middle), "MS move FINGER X Y", "MS up FINGER X Y", "MS key VK"
 - (void)script
 {
     [NSThread detachNewThreadWithBlock:^{                 // each waits for the one before, and the time between them stays: dispatch_after may be a tenth late, and a slow Mac stands still for seconds when the keyboard comes
     NSMutableDictionary<NSNumber *, UITouch *> *all = [NSMutableDictionary new]; int gone = 0;
     for (NSString *l in [[NSString stringWithContentsOfFile:@"touch.txt" encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByString:@"\n"]) {
-        int ms, n; char what[8], at[16] = ""; double y = 0;
-        if (sscanf(l.UTF8String, "%d %7s %d %15s %lf", &ms, what, &n, at, &y) < 3) continue;
+        int ms, n; char what[8], at[16] = ""; double y = 0, z = 0;
+        if (sscanf(l.UTF8String, "%d %7s %d %15s %lf %lf", &ms, what, &n, at, &y, &z) < 3) continue;
         NSString *w = @(what), *name = @(at);
         if (ms > gone) { usleep((useconds_t)(ms - gone) * 1000); gone = ms; }
         dispatch_sync(dispatch_get_main_queue(), ^{
             if ([w isEqual:@"key"]) { app_tap(n); return; }
             CGPoint p = CGPointMake(name.doubleValue / 100 * self.bounds.size.width, y / 100 * self.bounds.size.height);
-            EACH(k) if ([name isEqual:@(k->id)]) p = CGPointMake(k->x, k->y);
+            EACH(k) if ([name isEqual:@(k->id)]) p = CGPointMake(k->x + y * k->r, k->y + z * k->r);
             if (!all[@(n)]) all[@(n)] = [UITouch new];
             if ([w isEqual:@"down"]) [self down:all[@(n)] at:p]; else if ([w isEqual:@"move"]) [self moved:all[@(n)] to:p]; else [self up:all[@(n)] at:p];
         });
@@ -237,6 +239,18 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
         if (![self there:k]) continue;
         const BOOL held = k->finger != nil, stk = k->bit == STICK; const CGFloat x = stk && held ? stick.x : k->x, y = stk && held ? stick.y : k->y;
         const CGFloat full = (edit ? k->on ? 1 : .35 : k->bit == MORE && !self.level ? .5 : 1) * (edit ? .8 : alpha / 100.);
+        if (k->bit == DPAD) {
+            const CGFloat r = k->r, w = r * .34; UIBezierPath *const b = [UIBezierPath new]; [b moveToPoint:CGPointMake(-w, -r)];
+            const CGPoint all[] = {{w, -r}, {w, -w}, {r, -w}, {r, w}, {w, w}, {w, r}, {-w, r}, {-w, w}, {-r, w}, {-r, -w}, {-w, -w}}; for (int i = 0; i < 11; ++i) [b addLineToPoint:all[i]]; [b closePath];
+            CGContextSaveGState(c); CGContextTranslateCTM(c, x, y); [dark(full / 3) setFill]; [b fill];
+            [dark(full / 2) setStroke]; b.lineWidth = 4.5; [b stroke]; [(k == chosen ? [UIColor colorWithRed:1 green:200 / 255. blue:40 / 255. alpha:1] : [UIColor colorWithWhite:1 alpha:full]) setStroke]; b.lineWidth = 1.5; [b stroke];
+            const int arms[] = {P_UP, P_RIGHT, P_DOWN, P_LEFT};
+            for (int i = 0; i < 4; ++i, CGContextRotateCTM(c, M_PI_2)) {
+                if (held && way == arms[i]) { [dark(MIN(1, full * 1.5)) setFill]; CGContextFillRect(c, CGRectMake(-w, -r, 2 * w, r - w)); }
+                UIBezierPath *const a = [UIBezierPath new]; [a moveToPoint:CGPointMake(0, -r * .82)]; [a addLineToPoint:CGPointMake(r * .17, -r * .55)]; [a addLineToPoint:CGPointMake(-r * .17, -r * .55)]; [a closePath]; [[UIColor colorWithWhite:1 alpha:MIN(1, full * 1.25)] setFill]; [a fill];
+            }
+            CGContextRestoreGState(c); continue;
+        }
         [dark(held && !stk ? MIN(1, full * 1.5) : full / 3) setFill]; disc(x, y, k->r);
         [dark(full * 2 / 3) setStroke]; ring(x, y, k->r + 1.5);                          // a dark rim, or it is lost on snow and paper
         [(k == chosen ? [UIColor colorWithRed:1 green:200 / 255. blue:40 / 255. alpha:1] : [UIColor colorWithWhite:1 alpha:full]) setStroke]; ring(x, y, k->r);
