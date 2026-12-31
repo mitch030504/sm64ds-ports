@@ -43,7 +43,11 @@ assert device(120, hot=True)[0]['Resolution3D'] == 100
 assert device(120, changed=True)[0] is None
 assert device(120, resized=True)[0] is None
 assert device(60, geometry=True)[0]['SmoothModels'] == 0
-assert device(60, menu=True, gpu=0)[0]['MinigameHiRes'] == 0
+menu_cfg, menu_runs = device(60, menu=True)
+assert menu_cfg['MinigameHiRes'] == 0
+failed = next(i for i, r in enumerate(menu_runs) if r[0] == 374)
+assert menu_runs[failed+1][0] == 374
+assert sorted(r[0] for r in menu_runs[-6:]) == [0, 1, 6, 9, 21, 374]
 assert cfg['Aspect'] == 2 and cfg['ChatScale'] == 125 and cfg['MinimapScale'] == 1.25
 with patch('builtins.open', return_value=io.StringIO('MemAvailable: 480000 kB')):
     assert tune.limit(16) == 1
@@ -119,4 +123,28 @@ with tempfile.TemporaryDirectory() as d:
         assert tune.tune(CC, d, 'upgrade', []) == ('-O3', 1)
         assert tune.tune(CC, d, 'upgrade', []) == ('-O3', 1)
         assert m.call_count == 1
+    # A slow external compiler must not hold setup past the trial deadline.
+    import subprocess
+    class Slow:
+        x86 = d
+        clang = [sys.executable, '-c', 'import time; time.sleep(5)']
+        run = staticmethod(subprocess.check_call)
+    (root/'x000.c').write_text('int x;')
+    try: tune.measure(Slow, d, d, [], 1, budget=.1)
+    except subprocess.TimeoutExpired: pass
+    else: raise AssertionError('compiler timeout ignored')
+
+    class Cached:
+        x86 = zig = d
+        clang = []
+        sources = set()
+        @staticmethod
+        def run(args, timeout):
+            if args[-3].endswith('probe.c'): raise StopIteration
+            assert Path(args[-3]).read_text() == 'int x;'
+            assert args[-3] not in Cached.sources
+            Cached.sources.add(args[-3])
+    try: tune.measure(Cached, d, d, [], 2)
+    except StopIteration: pass
+    assert len(Cached.sources) == 7
 print('Benchmark checks passed')

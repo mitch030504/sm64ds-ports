@@ -16,11 +16,11 @@ GAME = "-fPIC -std=gnu11 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-mat
 BASE = GAME + ["-fsemantic-interposition", "-fpatchable-function-entry=4"]          # the game itself: mods replace its functions
 
 
-def run(cmd):
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(cmd, timeout=None):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     if r.returncode: sys.exit("%s: failed (%d)\n%s" % (" ".join(cmd[-3:]), r.returncode, r.stdout[-3000:]))
 
 
-def link(objs, out, more=()):
+def link(objs, out, more=(), timeout=None):
     run(clang + ["-shared", "-nostdlib", "--ld-path=" + dev + "/usr/bin/ld.lld", "-Wl,-z,max-page-size=16384", "-Wl,-Bsymbolic", lib + "crtbegin_so.o"] + list(objs) + list(more) +
-        [lib + "libclang_rt.builtins-%s-android.a" % arch, "-L" + lib, "-lm", "-ldl", "-lc", lib + "crtend_so.o", "-o", out])
+        [lib + "libclang_rt.builtins-%s-android.a" % arch, "-L" + lib, "-lm", "-ldl", "-lc", lib + "crtend_so.o", "-o", out], timeout=timeout)

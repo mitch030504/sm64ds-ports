@@ -975,6 +975,7 @@ void x86_guard(u32 base)
    own, so they may run at once: two helpers work without the turn, and ask for one only around a Windows function. The rows are given out in small parts, to whoever is
    free: a phone's cores are not equally fast, and in three equal parts the game waited 4 ms of every tick for the slow ones (Oppo Find X9 Pro). */
 enum { HELPERS = 2, PARTS = 12 };
+u64 win_row_wait;
 static struct { Sem go; Thread *t; } g_help[HELPERS]; static u32 g_rows_fn, g_rows_ctx; static int g_rows, g_parts, g_parts_left, g_parts_done;
 static void rows_do(Cpu *c)                     /* a part that is left belongs to the rows of now: they can't end without it. A helper that comes late finds none */
 {
@@ -1007,7 +1008,9 @@ void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, 
     rows_do(c);
     if (__atomic_load_n(&g_parts_done, __ATOMIC_ACQUIRE) < g_parts) {
         win_leave();
+        const u64 began = win_row_wait ? win_now() : 0;
         for (int k = 0; __atomic_load_n(&g_parts_done, __ATOMIC_ACQUIRE) < g_parts && !win_over; ++k) if (k > 2000) sched_yield(); else x86_pause();       /* a small part each, at most */
+        if (began) win_row_wait += win_now() - began;
         win_enter();
     }
     busy = 0; c->esp += 4;

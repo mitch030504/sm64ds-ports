@@ -22,32 +22,67 @@ def read(p):
     except OSError: return None
 
 
-def tool(say, what, name, *args):
-    """one of the tools beside cc.py; its lines "at N of M" move the bar"""
-    env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": cache + "/zig", "ZIG_LOCAL_CACHE_DIR": cache + "/zig", "PYTHONDONTWRITEBYTECODE": "1"}
-    say(what, 0, 0)
-    p = subprocess.Popen(["nice", sys.executable, os.path.join(tools, name + ".py"), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    last = []
-    for l in p.stdout:
-        w = l.replace(",", " ").split()                                    # translate.py may add ", N s left"
-        if len(w) == 6 and w[0] == "profile": say("Testing compiler " + w[1], int(w[3]), int(w[5]))
-        elif len(w) >= 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
-        else: last = (last + [l])[-40:]
-    if p.wait() not in (0, 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
-    return p.returncode
+class Setup:
+    def __init__(self, say):
+        self.say, self.child = say, None
+        self.lock = threading.Lock()
+        self.closed = False
+
+    def run(self, job, rom):
+        import fcntl
+        with open(root + "/.setup.lock", "a") as f:
+            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: raise Failed("Another setup is already running. Wait for it to finish.")
+            try: return job(self, rom)
+            finally:
+                if self.child and self.child.poll() is None:
+                    self.cancel()
+                    self.child.wait(timeout=2)
+
+    def start(self, command, env):
+        with self.lock:
+            if self.closed: raise Failed("Setup cancelled")
+            self.child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                          text=True, env=env, start_new_session=True)
+            return self.child
+
+    def cancel(self):
+        import signal, time
+        with self.lock:
+            self.closed = True
+            p = self.child
+            if p is None or p.poll() is not None: return
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+                time.sleep(.2)
+                os.killpg(p.pid, signal.SIGKILL)  # a compiler may outlive its parent
+            except ProcessLookupError: pass
+
+    def tool(self, what, name, *args):
+        """one of the tools beside cc.py; its lines "at N of M" move the bar"""
+        env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": cache + "/zig", "ZIG_LOCAL_CACHE_DIR": cache + "/zig", "PYTHONDONTWRITEBYTECODE": "1"}
+        self.say(what, 0, 0)
+        p = self.start(["nice", sys.executable, os.path.join(tools, name + ".py"), *args], env)
+        last = []
+        for l in p.stdout:
+            w = l.replace(",", " ").split()                                    # translate.py may add ", N s left"
+            if len(w) == 6 and w[0] == "profile": self.say("Testing compiler " + w[1], int(w[3]), int(w[5]))
+            elif len(w) >= 4 and w[0] == "at" and w[2] == "of": self.say(what, int(w[1]), int(w[3]))
+            else: last = (last + [l])[-40:]
+        if p.wait() and not (name == "fetch" and p.returncode == 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
+        return p.returncode
 
 
-def fit():
+def fit(setup):
     """Tango's launcher, made ready for Linux: as android/tools/fit.py, but with its own window, and the drawing libraries it was built with"""
     made = read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe")
     if read(launcher + "/made") == made: return
-    sys.path.insert(0, dev + "/src/port/x86/launcher"); sys.dont_write_bytecode = True
-    import unpack
     new = launcher + ".new"; shutil.rmtree(new, ignore_errors=True)
-    unpack.main(kit + "/SM64DSLauncher.exe", new, cache)
+    setup.tool("Preparing the launcher", dev + "/src/port/x86/launcher/unpack", kit + "/SM64DSLauncher.exe", new, cache)
     for f in os.listdir(dev + "/launcher"): shutil.copy(dev + "/launcher/" + f, new)
-    r = subprocess.run([dev + "/dotnet/dotnet", hook, new + "/SM64DSLauncher.Ava.dll"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"})
-    if r.returncode: raise Failed("This version of Tango's launcher is not known yet.\n\n" + r.stdout[-1500:])
+    r = setup.start([dev + "/dotnet/dotnet", hook, new + "/SM64DSLauncher.Ava.dll"], {**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"})
+    output = r.communicate()[0]
+    if r.returncode: raise Failed("This version of Tango's launcher is not known yet.\n\n" + output[-1500:])
     with open(new + "/made", "w") as f: f.write(made)
     shutil.rmtree(launcher, ignore_errors=True); os.rename(new, launcher)
 
@@ -65,24 +100,24 @@ def settings():
     os.chmod(kit + "/sm64ds.part", 0o755); os.replace(kit + "/sm64ds.part", kit + "/sm64ds")
 
 
-def prepare(say, rom=None):
+def prepare(setup, rom=None):
     os.makedirs(cache, exist_ok=True); os.makedirs(cache + "/none", exist_ok=True)
-    if tool(say, "Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3 and rom: raise Failed("That is not the European version of Super Mario 64 DS.")
-    say("Preparing the launcher", 0, 0); fit(); settings()
-    tool(say, "Preparing the game for this computer. Once per version, a few minutes", "translate", dev, kit, game)
-    subprocess.run(["rm", "-rf", cache + "/zig"])                          # half a gigabyte nobody needs any more
+    if setup.tool("Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3 and rom: raise Failed("That is not the European version of Super Mario 64 DS.")
+    fit(setup); settings()
+    setup.tool("Preparing the game for this computer. Once per version, a few minutes", "translate", dev, kit, game)
+    shutil.rmtree(cache + "/zig", ignore_errors=True)                          # half a gigabyte nobody needs any more
 
 
-def iphone(say, rom=None):
+def iphone(setup, rom=None):
     """our app for the iPhone (dev/ios; only a Mac can build it) with the game in it, made here out of the player's own files"""
     ios, new = dev + "/ios", downloads() + "/SM64DS-iphone-MINE.ipa"
     if not os.path.exists(ios + "/SM64DS-iphone.ipa"): raise Failed("This AppImage was built without the iPhone's app.")
     os.makedirs(cache + "/none", exist_ok=True); os.makedirs(root + "/iphone", exist_ok=True)
-    if tool(say, "Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
-    if not os.path.isdir(kit + "/extracted/dsd"): tool(say, "Unpacking your cartridge dump", kit + "/extract_assets")
-    tool(say, "Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
-    subprocess.run(["rm", "-rf", cache + "/zig"])
-    tool(say, "Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
+    if setup.tool("Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
+    if not os.path.isdir(kit + "/extracted/dsd"): setup.tool("Unpacking your cartridge dump", kit + "/extract_assets")
+    setup.tool("Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
+    shutil.rmtree(cache + "/zig", ignore_errors=True)
+    setup.tool("Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
     return "Your app is ready: %s\n\nInstall it on your iPhone or iPad with iloader (iloader.app) and your own Apple ID. The game is in it: keep the file to yourself." % new
 
 
@@ -114,15 +149,20 @@ def window(job=prepare):
     bar = ttk.Progressbar(f, length=460); go = ttk.Button(f)
     news, done = queue.Queue(), []
 
+    setup = Setup(lambda *a: news.put(a))
+    worker = None
+
     def work(rom):
+        nonlocal worker
         go.grid_remove(); bar.grid(row=1, pady=(16, 0), columnspan=2); bar.configure(mode="indeterminate"); bar.start()
 
         def run():
             try:
-                said = job(lambda *a: news.put(a), rom); news.put(said and (said,))
+                said = setup.run(job, rom); news.put(said and (said,))
             except Failed as e: news.put(str(e))
             except Exception as e: news.put("Something went wrong: %s" % e)
-        threading.Thread(target=run, daemon=True).start()
+        worker = threading.Thread(target=run)
+        worker.start()
 
     def choose():
         p = filedialog.askopenfilename(parent=w, title="Your cartridge dump", initialdir=os.path.expanduser("~"), filetypes=[("Nintendo DS", "*.nds *.NDS"), ("All files", "*")])
@@ -147,7 +187,11 @@ def window(job=prepare):
         text.configure(text="This gets Tango's PC port of Super Mario 64 DS (100 MB) from tangos.dev and prepares it for this computer. That takes a few minutes, once per version.\n\n"
                             "You need your own cartridge dump: the European version, a .nds file.")
         go.configure(text="Choose your .nds file", command=choose); go.grid(row=2, pady=(16, 0), sticky="e", column=1)
-    w.after(100, look); w.mainloop()
+    w.after(100, look)
+    try: w.mainloop()
+    finally:
+        setup.cancel()
+        if worker: worker.join()
     return bool(done)
 
 
@@ -220,7 +264,8 @@ def main(args):
         saves.window(kit); return 0
     if args == ["iphone"]: window(iphone); return 0
     if args[:1] in (["prepare"], ["iphone"]):
-        try: print((iphone if args[0] == "iphone" else prepare)(lambda what, at, of: print(what, at, "of", of, flush=True), args[1] if args[1:] else None) or "")
+        setup = Setup(lambda what, at, of: print(what, at, "of", of, flush=True))
+        try: print(setup.run(iphone if args[0] == "iphone" else prepare, args[1] if args[1:] else None) or "")
         except Failed as e: sys.exit(str(e))
         return 0
     env = {**os.environ, "SM64DS_DEV": dev, "SM64DS_KIT": kit, "SM64DS_ASSET_ROOT": "Z:" + kit, "DOTNET_ROOT": dev + "/dotnet", "DOTNET_STARTUP_HOOKS": hook, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1",

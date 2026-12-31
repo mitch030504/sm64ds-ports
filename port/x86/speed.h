@@ -8,7 +8,7 @@ static struct {
     int active, scene, warmup, polls, n, steps, skipped, moved, actors, tris, frames, repeats, drops;
     int width, height, screen_w, screen_h, percent, gpu_n, between_n;
     double seconds, gpu, cpu, between, hz, gaps[32768];
-    u64 start, last;
+    u64 warming, start, last;
     u32 x, z;
 } trial;
 static pthread_mutex_t trial_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -45,7 +45,9 @@ static void trial_save(double elapsed)
     FILE *f = fopen("sample.json", "w");
     if (!f) return;
     struct rusage r = {0}; getrusage(RUSAGE_SELF, &r);
-    fprintf(f, "{\"elapsed\":%.6f,\"steps\":%d,\"skipped\":%d,\"moves\":%d,\"actors\":%d,\"triangles\":%d,"
+    fprintf(f, "{\"warmup_s\":%.6f,\"row_wait_ms\":%.4f,",
+            (double)(trial.start - trial.warming) / 1e7, (double)(win_row_wait - 1) / 1e4);
+    fprintf(f, "\"elapsed\":%.6f,\"steps\":%d,\"skipped\":%d,\"moves\":%d,\"actors\":%d,\"triangles\":%d,"
                "\"hz\":%.5f,\"cpu\":%.4f,\"between\":%.4f,\"gpu\":%.4f,\"width\":%d,\"height\":%d,\"percent\":%d,"
                "\"screen_w\":%d,\"screen_h\":%d,"
                "\"peak_kib\":%ld,\"repeats\":%d,\"drops\":%d,\"gaps\":[",
@@ -70,10 +72,13 @@ static void speed_step(int scene)
     }
     if (!trial.active) return;
     if (!(++trial.polls % 10) && (!access("skip", F_OK) || !access("choice", F_OK))) win_benchmark_end();
-    if (scene != trial.scene || ++trial.n < trial.warmup) return;
+    if (scene != trial.scene) return;
+    if (!trial.n) trial.warming = win_now();
+    if (++trial.n < trial.warmup) return;
     const u64 now = win_now();
     if (!trial.start) {
         pthread_mutex_lock(&trial_lock);
+        win_row_wait = 1;
         trial.cpu = trial_ms(); trial.percent = 201; trial.start = trial.last = now;
         pthread_mutex_unlock(&trial_lock);
     } else ++trial.steps;

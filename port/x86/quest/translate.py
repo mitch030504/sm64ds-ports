@@ -1,7 +1,6 @@
 """port/x86/quest/translate.py DEV KIT OUT: on Android: the game for the walk_window.exe in the folder KIT, translated and built in OUT.part; OUT appears when all of it worked.
 DEV is what quest/dev.sh packed: usr (clang, lld, Python, capstone), inc, lib, src, spv. DEV/game.id says which DEV that is: another one, or another walk_window.exe, and the game is made anew. Goes on where it was stopped. A line "at N of M" for each file done."""
 import os, shutil, sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import cc
 from cc import GAME, clang, dev, jobs, lib, link, run, src, w, x86
 
@@ -37,16 +36,13 @@ if not os.path.exists(part + "/translated"):
     run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
     open(part + "/translated", "w").close()
 sys.path.insert(0, x86)
-from tune import tune
+from tune import compile_all, tune
 opt, jobs = tune(cc, part, stamp, GAME)
 GAME = [opt if f == "-O2" else f for f in GAME]
 todo = [(part + "/" + f, GAME + ["-I" + x86, "-I" + part]) for f in sorted(os.listdir(part)) if f.endswith(".c")]
 todo += [(p, OURS) for p in ["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods host vr_game quest/sound quest/clip".split()] +
          ["%s/host_frame/%s.c" % (w, n) for n in "vr vr_view moves gx_vk xr keys".split()] + [w + "/host_linux/port_sdl.c", w + "/host_common/testaid.c"]]
-with ThreadPoolExecutor(jobs) as pool:
-    made_of = [pool.submit(build, t) for t in todo]
-    for n, _ in enumerate(as_completed(made_of), 1): print("at %d of %d" % (n, len(todo)), flush=True)
-objs = [o.result() for o in made_of]
+objs = compile_all(todo, build, jobs)
 link(objs, part + "/game.so", ["-Wl,-z,defs", "-Wl,-soname,game.so"] + [lib + n for n in "libSDL2.a libcurl.a libssl.a libcrypto.a libc++_static.a libc++abi.a libunwind.a".split()] +
      "-L{} -lvulkan -landroid -llog -lOpenSLES -laaudio -lz -lGLESv1_CM -lGLESv2".format(lib).split())
 shutil.rmtree(part + "/obj"); os.remove(part + "/translated")

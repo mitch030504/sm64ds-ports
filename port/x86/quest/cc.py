@@ -8,11 +8,11 @@ clang = [dev + "/usr/bin/clang", "--target=aarch64-linux-android29", "-nostdinc"
 GAME = "-fPIC -std=gnu11 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -O2 -w".split()                          # as build-lib.sh and mod.sh
 
 
-def run(cmd):
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(cmd, timeout=None):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     if r.returncode: sys.exit("%s: failed (%d)\n%s" % (" ".join(cmd[-3:]), r.returncode, r.stdout[-3000:]))
 
 
-def link(objs, out, more=()):
+def link(objs, out, more=(), timeout=None):
     run(clang + ["-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,-z,max-page-size=16384", "-Wl,-Bsymbolic", lib + "crtbegin_so.o"] + list(objs) + list(more) +
-        [lib + "libclang_rt.builtins-aarch64-android.a", "-L" + lib, "-lm", "-ldl", "-lc", lib + "crtend_so.o", "-o", out])
+        [lib + "libclang_rt.builtins-aarch64-android.a", "-L" + lib, "-lm", "-ldl", "-lc", lib + "crtend_so.o", "-o", out], timeout=timeout)

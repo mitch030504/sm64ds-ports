@@ -400,7 +400,7 @@ static void *launcher_run(void *x)
         int st = 0, begun = 0, playing = 0;
         SAY("the launcher starts");
         while (waitpid(child, &st, WNOHANG) == 0) {
-            usleep(20000);
+            usleep(playing && !begun ? 100000 : 20000);
             if (!g_drawn && atomic_load(&link->serial) != before) g_drawn = 1;
             if (asked(dir, "open", line, sizeof line)) order("open ", line);
             if (asked(dir, "pick", line, sizeof line)) order("pick ", line);

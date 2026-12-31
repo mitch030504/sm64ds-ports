@@ -4,7 +4,8 @@ DEV/game.id is for our own files: when only those are new, they are built and li
 import os, sys, threading, time
 
 dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
-part = out + ".part"
+part, previous = out + ".part", out + ".previous"
+if not os.path.exists(out) and os.path.isdir(previous): os.replace(previous, out)
 
 
 def made(d):
@@ -18,9 +19,11 @@ stamp = base + "\n" + open(dev + "/game.id").read().strip()
 repeat = os.path.isfile(out + "/benchmark-both")
 if not repeat and made(out) == stamp: sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
 from cc import BASE, clang, jobs, lib, link, native, room, run, src, x86
+
+sys.path.insert(0, x86)
+from tune import compile_all, tune
 
 OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STATICLIB"] + ["-I" + d for d in (
     x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")] + getattr(cc, "FLAGS", [])
@@ -40,16 +43,6 @@ def build(job):
         finally: at_work.discard(o)
         os.replace(o + ".new", o)
     return o
-
-
-def build_all(todo):
-    with ThreadPoolExecutor(jobs) as pool:
-        of = {pool.submit(build, t): os.path.getsize(t[0]) for t in todo}
-        t0, left, whole = time.time(), sum(of.values()), sum(of.values())
-        for n, o in enumerate(as_completed(of), 1):
-            left -= of[o]; t = time.time() - t0
-            print("at %d of %d" % (n, len(todo)) + (", %d s left" % (t * left / (whole - left)) if t > 15 else ""), flush=True)
-    return [o.result() for o in of]
 
 
 def ours(d):
@@ -72,30 +65,32 @@ def write(d, what):
 
 if not repeat and (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
     shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
-    finish(out, build_all(ours(out)))
+    finish(out, compile_all(ours(out), build, jobs))
     write(out, stamp)
 else:
-    if made(part) != base: shutil.rmtree(part, ignore_errors=True)
+    if os.path.isdir(part) and made(part) != stamp: shutil.rmtree(part)
     os.makedirs(part + "/obj", exist_ok=True)
-    write(part, base)
+    write(part, stamp)
     if not os.path.exists(part + "/translated"):
         run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
         open(part + "/translated", "w").close()
     if not hasattr(cc, "TARGET"):  # the desktop's cross-build cannot execute iOS code
-        sys.path.insert(0, x86)
-        from tune import tune
         opt, jobs = tune(cc, part, base, BASE)
         BASE = [opt if f == "-O2" else f for f in BASE]
     game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
-    objs = build_all(game + ours(part))
+    objs = compile_all(game + ours(part), build, jobs)
     run(getattr(cc, "LD", [dev + "/usr/bin/ld.lld"]) + ["-r", "-o", part + "/base.o"] + objs[:len(game)])
     finish(part, objs[len(game):])
     os.remove(part + "/translated")
     for j in game: os.remove(j[0])
     for f in os.listdir(part):
         if f[0] == "x" and f.endswith(".h"): os.remove(part + "/" + f)          # what the calls carry (x86c.py)
-    write(part, stamp)
-    shutil.rmtree(out, ignore_errors=True)
-    os.replace(part, out)
+    if os.path.isdir(previous): shutil.rmtree(previous)
+    if os.path.isdir(out): os.replace(out, previous)
+    try: os.replace(part, out)
+    except OSError:
+        if os.path.isdir(previous): os.replace(previous, out)
+        raise
+    shutil.rmtree(previous, ignore_errors=True)
 shutil.rmtree(os.path.dirname(out) + "/mods", ignore_errors=True)          # mods that are programs: this translator makes them anew (mod.py)
 print("done", flush=True)

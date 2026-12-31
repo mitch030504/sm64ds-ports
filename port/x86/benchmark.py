@@ -149,16 +149,20 @@ def optimize(sample, current, vr, remaining):
             candidate = dict(best, **{key: scale})
             if not qualify(candidate, check(candidate)): break
     # Each new process has to load the level and warm up before the timed part.
+    scenarios = [21, 1, 9, 0, 374, 6]
     while verified and remaining() >= 61:
         cfg = verified.pop()
-        for scenario in (21, 1, 9, 0, 374, 6):
+        for scenario in scenarios:
             seconds = 30 if scenario == 6 else 2 if scenario in (0, 374) else 3
             if remaining() < (36 if scenario == 6 else 40): return None, hz
             if not passes(sample(scenario, cfg, seconds)): break
         else: return cfg, hz
+        if scenario != 6:  # Fail cheaply on the last bottleneck. Always finish with the long trial.
+            scenarios.remove(scenario)
+            scenarios.insert(0, scenario)
         if not verified and scenario in (0, 374) and remaining() > 68 and cfg['RenderScale'] > 1:
             simpler = dict(cfg, RenderScale=1, MinigameUpscale=0, MinigameHiRes=0)
-            if passes(sample(scenario, simpler, 3)): verified.append(simpler)
+            verified.append(simpler)
         if not verified and cfg.get('SmoothModels') and remaining() > 70:
             simpler = dict(lighter, FrameRate=cfg['FrameRate'])
             qualify(simpler, check(simpler))
@@ -249,11 +253,14 @@ def run(kit, game, vr, play, display=None):
             (folder / 'progress').write_text(label)
             raw = folder / 'sample.json'
             if raw.exists(): raw.unlink()
+            launched = time.monotonic()
             play(route(n, sec, cfg, folder), folder, min(left() + 5, sec + 22))
+            wall = time.monotonic() - launched
             if (folder / 'skip').exists(): raise InterruptedError()
             if not result['samples'] and (folder / 'legacy-3d').exists() and not (kit / 'port-video.json').exists():
                 old[key] = int((folder / 'legacy-3d').read_text())
             s = stats(read(raw), n, cfg)
+            s['launch_exit_s'] = max(0, wall - s['elapsed'] - s.get('warmup_s', 0))
             if (folder / 'thermal').exists(): s['thermal'] = int((folder / 'thermal').read_text())
             if s['elapsed'] < sec - .1: raise ValueError('Short sample')
             result['samples'].append(s)

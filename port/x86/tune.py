@@ -1,7 +1,28 @@
 """One local compiler trial per translation. Never change the game's ABI or FP flags."""
 import json, os, sys, tempfile, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from statistics import median
+
+
+def compile_all(todo, build, jobs):
+    # Submit only work that can start now. A failed compiler stops the queue, not its peers.
+    sizes = [os.path.getsize(t[0]) for t in todo]
+    total, done, start = sum(sizes), 0, time.monotonic()
+    objs = [None] * len(todo)
+    with ThreadPoolExecutor(jobs) as pool:
+        pending, sent = {}, 0
+        while pending or sent < len(todo):
+            while sent < len(todo) and len(pending) < jobs:
+                pending[pool.submit(build, todo[sent])] = sent
+                sent += 1
+            for future in wait(pending, return_when=FIRST_COMPLETED).done:
+                i = pending.pop(future)
+                objs[i] = future.result()
+                done += sizes[i]
+                t = time.monotonic() - start
+                eta = ", %d s left" % (t * (total - done) / done) if t > 15 and done else ""
+                print("at %d of %d%s" % (sent - len(pending), len(todo), eta), flush=True)
+    return objs
 
 
 def limit(jobs):
@@ -27,8 +48,8 @@ def peak():
     except (ImportError, AttributeError, OSError): return None
 
 
-def measure(cc, part, tmp, flags, jobs):
-    import ctypes
+def measure(cc, part, tmp, flags, jobs, budget=35):
+    import ctypes, itertools, shutil
     # Compile a real translated unit for cost and size. Time a standalone kernel
     # so no unresolved imports, game state, credentials or save data are needed.
     files = sorted(os.path.join(part, f) for f in os.listdir(part) if f.startswith('x') and f.endswith('.c'))
@@ -42,18 +63,35 @@ def measure(cc, part, tmp, flags, jobs):
     opts = [f for f in flags if f != '-O2'] + ['-I' + part, '-I' + cc.x86]
     runs = {'-O2': [], '-O3': []}
     speeds = {}
-    deadline = time.monotonic() + 35
+    deadline = time.monotonic() + budget
+    serial = itertools.count()
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0: raise TimeoutError('compiler trial')
+        return left
+
+    def unit():
+        # Zig caches by source path even when the object name changes.
+        if not hasattr(cc, 'zig'): return sample
+        return shutil.copyfile(sample, tmp + '/trial%d.c' % next(serial))
 
     def build(src, opt, dest):
-        if time.monotonic() >= deadline: raise TimeoutError('compiler trial')
-        cc.run(cc.clang + opts + [opt, '-c', src, '-o', dest])
+        cmd = cc.clang + opts + [opt, '-c', src, '-o', dest]
+        if hasattr(cc, 'library'):  # iOS calls Clang in-process
+            remaining()
+            cc.run(cmd)
+        else:
+            cc.run(cmd, timeout=remaining())
 
     def batch(n):
+        sources = [unit() for _ in range(n)]
         start = time.monotonic()
         with ThreadPoolExecutor(n) as pool:
-            list(pool.map(lambda i: build(sample, '-O2', tmp + '/%d.o' % i), range(n)))
+            list(pool.map(lambda i: build(sources[i], '-O2', tmp + '/%d.o' % i), range(n)))
         return n / (time.monotonic() - start)
 
+    if hasattr(cc, 'zig'): build(unit(), '-O2', tmp + '/warm.o')
     for n in sorted({1, max(1, jobs // 2), jobs}):
         speeds[n] = min(batch(n), batch(n))
     fastest = max(speeds, key=speeds.get)
@@ -67,22 +105,23 @@ def measure(cc, part, tmp, flags, jobs):
             lib = cc.open_probe(tmp + '/' + name)
         else:
             name = tmp + '/' + opt + '.so'
-            cc.link([obj], name)
+            cc.link([obj], name, timeout=remaining())
             lib = ctypes.CDLL(name)
         funcs[opt] = lib.tune_probe
         funcs[opt].restype = ctypes.c_uint
         funcs[opt](1)
     for i in range(3):
         for opt in list(runs)[::1 if i != 1 else -1]:
-            obj = tmp + '/sample.o'
+            obj, src = tmp + '/sample.o', unit()
             start = time.monotonic()
-            build(sample, opt, obj)
+            build(src, opt, obj)
             cost = time.monotonic() - start
             start = time.monotonic()
             result = funcs[opt](i + 2)
             runs[opt].append(dict(result=result, seconds=time.monotonic() - start, compile=cost,
                                   size=os.path.getsize(obj), peak_kib=peak()))
             print('profile %s at %d of 6' % (opt, sum(map(len, runs.values()))), flush=True)
+    remaining()
     return dict(opt=select(*runs.values()), jobs=fastest, profiles=runs, units_per_second=speeds)
 
 
@@ -117,6 +156,6 @@ if __name__ == '__main__':     # Steam Frame, alongside build-lib.sh
     clang = [os.getenv('CC', 'clang')]
     jobs = int(os.getenv('J', 6))
     run = subprocess.check_call
-    def link(objs, out): run(clang + ['-shared', *objs, '-o', out])
+    def link(objs, out, timeout): run(clang + ['-shared', *objs, '-o', out], timeout=timeout)
     flags = '-O2 -std=gnu11 -fPIC -fsemantic-interposition -fpatchable-function-entry=4 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -ftrapping-math -w'.split()
     print(*tune(sys.modules[__name__], sys.argv[1], sys.argv[2], flags))

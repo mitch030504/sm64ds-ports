@@ -4,6 +4,7 @@
 #include "cpu.h"
 #define WIN_AT 0xF8000000u           /* the stand-in addresses of Windows' functions start here (win.c) */
 extern int win_verbose;
+extern u64 win_row_wait;  /* benchmark only, 100 ns units plus one while measuring */
 extern void (*x86_trap)(Cpu *, u32);
 int x86_map(void);
 void x86_names(const char *path);
