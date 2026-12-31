@@ -7,5 +7,6 @@ S=2.32.10; [ -e SDL2-$S ] || { gh release download release-$S --repo libsdl-org/
 X=1.1.65; [ -e loader ] || { curl -fsS "https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$X/openxr_loader_for_android-$X.aar" -o loader.zip; echo "b81c1049f63302428fbf473d1b310de51c32b969  loader.zip" | sha1sum -c --quiet; unzip -qo loader.zip 'jni/arm64-v8a/*' -d loader; }
 mkdir -p ndk/lib ndk/rt; cp -r "$T/sysroot/usr/include" ndk/; cp -r "$l"/29/. ndk/lib/; cp "$l"/lib{c,m,dl,z,c++_static,c++abi}.a ndk/lib/
 rt=$(find "$T/lib/clang" -name libclang_rt.builtins-aarch64-android.a | head -1); cp "$rt" "$(dirname "$rt")/aarch64/libunwind.a" ndk/rt/
-{ cmake -S SDL2-$S -B sdl-build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DSDL_SHARED=OFF -DSDL_TEST=OFF -DCMAKE_BUILD_TYPE=Release && nice ninja -C sdl-build; } > sdl.log 2>&1; cp sdl-build/libSDL2.a ndk/lib/
-./net.sh; ./tools.sh > tools.log 2>&1; mkdir -p net10 dev; ./net10.sh net10/out > net10.log; ./licences.sh; ./dev.sh > dev.log; ./apk.sh
+{ cmake -S SDL2-$S -B sdl-build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DSDL_SHARED=OFF -DSDL_TEST=OFF -DCMAKE_BUILD_TYPE=Release && nice ninja -j"${J:-6}" -C sdl-build; } > sdl.log 2>&1; cp sdl-build/libSDL2.a ndk/lib/
+if [ -n "${NET_ARCHIVE:-}" ]; then mkdir -p net; tar xf "$NET_ARCHIVE" -C net; else ./net.sh; fi
+./tools.sh > tools.log 2>&1; ./dev.sh > dev.log 2>&1; ./licences.sh; ./apk.sh --built

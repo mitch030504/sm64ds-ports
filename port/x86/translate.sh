@@ -9,7 +9,7 @@ key=$(cat "$here"/{tune.py,probe.c,cpu.h,hooks.txt} "$kit/walk_window.exe" <("${
 trial=$(J=${J:-6} "${PYTHON:-python3}" "$here/tune.py" "$part" "$key" | tee "$part/profile.log" | tail -1)
 cat "$part/profile.log"
 read -r opt jobs <<< "$trial"
-rm -f "$part/walk_window"; J=$jobs "$here/build-lib.sh" "$part" "$opt"
+rm -f "$part/walk_window"; J=$jobs "$here/build-lib.sh" "$part" "$opt" walk_window
 [ -x "$part/walk_window" ] || exit 1
 if [ -d "$out" ]; then mv "$out" "$out.previous"; fi
 mv "$part" "$out"; rm -rf "$out.previous"

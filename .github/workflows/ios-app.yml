@@ -5,7 +5,7 @@ name: ios-app
 on:
   push:
     branches: [main]
-    paths: ['port/ios/**', 'port/android/native/**', 'port/x86/**', '.github/workflows/ios-app.yml']
+    paths: ['port/ios/**', 'port/android/native/**', 'port/android/tools/**', 'port/android/launcher/**', 'port/linux/build.sh', 'port/third_party/stb/**', 'port/x86/**', '!port/x86/quest/**', '!port/x86/ci/**', '.github/workflows/ios-app.yml']
   workflow_dispatch:
   workflow_call:                                            # a release: ports.yml
 

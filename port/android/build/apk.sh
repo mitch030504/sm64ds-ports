@@ -1,6 +1,7 @@
 #!/bin/bash
 # port/android/build/apk.sh: the app, packed and signed: sm64ds-$A.apk. The translated game is not in it; what makes it on the phone is (dev.sh). Signed with a key for tests, made here. For a release: VERSION=0.1.0 KEY=FILE.jks (its password in FILE.jks.pass); everybody's next version needs the same key
-set -e; . "$(dirname "$0")/env.sh"; B=$SDK/build-tools/36.1.0; J=$SDK/platforms/android-36/android.jar; h=$PORT/android; [ -e $A/assets/dev.tgz ] || "$h/build/dev.sh" > /dev/null; "$h/build/native.sh" > /dev/null
+set -e; . "$(dirname "$0")/env.sh"; B=$SDK/build-tools/36.1.0; J=$SDK/platforms/android-36/android.jar; h=$PORT/android; if [ ! -e "$A/assets/dev.tgz" ]; then "$h/build/dev.sh" > /dev/null
+elif [ "${1:-}" != --built ]; then "$h/build/native.sh" > /dev/null; fi
 [ -s $A/assets/LICENSES.txt ] || "$h/build/licences.sh" > /dev/null
 p=$A/pack; rm -rf $p; mkdir -p $p/{gen,cls,lib}; cp -r $A/lib $p/lib/$ABI; V=${VERSION:-0.0.1}
 "$B/aapt2" compile --dir $h/res -o $p/res.zip

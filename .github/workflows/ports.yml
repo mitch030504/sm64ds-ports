@@ -7,16 +7,14 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['**.md']
   pull_request:
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ports-${{ github.event.pull_request.head.sha || github.ref }}
+  group: ports-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 defaults:
@@ -32,9 +30,15 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
+      linux: ${{ steps.targets.outputs.linux }}
+      apps: ${{ steps.targets.outputs.apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, fetch-depth: 8}
+      - id: targets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/targets.py >> "$GITHUB_OUTPUT"
       - id: version
         name: The version, from the tag
         run: |
@@ -45,22 +49,41 @@ jobs:
             [ "$v" = "$(cat port/x86/launcher/version)" ] || { echo "::error::port/x86/launcher/version says $(cat port/x86/launcher/version)"; exit 1; }
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends glslc libsdl2-dev libvulkan-dev libcurl4-openssl-dev libssl-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libopenxr-dev squashfs-tools > /dev/null
+      - if: steps.targets.outputs.native == 'true'
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends glslc libsdl2-dev libvulkan-dev libcurl4-openssl-dev libssl-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libopenxr-dev squashfs-tools > /dev/null
+      - name: Install the translator test dependency
+        if: steps.targets.outputs.native == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          echo "capstone==5.0.9 --hash=sha256:273fd8d747d2e35c88f91450be51a603ecfaafb00d96d9f315dcb8689c86193e" > "$RUNNER_TEMP/need.txt"
+          "$RUNNER_TEMP/py/bin/pip" install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/need.txt"
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
       - name: Our C compiles and links for the headset, the phone and the desktop
-        run: J=4 port/x86/ci/check.sh "$RUNNER_TEMP/check"
+        if: steps.targets.outputs.native == 'true'
+        run: |
+          python3 -c 'import capstone'
+          J=4 port/x86/ci/check.sh "$RUNNER_TEMP/check"
+      - name: Build resumption, cancellation and process cleanup
+        run: |
+          python3 port/x86/ci/translation.py
+          python3 port/x86/ci/setup_test.py
       - name: Benchmark decisions and settings preservation
         run: python3 port/x86/ci/benchmark.py
       - name: Tests of the Android app
+        if: steps.targets.outputs.native == 'true'
         run: port/android/build/test.sh
       - name: The desktop's backup of saves
         run: python3 port/linux/saves.py --test
       - name: Steam Frame AppImage
+        if: steps.targets.outputs.frame == 'true'
         run: port/x86/launcher/make-appimage.sh "$RUNNER_TEMP/SM64DS-VR-aarch64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.targets.outputs.frame == 'true'
         with: {name: frame, path: '${{ runner.temp }}/SM64DS-VR-aarch64.AppImage', if-no-files-found: error, retention-days: 14}
 
   linux:
     needs: check
+    if: needs.check.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -80,19 +103,48 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: linux, path: '${{ runner.temp }}/out/SM64DS-linux-x86_64.AppImage', if-no-files-found: error, retention-days: 14}
 
-  android:
+  network-libs:
     needs: check
+    if: needs.check.outputs.apps != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: net
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: arm-net.tar
+          key: android-arm64-api29-ndk27.2.12479018-${{ hashFiles('port/android/build/net.sh', 'port/android/build/env.sh', '.github/workflows/ports.yml') }}
+      - name: Build the common Android and Quest libraries
+        if: steps.net.outputs.cache-hit != 'true'
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.2.12479018' > /dev/null
+          NDK="$ANDROID_HOME/ndk/27.2.12479018" port/android/build/net.sh
+          tar -cf arm-net.tar -C aarch64/net out/include out/lib c/COPYING o/LICENSE.txt
+      - if: steps.net.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: {path: arm-net.tar, key: '${{ steps.net.outputs.cache-primary-key }}'}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: arm-net, path: arm-net.tar, if-no-files-found: error, retention-days: 1}
+
+  android:
+    needs: [check, network-libs]
+    if: needs.check.outputs.apps != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        app: [android, quest]
+        app: ${{ fromJSON(needs.check.outputs.apps) }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      NET_ARCHIVE: ${{ github.workspace }}/arm-net.tar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: arm-net}
       - name: The NDK the app is made with
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.2.12479018' > /dev/null
@@ -141,7 +193,7 @@ jobs:
         with: {name: '${{ matrix.app }}', path: '*.apk', if-no-files-found: error, retention-days: 14}
 
   iphone:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ios-app.yml
     permissions: {contents: read, actions: read}
 

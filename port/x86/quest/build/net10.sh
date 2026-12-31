@@ -17,5 +17,8 @@ for n in SkiaSharp HarfBuzzSharp; do p=$(ls $c/${n,,}.nativeassets.android.*.nup
     case $i in *.aar) unzip -qop "$p" "$i" > $c/x/a.zip; unzip -qoj $c/x/a.zip "jni/arm64-v8a/lib$n.so" -d "$l";; *) unzip -qoj "$p" "$i" -d "$l";; esac; done
 unzip -qoj $c/avalonia.headless.12.1.3.nupkg 'lib/net10.0/Avalonia.Headless.dll' -d "$l"
 mkdir -p $c/av; unzip -qoj $c/avalonia.12.1.3.nupkg 'lib/net10.0/*.dll' -d $c/av; cp "$l/Avalonia.Headless.dll" $c/av/
-b=/var/tmp/claude-1000/quest-screen; mkdir -p $b; cp "$s"/quest/launcher/* $b/; (cd $b; DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA=$OLDPWD/$c/av AVALONIA_VERSION=12.1.3 nice dotnet build -c Release -v q --nologo -o $b/out Screen.csproj 2>&1 | grep -E "error|rror\(s\)" | sort -u | grep -v " 0 Error" || true); cp $b/out/Avalonia.X11.dll "$l/"
+b=$(mktemp -d "$PWD/$c/screen.XXXXXX"); trap 'rm -rf "$b"' EXIT
+cp "$s"/quest/launcher/* "$b/"
+(cd "$b"; DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA=$OLDPWD/$c/av AVALONIA_VERSION=12.1.3 nice dotnet build -nodeReuse:false -p:UseSharedCompilation=false -c Release -v q --nologo -o out Screen.csproj)
+cp "$b/out/Avalonia.X11.dll" "$l/"
 cp "$s"/launcher/hook.dll "$s"/launcher/hook.runtimeconfig.json "$l/"; ls -la "$l"

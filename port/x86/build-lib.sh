@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-lib.sh DIR [-O1|-O2|-O3]: compile the C in DIR (made by x86c.py): DIR/walk_window, the game, and DIR/test.so for difftest.py. S=-fsanitize=address: watch over the memory of the files that are not translated.
+# build-lib.sh DIR [-O1|-O2|-O3] [walk_window]: compile the C in DIR (made by x86c.py): DIR/walk_window, the game, and DIR/test.so for difftest.py. S=-fsanitize=address: watch over the memory of the files that are not translated.
 # It is the headset's; with P=phone the phone's, to try things on a PC: its screen is a picture in memory (SM64_HOST_SHOTS saves it, android/native/testaid.c).
 # P=linux is the desktop's: the same with a window (linux/window.c).
 # Needs clang, ninja, glslc, SDL2, Vulkan, curl, openssl, X11.
@@ -32,7 +32,7 @@ fi
   for s in cpu testlib win win_file win_ui win_net mods $clip; do echo "build obj/$s.o: c $here/$s.c"; echo " o = -O2 -g -Wall -Wextra -Wno-format-truncation $X $S"; done
   echo "build test.so: so$o obj/cpu.o obj/testlib.o"; echo "build walk_window: exe$o obj/cpu.o obj/win.o obj/win_file.o obj/win_ui.o obj/win_net.o obj/mods.o${clip:+ obj/clip.o}$h"; echo "default test.so walk_window"; } > build.ninja
 rm -f walk_window          # a build that fails leaves none, and the last line says so
-nice ninja -j "${J:-8}" 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\] [^ ]+$' | tail -60 | cut -c1-300 || true
+nice ninja -j "${J:-6}" "${@:3}" 2>&1 | sed -E '/^\[[0-9]+\/[0-9]+\] [^ ]+$/d' | tail -60 | cut -c1-300
 if [ "$P" = headset ]; then         # the launcher's screen in the headset, of the same parts; without it the launcher is a window as ever
   ${CC:-clang} -std=gnu11 -O2 -Wall -Wno-unused-parameter $H "$here/launcher/screen.c" obj/{xr,vr,vr_view,moves,gx_vk,keys}.o -o screen -lvulkan -lX11 -lXext -lXtst -lXdamage -lm -lpthread -ldl || rm -f screen
 fi

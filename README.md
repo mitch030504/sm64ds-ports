@@ -33,7 +33,7 @@ The test aims for 30 simulation steps a second and at least 98% of display refre
 
 **Retest** with *Run benchmark again* on the results screen. On Android and iOS, the **≡** menu can also schedule a graphics test or a rebuild with both tests. Reopen the app for a rebuild. On Linux and Steam Frame, pass `benchmark` or `benchmark-both` to the AppImage. On the headset use B to skip or keep, A to apply, the d-pad to turn pages, X to retest and Y to rebuild and retest. On Quest, you can also put a file named `benchmark.txt` containing `graphics` or `both` next to the cartridge dump in the app’s external files folder before opening it. The app removes the request once read. Retests start on the next Play after setup.
 
-Results stay in `compiler.json` and `benchmark.json` beside the translated game. Display counts use distinct frames submitted successfully to Vulkan or OpenXR. The display or headset compositor can repeat or discard a frame after submission. GPU time and thermal status depend on device support. Missing GPU times cannot qualify higher-than-native resolution. The thresholds are provisional pending longer tests on physical devices.
+Results stay in `compiler.json` and `benchmark.json` beside the translated game. For each graphics trial, `warmup_s` measures warmup before timing starts, `launch_exit_s` covers the remaining startup and shutdown time, and `row_wait_ms` totals the time spent waiting for rendering helpers during the timed run. Display counts use distinct frames submitted successfully to Vulkan or OpenXR. The display or headset compositor can repeat or discard a frame after submission. GPU time and thermal status depend on device support. Missing GPU times cannot qualify higher-than-native resolution. The thresholds are provisional pending longer tests on physical devices.
 
 ## On the Steam Frame
 
@@ -140,7 +140,7 @@ The flat game in a window or fullscreen, with Tango's launcher, settings and mod
 1. Download `SM64DS-linux-x86_64.AppImage` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases), allow it to be executed (right-click, Properties, Permissions) and open it.
 2. Choose your own European `.nds` file. It then gets Tango's release (100 MB) and prepares the game: about three minutes on a fast PC, longer on a slow one, once per version of the game.
 
-After that the same file opens the launcher straight away. In its settings, "make shortcuts" puts it in the menu and on the desktop. Nothing has to be installed, but the graphics driver needs Vulkan 1.1.
+Closing the setup window stops the build. Open the AppImage again to resume. After setup the same file opens the launcher straight away. In its settings, "make shortcuts" puts it in the menu and on the desktop. Nothing has to be installed, but the graphics driver needs Vulkan 1.1.
 Everything stands in `~/.local/share/sm64ds-ports` (about 500 MB, your saves in `kit/save`); delete that folder to remove it.
 
 For updates with **Gear Lever**, add the Linux or Steam Frame AppImage from a release that includes a matching `.zsync` file. Gear Lever detects the GitHub repository and includes prereleases when you check for updates. You only need to download the AppImage.
@@ -279,7 +279,7 @@ launcher. They start from the finished PC release instead.
 | `port/ios/` | the iPhone app: start page, touch, and the compiler and signing inside it |
 | `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
-Every push and pull request is checked and built by GitHub (`.github/workflows/ports.yml`): the files stand under the run on the [Actions page](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml), the apps signed with a key for tests, so they don't install over a released one.
+[GitHub Actions](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml) runs quick tests on pushes to main and on pull requests. The ports workflow builds packages affected by the changed files. Release tags and manual runs build all five ports. The iPhone app also has a separate workflow for changes on main. Android and Quest test builds use test keys and cannot install over a released app.
 `port/x86/ci/check.sh DIR` checks on your own PC in seconds that all C code compiles and links, without the game.
 
 `port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes a program of that on the device.
