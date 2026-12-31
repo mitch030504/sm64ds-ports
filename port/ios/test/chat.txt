@@ -1,0 +1,16 @@
+3000 key 76
+3500 key 78
+5000 down 1 chat
+5200 up 1 chat
+9000 close 0
+11000 down 2 chat
+11200 up 2 chat
+15000 close 0
+17000 down 3 dpad -.7 0
+17300 up 3 dpad
+21000 down 4 dpad 0 .7
+21300 up 4 dpad
+22000 down 5 dpad -.7 0
+22300 up 5 dpad
+23500 down 6 a
+23800 up 6 a

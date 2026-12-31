@@ -19,7 +19,8 @@ static Knob *const S = g_knob;                            // the stick
 @implementation Controls {
     int state, alpha, way; CGFloat speed; BOOL fixed, padUsed, shownInMenus, edit; Knob *chosen; CGPoint off;
     CGPoint stick, thumb;
-    __unsafe_unretained UITouch *look, *pen; CGPoint lookAt, penAt; NSTimeInterval lookSince; BOOL drags, pressed, rolls;
+    __unsafe_unretained UITouch *look, *pen; CGPoint lookAt, penAt; NSTimeInterval lookSince, asked; BOOL drags, pressed, rolls;
+    // asked: when the d-pad or the party button was last pressed. The panel it opens is steered with the same buttons, so they stay
     UIView *bar; UILabel *line; UIImpactFeedbackGenerator *tick;
 }
 - (instancetype)initWithFrame:(CGRect)f
@@ -88,7 +89,7 @@ static void keep(NSString *name, CGFloat v) { [NSUserDefaults.standardUserDefaul
     if (now == state) return;
     const BOOL was = self.level, wasPage = self.page;
     state = now;
-    if (was != self.level || wasPage != self.page) { shownInMenus = NO; [self letGo]; [self place]; }
+    if (was != self.level || wasPage != self.page) { shownInMenus = was && !self.page && CACurrentMediaTime() - asked < .7; [self letGo]; [self place]; }
     [self setNeedsDisplay];
 }
 - (void)tell
@@ -134,7 +135,7 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
     EACH(k) if (k->bit != STICK && [self there:k]) { const CGFloat f = far(p, k->x, k->y) / k->r; if (f < best && (k->bit != DPAD || f < 1.1)) { best = f; hit = k; } }
     if (hit) {
         if (hit->finger) return;
-        hit->finger = t; [tick impactOccurred]; if (hit->bit == DPAD) way = arm(p.x - hit->x, p.y - hit->y, hit->r);
+        hit->finger = t; [tick impactOccurred]; if (hit->bit == DPAD) { way = arm(p.x - hit->x, p.y - hit->y, hit->r); asked = CACurrentMediaTime(); }
         if (hit->bit <= RT) [self tell];
         [self setNeedsDisplay];
     } else if ([self there:S] && !S->finger && (self.level && !fixed ? p.x < z.width * .4 && p.y > z.height * .3 : far(p, S->x, S->y) < S->r * 1.4)) {
@@ -191,16 +192,17 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
         else if (t.timestamp - lookSince < 0.3) {         // a tap: the DS's touch screen
             [self mouse:p button:0 down:NO]; [self mouse:p button:1 down:YES];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ Controls *c = me; if (c && !c->pen) [c mouse:p button:1 down:NO]; });
+            if (state & 4) self.keyboard();
         }
     } else EACH(k) if (k->finger == t) {
         k->finger = nil;
-        if (k->bit == STICK) thumb = CGPointZero; else if (k->bit == MORE) [self more]; else if (k->bit == CHAT) app_tap('T'); else if (k->bit == PARTY) app_tap('O');
+        if (k->bit == STICK) thumb = CGPointZero; else if (k->bit == MORE) [self more]; else if (k->bit == CHAT) { if (state & 4) self.keyboard(); else app_tap('T'); } else if (k->bit == PARTY) { asked = CACurrentMediaTime(); app_tap('O'); }
         [self tell]; [self setNeedsDisplay];
     }
 }
 
 #if TARGET_OS_SIMULATOR
-// Documents/touch.txt instead of fingers, for tests: "MS down FINGER X Y" (in hundredths of the screen) or "MS down FINGER BUTTON [X Y]" (in its own radius from its middle), "MS move FINGER X Y", "MS up FINGER X Y", "MS key VK"
+// Documents/touch.txt instead of fingers, for tests: "MS down FINGER X Y" (in hundredths of the screen) or "MS down FINGER BUTTON [X Y]" (in its own radius from its middle), "MS move FINGER X Y", "MS up FINGER X Y", "MS key VK", "MS close 0" (the keyboard)
 - (void)script
 {
     [NSThread detachNewThreadWithBlock:^{                 // each waits for the one before, and the time between them stays: dispatch_after may be a tenth late, and a slow Mac stands still for seconds when the keyboard comes
@@ -212,6 +214,7 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
         if (ms > gone) { usleep((useconds_t)(ms - gone) * 1000); gone = ms; }
         dispatch_sync(dispatch_get_main_queue(), ^{
             if ([w isEqual:@"key"]) { app_tap(n); return; }
+            if ([w isEqual:@"close"]) { [UIApplication.sharedApplication sendAction:@selector(resignFirstResponder) to:nil from:nil forEvent:nil]; return; }     // the keyboard, as its own key does
             CGPoint p = CGPointMake(name.doubleValue / 100 * self.bounds.size.width, y / 100 * self.bounds.size.height);
             EACH(k) if ([name isEqual:@(k->id)]) p = CGPointMake(k->x + y * k->r, k->y + z * k->r);
             if (!all[@(n)]) all[@(n)] = [UITouch new];

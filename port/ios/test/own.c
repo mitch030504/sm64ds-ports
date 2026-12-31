@@ -77,13 +77,13 @@ enum { WIDE = 256, HIGH = 192 };
 static unsigned g_px[WIDE * HIGH];
 static void box(int x, int y, int w, int h, unsigned c) { for (int j = y < 0 ? 0 : y; j < y + h && j < HIGH; ++j) for (int i = x < 0 ? 0 : x; i < x + w && i < WIDE; ++i) g_px[j * WIDE + i] = c; }
 static int g_x, g_y, g_held, g_right, g_keys, g_letter, g_wheel, g_quit;
-/* what our layer asks the game (win_ui.c, PeekMessageA), under the names hooks.txt has: own.sh. The keys L, M, K and B change the answers: a level, a menu, something is to be written, the page for stick and A */
+/* what our layer asks the game (win_ui.c, PeekMessageA), under the names hooks.txt has: own.sh. The keys L, M, K and B change the answers: a level, a menu, something is to be written, the page for stick and A; N others play along, then T opens the chat, Escape and Return close it, and the d-pad's left opens and closes a panel */
 int at_players[4], at_menu_on;
-static int g_typing, g_page;
+static int g_typing, g_page, g_others, g_score;
 int at_lobby_open(void) { return 0; }
-int at_online_why(void) { return 0; }
+int at_online_why(void) { return g_others; }
 int at_pause_on(void) { return at_menu_on; }
-int at_score_open(void) { return 0; }
+int at_score_open(void) { return g_score; }
 int at_scene_id(void) { return g_page ? 4 : 0; }
 int at_chat_typing(void) { return g_typing; }
 int at_lobby_typing(void) { return 0; }
@@ -91,7 +91,7 @@ static LRESULT CALLBACK window(HWND w, UINT m, WPARAM a, LPARAM b)
 {
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP) { g_x = (short)LOWORD(b); g_y = (short)HIWORD(b); if (m != WM_MOUSEMOVE) g_held = m == WM_LBUTTONDOWN; }
     if (m == WM_RBUTTONDOWN || m == WM_RBUTTONUP) g_right = m == WM_RBUTTONDOWN;
-    if (m == WM_KEYDOWN) { ++g_keys; at_players[0] ^= a == 'L'; at_menu_on ^= a == 'M'; g_typing ^= a == 'K'; g_page ^= a == 'B'; }
+    if (m == WM_KEYDOWN) { ++g_keys; at_players[0] ^= a == 'L'; at_menu_on ^= a == 'M'; g_typing ^= a == 'K'; g_page ^= a == 'B'; g_others ^= a == 'N'; if (a == 'T') g_typing = 1; if (a == VK_ESCAPE || a == VK_RETURN) g_typing = 0; }
     if (m == WM_MOUSEWHEEL) g_wheel += (short)HIWORD(a) / 120;
     if (m == WM_CHAR) g_letter = (int)a;
     if (m == WM_DESTROY || m == WM_CLOSE) g_quit = 1;
@@ -115,6 +115,7 @@ void WINAPI start(void)
         MSG m; XINPUT_STATE s; RECT r;
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) g_quit = 1; TranslateMessage(&m); DispatchMessageA(&m); }
         const int pad = !XInputGetState(0, &s); GetClientRect(w, &r);
+        { static int left; const int is = pad && s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT; g_score ^= is && !left && g_others; left = is; }
         for (int i = 0; i < WIDE * HIGH; ++i) g_px[i] = 0x305080;
         box(t % WIDE, 0, 4, 8, 0xFFFFFF);
         box(20, 60, 60, 60, 0x203050); if (pad) box(46 + s.Gamepad.sThumbLX / 1200, 86 - s.Gamepad.sThumbLY / 1200, 8, 8, 0x80FF80);
@@ -123,12 +124,12 @@ void WINAPI start(void)
         StretchDIBits(dc, 0, 0, r.right, r.bottom, 0, 0, WIDE, HIGH, g_px, &bi, DIB_RGB_COLORS, SRCCOPY);
         for (int k = 0; k < 4; ++k) if (out && g_wave[k].dwFlags & WHDR_DONE) { waveOutWrite(out, &g_wave[k], sizeof g_wave[k]); ++g_played; }
         {                                                    /* save/log.txt: a line whenever something is heard. The test of the app reads it */
-            static int was[13]; static char all[60000]; static int n; int more = 0;
-            const int now[13] = {pad ? s.Gamepad.wButtons : -1, pad ? s.Gamepad.bLeftTrigger : 0, pad ? s.Gamepad.bRightTrigger : 0, pad ? s.Gamepad.sThumbLX : 0, pad ? s.Gamepad.sThumbLY : 0, g_x, g_y, g_held, g_right, g_keys, g_letter, at_players[0], g_wheel};
-            for (int k = 0; k < 13; ++k) { more |= now[k] != was[k]; was[k] = now[k]; }
+            static int was[15]; static char all[60000]; static int n; int more = 0;
+            const int now[15] = {pad ? s.Gamepad.wButtons : -1, pad ? s.Gamepad.bLeftTrigger : 0, pad ? s.Gamepad.bRightTrigger : 0, pad ? s.Gamepad.sThumbLX : 0, pad ? s.Gamepad.sThumbLY : 0, g_x, g_y, g_held, g_right, g_keys, g_letter, at_players[0], g_wheel, g_typing, g_score};
+            for (int k = 0; k < 15; ++k) { more |= now[k] != was[k]; was[k] = now[k]; }
             if (more && n < 59000) {
-                static const char *const name[13] = {"pad ", " lt ", " rt ", " lx ", " ly ", " x ", " y ", " held ", " right ", " keys ", " letter ", " level ", " wheel "};
-                g_said = 0; for (int k = 0; k < 13; ++k) { add(name[k]); number(now[k]); } add("\r\n");
+                static const char *const name[15] = {"pad ", " lt ", " rt ", " lx ", " ly ", " x ", " y ", " held ", " right ", " keys ", " letter ", " level ", " wheel ", " typing ", " panel "};
+                g_said = 0; for (int k = 0; k < 15; ++k) { add(name[k]); number(now[k]); } add("\r\n");
                 for (int k = 0; k < g_said; ++k) all[n++] = g_say[k];
                 DWORD wrote; const HANDLE f = CreateFileA("save\\log.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); WriteFile(f, all, (DWORD)n, &wrote, NULL); CloseHandle(f);
             }

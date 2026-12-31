@@ -30,3 +30,7 @@ cp "$d/save/now.txt" seen/again.txt; tail -40 "$d/last-game.log"
 set +x
 python3 "$here/check.py" "$d/save"; cat seen/{before,away,again}.txt
 n() { grep -o 'pictures [0-9]*' "seen/$1.txt" | cut -d' ' -f2; }; [ "$(n again)" -gt "$(n away)" ] || { echo "it does not go on after the background"; exit 1; }
+# ---- once more, now with others: the chat, the phone's keyboard, a panel
+xcrun simctl terminate "$id" $app; mkdir -p seen/first; cp "$d/save/"*.txt "$d/last-game.log" seen/first/; rm "$d/save/log.txt"; cp "$here/chat.txt" "$d/touch.txt"; xcrun simctl launch "$id" $app -dpad.on 0
+shot 3 2 chat; shot 4 .7 closed; for i in $(seq 60); do ! grep -q " panel 1" "$d/save/log.txt" || break; sleep .5; done; sleep 1; xcrun simctl io "$id" screenshot seen/party.png; sleep 9
+grep "keyboard" "$d/last-game.log"; python3 "$here/check.py" "$d/save" chat

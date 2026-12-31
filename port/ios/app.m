@@ -48,7 +48,7 @@ static BOOL presses(NSSet<UIPress *> *all, int down)
 static Screen *shown;
 int app_play(const char *v) { return [shown play:v]; }
 void app_say(NSString *s) { [shown fail:s]; }
-@implementation Screen { Metal *metal; Typing *typing; Controls *controls; UILabel *text; CADisplayLink *beat; BOOL wrote; CGFloat board, low; int w, h, hz; void *game; NSString *here, *made; CAMetalLayer *layer; }
+@implementation Screen { Metal *metal; Typing *typing; Controls *controls; UILabel *text; CADisplayLink *beat; enum { NOT, ASKS, THERE, CLOSED } writes; int asks; CGFloat board, low; int w, h, hz; void *game; NSString *here, *made; CAMetalLayer *layer; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
@@ -183,18 +183,32 @@ static void said(const char *all, size_t n, char **argv, int *argc)
             if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) [self away:YES];
         });
         const int r = ((int (*)(int, char **))dlsym(game, "main"))(argc, argv);
-        dispatch_sync(dispatch_get_main_queue(), ^{ [self->controls letGo]; g_on = NO; [self->beat invalidate]; self->beat = nil; self->controls.hidden = YES; [self->typing resignFirstResponder]; self->wrote = NO; });
+        dispatch_sync(dispatch_get_main_queue(), ^{ [self->controls letGo]; g_on = NO; [self->beat invalidate]; self->beat = nil; self->controls.hidden = YES; self->writes = NOT; [self->typing resignFirstResponder]; });
         for (int i = 1; i < argc; ++i) free(argv[i]);
         next = [NSData dataWithContentsOfFile:again]; unlink(again.fileSystemRepresentation);
         fprintf(stderr, "[app] the game ended: %d%s\n", r, next ? ", and starts again" : ""); fflush(stderr);
         if (!next) return r;
     }
 }
+// the keyboard while the game waits for something to be written. iOS may refuse it at first: asked for again, for some seconds
+- (void)write:(BOOL)on level:(BOOL)level
+{
+    if (!on) { if (writes != NOT) { writes = NOT; [typing resignFirstResponder]; } return; }
+    if (writes == NOT) { writes = ASKS; asks = 0; }
+    if (typing.isFirstResponder) writes = THERE;
+    else if (writes == THERE) {                           // the player closed it: the chat goes too. Later, for a chat just sent closes both. Elsewhere the next tap brings it back
+        writes = CLOSED;
+        if (level) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (self->writes == CLOSED) app_tap(0x1B); });
+    } else if (writes == ASKS && asks < 150 && asks++ % 15 == 0) {
+        UIWindow *const o = self.view.window; if (!o.isKeyWindow) [o makeKeyWindow];
+        const BOOL got = [typing becomeFirstResponder]; fprintf(stderr, "[app] the keyboard %s, asked %d\n", got ? "comes" : "does not come", asks);
+    }
+}
 - (void)step
 {
     const int s = g_game.state();
     [controls step:s];
-    if ((s & 4) != 0 != wrote) { wrote = !wrote; if (wrote) [typing becomeFirstResponder]; else [typing resignFirstResponder]; }
+    [self write:(s & 4) != 0 level:(s & 3) == 1];
     // the picture goes up, for the keyboard not to hide what is written: where the finger last was, in a level the chat at the bottom
     const CGFloat high = self.view.bounds.size.height;
     low = s & 4 ? (s & 3) == 1 ? high : controls.lastTouch + 40 : 0;

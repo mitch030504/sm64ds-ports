@@ -31,7 +31,7 @@ static void event(uint32_t message, uint32_t w, uint32_t l)      // from the mai
 }
 @interface Panel : UIView <UIKeyInput>
 @end
-@implementation Panel { CADisplayLink *beat; id<MTLCommandQueue> queue; uint32_t seen, *turned; BOOL again; NSMutableArray *fingers; CGFloat board; }
+@implementation Panel { CADisplayLink *beat; id<MTLCommandQueue> queue; uint32_t seen, *turned; BOOL again, was, closed; NSMutableArray *fingers; CGFloat board; }
 @synthesize autocorrectionType, spellCheckingType, autocapitalizationType, keyboardAppearance;
 + (Class)layerClass { return CAMetalLayer.class; }
 - (instancetype)initWithFrame:(CGRect)r
@@ -45,13 +45,16 @@ static void event(uint32_t message, uint32_t w, uint32_t l)      // from the mai
     beat = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)]; [beat addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     return self;
 }
-- (void)rest:(BOOL)on { beat.paused = self.hidden = on; again = YES; if (on) [self resignFirstResponder]; }
+- (void)rest:(BOOL)on { beat.paused = self.hidden = on; again = YES; was = NO; if (on) [self resignFirstResponder]; }
 - (void)away:(BOOL)on { beat.paused = on; }
 - (void)step
 {
     atomic_fetch_add(&g_link->looks, 1);
     const uint32_t text = atomic_load(&g_link->text);
-    if (!text != !self.isFirstResponder) { if (text) [self becomeFirstResponder]; else [self resignFirstResponder]; }
+    if (!text) { closed = NO; if (self.isFirstResponder) [self resignFirstResponder]; }
+    else if (was && !self.isFirstResponder) closed = YES;           // by the player: it stays away until the same field is tapped once more
+    else if (!closed && !self.isFirstResponder) [self becomeFirstResponder];
+    was = self.isFirstResponder;
     // the picture goes up, for the keyboard not to hide what is written
     const CGRect p = self.place; const CGFloat up = text ? MAX(0, MIN(board, p.origin.y + (text + 60.) * p.size.height / LINK_H - (self.bounds.size.height - board))) : 0;
     if (-self.transform.ty != up) self.transform = CGAffineTransformMakeTranslation(0, -up);
@@ -74,6 +77,7 @@ static void event(uint32_t message, uint32_t w, uint32_t l)      // from the mai
         const CGPoint at = [t locationInView:self]; const CGFloat x = (at.x - p.origin.x) * LINK_W / p.size.width, y = (at.y - p.origin.y) * LINK_H / p.size.height;
         event(LINK_TOUCH, (uint32_t)i | what << 8, (uint32_t)MAX(0, MIN(LINK_W - 1, x)) | (uint32_t)MAX(0, MIN(LINK_H - 1, y)) << 16);
         if (what >= 2) fingers[i] = NSNull.null;
+        if (what == 2 && fabs(y - atomic_load(&g_link->text)) < 40) closed = NO;
     }
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self send:t what:0]; }

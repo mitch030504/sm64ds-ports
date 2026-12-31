@@ -94,7 +94,9 @@ final class Controls extends View {
     @Override public WindowInsets onApplyWindowInsets(WindowInsets i) {
         if (Build.VERSION.SDK_INT >= 30) { Insets c = i.getInsets(WindowInsets.Type.displayCutout()); left = c.left; top = c.top; right = c.right; bottom = c.bottom; }
         else if (i.getDisplayCutout() != null) { left = i.getDisplayCutout().getSafeInsetLeft(); top = i.getDisplayCutout().getSafeInsetTop(); right = i.getDisplayCutout().getSafeInsetRight(); bottom = i.getDisplayCutout().getSafeInsetBottom(); }
+        int had = board;
         board = Build.VERSION.SDK_INT >= 30 ? i.getInsets(WindowInsets.Type.ime()).bottom : 0;
+        if (had > 0 && board == 0) postDelayed(() -> { if (board == 0 && writing() && level()) Game.tap(0x1B); }, 200);          // the player closed the keyboard: the chat goes too. Later, for a chat just sent closes both
         place();
         return super.onApplyWindowInsets(i);
     }
@@ -124,13 +126,14 @@ final class Controls extends View {
         return low == 0 ? 0 : Math.max(0, Math.min(board, low - (getHeight() - board)));
     }
     private float low;
-    private long penSince;
+    private long penSince, asked;                                // asked: when the d-pad or the party button was last pressed. The panel it opens is steered with the same buttons, so they stay
 
     // ---- what is there now
     private boolean level() { return (state & 3) == 1; }
     /** The choice of a star: it hears the stick and A only, not a tap. */
     private boolean page() { return (state & 33) == 32; }
     private boolean online() { return (state & 8) != 0; }
+    private boolean writing() { return (state & 4) != 0; }
     private boolean there(Knob k) {
         if (edit) return true;
         if (k.bit == MORE) return !padUsed;                       // a gamepad opens it by holding Back
@@ -152,7 +155,7 @@ final class Controls extends View {
         if (now != state) {
             boolean was = level(), wasPage = page();
             state = now;
-            if (was != level() || wasPage != page()) { shownInMenus = false; letGo(); place(); }
+            if (was != level() || wasPage != page()) { shownInMenus = was && !page() && android.os.SystemClock.uptimeMillis() - asked < 700; letGo(); place(); }
             invalidate();
         }
     }
@@ -197,7 +200,7 @@ final class Controls extends View {
         if (hit != null) {
             if (hit.finger >= 0) return;
             hit.finger = id;
-            if (hit.bit == DPAD) way = arm(x - hit.x, y - hit.y, hit.r);
+            if (hit.bit == DPAD) { way = arm(x - hit.x, y - hit.y, hit.r); asked = android.os.SystemClock.uptimeMillis(); }
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             if (hit.bit <= RT) tell();
             invalidate();
@@ -260,7 +263,7 @@ final class Controls extends View {
             pen = -1;
             if (!pressed && !rolls) App.mouse((int) penX, (int) penY, 1, true);
             if (!rolls) App.mouse(-1, -1, 1, false);
-            if (!rolls && (state & 4) != 0) postDelayed(() -> { if ((state & 4) != 0) game.keyboard(); }, 400);       // still to be written after this tap: the keyboard comes back, if the player had closed it
+            if (!rolls && writing()) postDelayed(() -> { if (writing()) game.keyboard(); }, 400);       // still to be written after this tap: the keyboard comes back, if the player had closed it
         }
         else if (id == look) {
             look = -1;
@@ -268,13 +271,14 @@ final class Controls extends View {
             else if (System.currentTimeMillis() - lookSince < 300) {      // a tap: the DS's touch screen
                 App.mouse((int) x, (int) y, 0, false); App.mouse((int) x, (int) y, 1, true);
                 postDelayed(() -> { if (pen < 0) App.mouse((int) x, (int) y, 1, false); }, 80);
+                if (writing()) game.keyboard();
             }
         } else for (Knob k : knobs) if (k.finger == id) {
             k.finger = -1;
             if (k.bit == STICK) thumbX = thumbY = 0;
             else if (k.bit == MORE) more();
-            else if (k.bit == CHAT) Game.tap('T');
-            else if (k.bit == PARTY) Game.tap('O');
+            else if (k.bit == CHAT) { if (writing()) game.keyboard(); else Game.tap('T'); }
+            else if (k.bit == PARTY) { asked = android.os.SystemClock.uptimeMillis(); Game.tap('O'); }
             tell();
             invalidate();
         }
