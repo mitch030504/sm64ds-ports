@@ -63,8 +63,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.0.tar.gz | tar xz
-cd sm64ds-ports-0.7.0
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.1.tar.gz | tar xz
+cd sm64ds-ports-0.7.1
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
