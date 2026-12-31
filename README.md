@@ -143,6 +143,8 @@ The flat game in a window or fullscreen, with Tango's launcher, settings and mod
 After that the same file opens the launcher straight away. In its settings, "make shortcuts" puts it in the menu and on the desktop. Nothing has to be installed, but the graphics driver needs Vulkan 1.1.
 Everything stands in `~/.local/share/sm64ds-ports` (about 500 MB, your saves in `kit/save`); delete that folder to remove it.
 
+For updates with **Gear Lever**, add the Linux or Steam Frame AppImage from a release that includes a matching `.zsync` file. Gear Lever detects the GitHub repository and includes prereleases when you check for updates. You only need to download the AppImage.
+
 To move or keep your saves, use "back up or restore saves" in the launcher's settings: a backup is one .zip, which the Android version takes too, and a restore can be undone. It also takes a .zip of the Windows version's `save` folder, or just its `sm64ds.sav`. Progress in Adventure Online is not in it; Tango's server keeps it.
 
 - Pictures are shown in step with the monitor, up to 240 different ones a second

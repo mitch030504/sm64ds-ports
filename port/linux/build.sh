@@ -1,6 +1,6 @@
 #!/bin/bash
 # port/linux/build.sh OUT [VERSION]: the game's Linux AppImage out of this repository, in the folder OUT: OUT/dev is what it brings along, OUT/dl the downloads (kept). Nothing of Tango's or the game's is in it: start.py gets that on the player's computer.
-# Any x86_64 Linux with python3, glslc, cmake, ninja, make. About five minutes the first time, then seconds. What it makes runs from glibc 2.27 on.
+# Any x86_64 Linux with python3, glslc, cmake, ninja, make, binutils. About five minutes the first time, then seconds. What it makes runs from glibc 2.27 on.
 set -euo pipefail
 port=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; O=$(cd "$1" && pwd); version=${2:-0.0.0}; D=$O/dl d=$O/dev; mkdir -p "$D"
 export ZIG_GLOBAL_CACHE_DIR=$O/zc ZIG_LOCAL_CACHE_DIR=$O/zc

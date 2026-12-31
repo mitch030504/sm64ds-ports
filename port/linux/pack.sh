@@ -12,4 +12,5 @@ rm -rf "$a"; mkdir "$a"; cp -rl "$O/dev" "$a/dev"; cp "$port/x86/launcher/icon.s
 printf '%s\n' '#!/bin/sh' 'exec "$APPDIR/dev/python/bin/python3" -I "$APPDIR/dev/src/port/linux/start.py" "$@"' > "$a/AppRun"; chmod +x "$a/AppRun"
 printf '%s\n' '[Desktop Entry]' Type=Application 'Name=Super Mario 64 DS' 'Comment=The unofficial Linux version of the PC port' Exec=AppRun Icon=sm64ds-ports 'Categories=Game;' StartupWMClass=sm64ds-ports "X-AppImage-Version=$version" > "$a/sm64ds-ports.desktop"
 "$q" "$a" "$O/fs" -root-owned -noappend -comp zstd -Xcompression-level 19 -b 1M -quiet -no-progress > /dev/null
-cat "$D/runtime" "$O/fs" > "$out"; rm -rf "$O/fs" "$a"; chmod +x "$out"; ls -la "$out"
+"$port/linux/appimage.sh" "$D/runtime" "$O/fs" "$out" "${out##*/}"
+rm -rf "$O/fs" "$a"

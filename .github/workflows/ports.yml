@@ -1,5 +1,5 @@
 # The Steam Frame, Quest, Android, Linux and iPhone versions (the last one is built by ios-app.yml): does our code compile, do the tests pass, and the files to install (as artifacts of each run).
-# A tag v0.4.0 makes a draft release with all five, the apps signed with their release keys: look at it, write what is new, and publish it by hand. port/x86/launcher/version must say the same.
+# A tag v0.4.0 makes a draft release with all five builds and two .zsync files. Review it, write what is new and publish it by hand. port/x86/launcher/version must say the same.
 # Nothing of the game or of Tango's release is fetched, made or uploaded: the versions get those on the player's device.
 name: ports
 
@@ -153,7 +153,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {path: files, pattern: '{frame,linux,android,quest,iphone}', merge-multiple: true}
+      - name: Update files for Gear Lever
+        working-directory: files
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends zsync
+          for image in SM64DS-linux-x86_64.AppImage SM64DS-VR-aarch64.AppImage; do
+            zsyncmake -u "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$image" "$image"
+          done
       - name: A draft, for a person to look at and publish
         run: |
-          ls -l files; f=(files/*); [ ${#f[@]} = 5 ]
+          ls -l files; f=(files/*); [ ${#f[@]} = 7 ]
           gh release create "$GITHUB_REF_NAME" "${f[@]}" -R "$GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "v${{ needs.check.outputs.version }}" --notes "Built by GitHub from $GITHUB_SHA. Write here what is new."
