@@ -30,7 +30,8 @@ def tool(say, what, name, *args):
     last = []
     for l in p.stdout:
         w = l.replace(",", " ").split()                                    # translate.py may add ", N s left"
-        if len(w) >= 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
+        if len(w) == 6 and w[0] == "profile": say("Testing compiler " + w[1], int(w[3]), int(w[5]))
+        elif len(w) >= 4 and w[0] == "at" and w[2] == "of": say(what, int(w[1]), int(w[3]))
         else: last = (last + [l])[-40:]
     if p.wait() not in (0, 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
     return p.returncode
@@ -99,7 +100,7 @@ def has_rom():
 def ready():
     """nothing to do, as nearly always"""
     try: return has_rom() and read(launcher + "/made") == read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe") and \
-            read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe") + "\n" + read(dev + "/game.id").strip()
+            not os.path.exists(game + "/benchmark-both") and read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe") + "\n" + read(dev + "/game.id").strip()
     except OSError: return False
 
 
@@ -192,12 +193,25 @@ def play():
     env.update(SM64DS_DEV=dev, LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
     if certs: env.setdefault("CURL_CA_BUNDLE", certs)
     log = os.open(root + "/last-game.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(log, 2)
+    if len(sys.argv) == 2 and not os.getenv("SM64DS_LEVEL"):
+        sys.path.insert(0, dev + "/src/port/x86")
+        try:
+            import benchmark
+            os.environ["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH"]
+            benchmark.launch("linux", kit, game, game + "/walk_window")
+        except Exception as e: print("Benchmark unavailable:", e, file=sys.stderr)
     os.chdir(kit); os.execve(game + "/walk_window", [game + "/walk_window", game, kit], env)
 
 
 def main(args):
     os.umask(0o077)                                                        # the launcher's sign-in is for this user only
     os.makedirs(root, exist_ok=True)
+    if args in (["benchmark"], ["benchmark-both"]):
+        if os.path.isdir(game):
+            if args[0] == "benchmark-both": open(game + "/benchmark-both", "w").close()
+            try: os.unlink(game + "/benchmark.json")
+            except FileNotFoundError: pass
+        args = []
     if args[:1] == ["play"]: play()
     if args[:1] == ["shortcuts"]: shortcuts(); return 0
     if args[:1] == ["saves"]:

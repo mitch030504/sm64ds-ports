@@ -177,10 +177,28 @@ internal static class StartupHook
         foreach (var t in md.TypeDefinitions.Select(md.GetTypeDefinition))
             foreach (var m in t.GetMethods().Select(md.GetMethodDefinition))
             {
-                if (m.RelativeVirtualAddress == 0 || md.GetString(m.Name) is var name && !open.Contains(md.GetString(t.Name) + "." + name) && name != "ApplyZipTo") continue;
+                if (m.RelativeVirtualAddress == 0 || md.GetString(m.Name) is var name && !open.Contains(md.GetString(t.Name) + "." + name) && name != "ApplyZipTo" && name != "HoldLauncherDefaults") continue;
                 var s = pe.PEHeaders.SectionHeaders[pe.PEHeaders.GetContainingSectionIndex(m.RelativeVirtualAddress)];
                 var at = m.RelativeVirtualAddress - s.VirtualAddress + s.PointerToRawData;
                 var size = pe.GetMethodBody(m.RelativeVirtualAddress).Size;
+                if (name == "HoldLauncherDefaults")
+                {
+                    // Keep the player's SmoothMotion choice across launcher restarts.
+                    foreach (var h in t.GetMethods())
+                    {
+                        var prop = md.GetString(md.GetMethodDefinition(h).Name);
+                        if (prop != "get_SmoothMotion" && prop != "set_SmoothMotion") continue;
+                        var getter = prop == "get_SmoothMotion";
+                        var code = getter ? new byte[] { 2, 0x28 } : new byte[] { 2, 0x17, 0x28 };
+                        var pattern = code.Concat(BitConverter.GetBytes(MetadataTokens.GetToken(h))).ToArray();
+                        var body = bytes.AsSpan(at, size);
+                        var pos = body.IndexOf(pattern);
+                        if (pos < 0) continue;
+                        body.Slice(pos, pattern.Length).Clear();
+                        if (getter) body[pos] = 0x17;
+                    }
+                    continue;
+                }
                 if (name == "ApplyZipTo")
                 {
                     for (var i = at; i + 4 <= at + size; i++)

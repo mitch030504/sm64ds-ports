@@ -11,6 +11,7 @@ extern struct Calls {
 } g_game;
 extern BOOL g_on;
 NSString *setup_home(void);                              /* setup.m: where kit/ and game/ are, made on this device */
+void setup_benchmark(NSString *kit);
 void *setup_game(UIViewController *on); BOOL setup_fresh(NSString *here); void setup_url(NSURL *u);
 void signin_page(NSURL *u, UIViewController *on);       /* signin.m: a page the launcher opens */
 BOOL launch_there(void); void launch_start(UIViewController *on, NSString *kit); void launch_rest(BOOL on);       /* launch.m: Tango's launcher */

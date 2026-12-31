@@ -175,6 +175,7 @@ void win_files_close(void) { for (int k = 0; k < 2048; ++k) if (g_file[k]) { if 
 static int discord(const char *pipe)
 {
     static const char *const in[] = {"", "app/com.discordapp.Discord/", ".flatpak/com.discordapp.Discord/xdg-run/", "app/dev.vencord.Vesktop/", ".flatpak/dev.vencord.Vesktop/xdg-run/", "snap.discord/"};
+    if (getenv("SM64DS_BENCH")) return -1;
     const char *at = getenv("X86_DISCORD"); if (!at) at = getenv("X86_NET_TO") ? NULL : getenv("XDG_RUNTIME_DIR");
     for (size_t k = 0; at && !strchr(pipe, '/') && k < sizeof in / sizeof *in; ++k) {
         struct sockaddr_un to = {.sun_family = AF_UNIX};
@@ -420,6 +421,7 @@ W(CreateProcessA, 10)
     const ssize_t r = readlink("/proc/self/exe", g_self, sizeof g_self - 1); if (r < 0) return host_error();
     g_self[r] = 0;
 #endif
+    if (getenv("SM64DS_BENCH")) return win_error(5);
     if (!getenv("X86_DIR")) { fprintf(stderr, "[win] X86_DIR is not set: can't start again\n"); return win_error(2); }
     g_next[n++] = g_self; g_next[n++] = getenv("X86_DIR"); g_next[n++] = win_dir;
     for (int first = 1; *l; first = 0) {

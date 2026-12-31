@@ -111,7 +111,7 @@ static void one(const SDL_Event *e)
         case SDL_WINDOWEVENT_SIZE_CHANGED: size_now(); break;
         case SDL_WINDOWEVENT_DISPLAY_CHANGED: case SDL_WINDOWEVENT_MOVED: screen_now(); break;
         case SDL_WINDOWEVENT_FOCUS_GAINED: host_away(0); break;
-        case SDL_WINDOWEVENT_FOCUS_LOST: host_away(1); break;
+        case SDL_WINDOWEVENT_FOCUS_LOST: if (!getenv("SM64DS_BENCH")) host_away(1); break;
         }
         break;
     case SDL_KEYDOWN: case SDL_KEYUP: {

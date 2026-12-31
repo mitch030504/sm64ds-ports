@@ -15,7 +15,8 @@ def made(d):
 exe = os.stat(kit + "/walk_window.exe")
 base = "%s %d %d" % (open(dev + "/base.id").read().strip(), exe.st_size, exe.st_mtime_ns)
 stamp = base + "\n" + open(dev + "/game.id").read().strip()
-if made(out) == stamp: sys.exit()
+repeat = os.path.isfile(out + "/benchmark-both")
+if not repeat and made(out) == stamp: sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
@@ -69,7 +70,7 @@ def write(d, what):
     os.replace(d + "/made.new", d + "/made")
 
 
-if (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
+if not repeat and (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
     shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
     finish(out, build_all(ours(out)))
     write(out, stamp)
@@ -80,6 +81,11 @@ else:
     if not os.path.exists(part + "/translated"):
         run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
         open(part + "/translated", "w").close()
+    if not hasattr(cc, "TARGET"):  # the desktop's cross-build cannot execute iOS code
+        sys.path.insert(0, x86)
+        from tune import tune
+        opt, jobs = tune(cc, part, base, BASE)
+        BASE = [opt if f == "-O2" else f for f in BASE]
     game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
     objs = build_all(game + ours(part))
     run(getattr(cc, "LD", [dev + "/usr/bin/ld.lld"]) + ["-r", "-o", part + "/base.o"] + objs[:len(game)])

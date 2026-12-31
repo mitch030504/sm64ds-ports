@@ -169,23 +169,35 @@ void gx_buffer_free(GxBuffer *b)
     memset(b, 0, sizeof *b);
 }
 
-int gx_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags u, VkImageAspectFlags a)
+static int try_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags u, VkImageAspectFlags a)
 {
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = f, .extent = {w, h, 1},
                             .mipLevels = mips, .arrayLayers = 1, .samples = s, .usage = u};
     VkMemoryRequirements r;
     memset(i, 0, sizeof *i);
-    VK(vkCreateImage(g_vk.dev, &ci, NULL, &i->img));
+    if (vkCreateImage(g_vk.dev, &ci, NULL, &i->img) != VK_SUCCESS) goto failed;
     vkGetImageMemoryRequirements(g_vk.dev, i->img, &r);
     /* a depth or multisample picture that never leaves the chip's own fast memory takes no other where that kind is there */
     const VkMemoryPropertyFlags kind = u & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT ? VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size, .memoryTypeIndex = mem_type(r.memoryTypeBits, kind)};
-    VK(vkAllocateMemory(g_vk.dev, &ai, NULL, &i->mem));
-    VK(vkBindImageMemory(g_vk.dev, i->img, i->mem, 0));
+    if (vkAllocateMemory(g_vk.dev, &ai, NULL, &i->mem) != VK_SUCCESS) goto failed;
+    if (vkBindImageMemory(g_vk.dev, i->img, i->mem, 0) != VK_SUCCESS) goto failed;
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = i->img, .format = f,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                 .subresourceRange = {a, 0, mips, 0, 1}};
-    VK(vkCreateImageView(g_vk.dev, &vi, NULL, &i->view)); live((struct Live){i->mem, VK_NULL_HANDLE, i->img, i->view});
+    if (vkCreateImageView(g_vk.dev, &vi, NULL, &i->view) != VK_SUCCESS) goto failed;
+    live((struct Live){i->mem, VK_NULL_HANDLE, i->img, i->view});
+    return 1;
+failed:
+    if (i->img) vkDestroyImage(g_vk.dev, i->img, NULL);
+    if (i->mem) vkFreeMemory(g_vk.dev, i->mem, NULL);
+    memset(i, 0, sizeof *i);
+    return 0;
+}
+
+int gx_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags u, VkImageAspectFlags a)
+{
+    if (!try_image(i, w, h, mips, f, s, u, a)) host_fatal("Cannot allocate %ux%u Vulkan image", w, h);
     return 1;
 }
 
@@ -354,21 +366,31 @@ static VkRenderPass pass_make(int soft)
     return p;
 }
 
-void gx_target(GxTarget *t, uint32_t w, uint32_t h, int soft)
+static void release_target(GxTarget *t)
+{
+    if (t->fb) vkDestroyFramebuffer(g_vk.dev, t->fb, NULL);
+    gx_image_free(&t->picture); gx_image_free(&t->soft); gx_image_free(&t->depth);
+    t->fb = VK_NULL_HANDLE;
+}
+
+int gx_target(GxTarget *t, uint32_t w, uint32_t h, int soft)
 {
     const VkSampleCountFlagBits n = soft ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
-    if (t->fb && t->w == w && t->h == h && t->samples == n) return;
-    if (t->fb) vkDestroyFramebuffer(g_vk.dev, t->fb, NULL);
-    gx_image_free(&t->picture);
-    gx_image_free(&t->soft);
-    gx_image_free(&t->depth);
+    if (t->fb && t->w == w && t->h == h && t->samples == n) return 1;
+    release_target(t);
     t->w = w; t->h = h; t->samples = n;
-    gx_image(&t->picture, w, h, 1, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    if (soft) gx_image(&t->soft, w, h, 1, VK_FORMAT_B8G8R8A8_UNORM, n, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    gx_image(&t->depth, w, h, 1, g_depth, n, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    if (!try_image(&t->picture, w, h, 1, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT) ||
+        (soft && !try_image(&t->soft, w, h, 1, VK_FORMAT_B8G8R8A8_UNORM, n, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) ||
+        !try_image(&t->depth, w, h, 1, g_depth, n, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+        release_target(t);
+        return 0;
+    }
     const VkImageView v[3] = {t->picture.view, t->depth.view, t->soft.view};
     const VkFramebufferCreateInfo fi = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = g_pass[soft != 0], .attachmentCount = soft ? 3 : 2, .pAttachments = v, .width = w, .height = h, .layers = 1};
-    VK(vkCreateFramebuffer(g_vk.dev, &fi, NULL, &t->fb));
+    if (vkCreateFramebuffer(g_vk.dev, &fi, NULL, &t->fb) == VK_SUCCESS) return 1;
+    t->fb = VK_NULL_HANDLE;
+    release_target(t);
+    return 0;
 }
 
 static Tex *tex_make(uint32_t id, const uint32_t *px, uint32_t w, uint32_t h);
@@ -971,7 +993,7 @@ const uint32_t *gx_scene_read(GxScene *s, int *w, int *h)
     static GxTarget t;
     *w = s->w;
     *h = s->h;
-    gx_target(&t, (uint32_t)s->w, (uint32_t)s->h, 0);
+    if (!gx_target(&t, (uint32_t)s->w, (uint32_t)s->h, 0)) host_fatal("Cannot allocate GPU readback target");
     now_begin();
     gx_scene_draw(s, g_cb, &t);
     back_copy(t.picture.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, t.w, t.h);

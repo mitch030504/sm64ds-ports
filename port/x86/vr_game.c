@@ -11,6 +11,8 @@
 #include "moves.h"
 #include "xr.h"
 #include "vr.h"
+#include "speed.h"
+void HOOK_actor_begin(Cpu *c) { speed_step(0); ORIG_actor_begin(c); }
 
 #define A(k) L32(c->esp + 4 + 4 * (u32)(k))                 /* a function's arguments, before it is called on */
 #define BACKTO(v) do { c->eax = (u32)(v); c->esp += 4; return; } while (0)
@@ -341,7 +343,11 @@ void HOOK_wipe_render(Cpu *c)
     level(AT_level_view, L32(AT_cutscene) ? 2 : 1);
 }
 /* g_flat: the stack where the scene began. An online match starts by a jump out of the title's scene into the level loop, and ORIG_scene_tick never comes back: the level loop stands higher */
-void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was; }
+void HOOK_scene_tick(Cpu *c)
+{
+    speed_step(1);
+    const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was;
+}
 void HOOK_gx_render(Cpu *c) { if (g_flat) level(0, 0); ORIG_gx_render(c); }
 
 /* ---------------------------------------------------------------- the picture on the chip (host/gpu_host.cpp) */
@@ -432,6 +438,7 @@ static u32 draw(Cpu *c, u32 f)
     }
     g_kept = 0; memset(&g_card, 0, sizeof g_card);
 
+    if (trial.start && (int)F(F_COUNT) > trial.tris) trial.tris = (int)F(F_COUNT);
     Frame g = {.tris = F(F_TRIS), .count = F(F_COUNT), .fb = F(F_FB), .cover = F(F_COVER), .stride = (i32)F(F_STRIDE), .w = (i32)F(F_CW), .h = (i32)F(F_CH), .wdepth = (i32)F(F_WDEPTH),
         .clear = F(F_CLEAR), .filter = F(F_FILTER), .generation = F(F_GENERATION), .toon_shade = F(F_TOON), .toon_rgb = F(F_TOON + 4), .toon_blend = F(F_TOON + 8),
         .fog_on = F(F_FOG_ON), .fog_wscale = LF(f + F_FOG_ON + 4), .fog_shift = (i32)F(F_FOG_ON + 8), .fog_offset = F(F_FOG_ON + 12), .fog_tab = f + F_FOG_TAB, .retired = g_at + KEEP_RETIRED,
@@ -478,10 +485,8 @@ void HOOK_gpu_configure(Cpu *c)
 
 /* ---------------------------------------------------------------- the 2D over it, and the present */
 #define MINE(name) if (!g_at) { ORIG_##name(c); return; }
-/* RenderScale is only the 2D's here, which the processor puts together for every picture: 4 is as fine as the headset shows it, more only costs pictures */
-static void scale4(Cpu *c) { if ((i32)c->eax > 4 && vr()) c->eax = 4; }
-void HOOK_scale(Cpu *c) { ORIG_scale(c); scale4(c); }
-void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); scale4(c); }
+void HOOK_scale(Cpu *c) { ORIG_scale(c); }
+void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); }
 void HOOK_present_enabled(Cpu *c) { MINE(present_enabled) BACKTO(card_ok()); }
 void HOOK_other_pair(Cpu *c) { ORIG_other_pair(c); }                                        /* draw_game.c needs it */
 void HOOK_card_held(Cpu *c) { MINE(card_held) BACKTO(g_kept); }
@@ -694,10 +699,12 @@ void HOOK_tick_picture(Cpu *c)
     if (n < 2 || n > 8 || need * len > len + slack) return;   /* no room: the program's own way */
     static int full; full = waiting > 1 ? full + 1 : 0;
     if (full > 60) { full = 0; --n; }                                         /* two seconds with more in the row than it needs: one less, so what is seen is newer */
+    const double before = trial.start ? trial_ms() : 0;
     for (int k = 1; k < n; ++k) {
         const double at = (double)k / n; u32 a[2]; memcpy(a, &at, 8);
         x86_call(c, AT_tick_alpha, 2, a);
     }
+    if (before && n > 1) { trial.between += trial_ms() - before; trial.between_n += n - 1; }
     S32(AT_tick_shown, 0);                                                    /* or it asks whether there is time for the tick's own */
     S32(AT_tick_waits, 0);
     CALL(c, AT_tick_plain, g_at + KEEP_SCENE + 128, 0, 0);

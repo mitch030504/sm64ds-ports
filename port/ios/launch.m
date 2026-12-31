@@ -119,6 +119,7 @@ ASKED int launcher_play(const char *variables)                   // NAME=VALUE, 
     [NSThread detachNewThreadWithBlock:^{
         dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:YES]; });
         if (!setup_fresh(g_kit)) { app_say(@"Tango's update is there. Close the app and open it again: it then makes the game anew."); return; }
+        setup_benchmark(g_kit);
         const int r = app_play(all.bytes);
         dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:NO]; });
         g_game_ended = r == -1 ? 1 : r;

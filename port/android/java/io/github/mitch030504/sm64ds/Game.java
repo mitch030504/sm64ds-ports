@@ -108,7 +108,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
             if (o.startsWith("rate ")) rate(Integer.parseInt(o.substring(5)));
             if (o.startsWith("tell ")) new AlertDialog.Builder(this).setMessage(o.substring(5)).setPositiveButton("OK", null).show();
             if (o.startsWith("say ")) line.setText(o.substring(4));
-            if (o.startsWith("speed ")) speed(o.substring(6).split(" "));
+            if (o.startsWith("benchmark ")) benchmark(new java.io.File(o.substring(10)));
             if (o.equals("paste")) { ClipData d = c.getPrimaryClip(); App.pasted(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()); }
         }
         int s = App.state();
@@ -118,29 +118,43 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
         boolean hold = (s & 16) != 0;
         if (hold != held) { held = hold; if (hold && mouse()) { controls.requestFocus(); controls.requestPointerCapture(); } else if (!hold) controls.releasePointerCapture(); }
     }
-    /** x86/speed.h measured this phone: what suits it, and the player chooses. Then the game starts for real (app.c, game_run). */
-    private void speed(String[] n) {
-        line.setText("");
-        boolean smooth = !n[3].equals("0"), soft = !n[4].equals("0"); int three = Integer.parseInt(n[5]);
-        float has = getWindowManager().getDefaultDisplay().getRefreshRate(); int hz = n[6].equals("0") && has > 80 && has < 100 ? 60 : 0;
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setCancelable(false).setTitle("This phone's speed");
-        if (smooth && soft && three == 100 && hz == 0) b.setMessage("Fast enough for everything the game has.").setPositiveButton("Play", (d, w) -> App.quit());
-        else b.setMessage("These settings keep the game at full speed on this phone:\n" + (smooth ? "" : "\n\u2022 Smooth motion off") + (soft ? "" : "\n\u2022 Edge smoothing off") + (three == 100 ? "" : "\n\u2022 3D resolution " + three + " %") + (hz == 0 ? "" : "\n\u2022 " + hz + " pictures a second")
-                + "\n\nYou can change them later: in the launcher's settings, the 3D resolution in the \u2261 menu.")
-            .setPositiveButton("Use these", (d, w) -> { use(smooth, soft, three, hz); App.quit(); }).setNegativeButton("Keep mine", (d, w) -> App.quit());
-        b.show();
-    }
-    private void use(boolean smooth, boolean soft, int three, int hz) {
-        controls.three(three);
-        java.io.File f = new java.io.File(getFilesDir(), "kit/settings.json"), part = new java.io.File(f.getPath() + ".part");
+    private void answer(java.io.File dir, String value) {
         try {
-            org.json.JSONObject j = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).replace("\ufeff", ""));
-            if (!smooth) j.put("SmoothMotion", 0);
-            if (!soft) j.put("AntiAliasing", 0);
-            if (hz != 0) j.put("FrameRate", hz);
-            java.nio.file.Files.write(part.toPath(), j.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (!part.renameTo(f)) throw new java.io.IOException("rename");
-        } catch (java.io.IOException | org.json.JSONException e) { Toast.makeText(this, "The settings could not be saved: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            java.nio.file.Files.write(new java.io.File(dir, value.equals("skip") ? "skip" : "choice").toPath(),
+                    value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) { App.quit(); }
+    }
+    private void benchmark(java.io.File dir) {
+        controls.setVisibility(android.view.View.GONE);
+        line.bringToFront();
+        line.setBackgroundColor(0xFF101722);
+        line.setGravity(Gravity.CENTER);
+        line.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        line.setTextSize(20);
+        line.setClickable(true);
+        java.io.File report = new java.io.File(dir, "report");
+        try {
+            String text = new String(java.nio.file.Files.readAllBytes((report.exists() ? report :
+                    new java.io.File(dir, "progress")).toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            if (!report.exists()) {
+                line.setText(text + "\n\nTap to skip");
+                // On an upgrade the old independent 3D setting still lives in SharedPreferences.
+                java.io.File legacy = new java.io.File(dir, "legacy-3d");
+                if (!legacy.exists()) java.nio.file.Files.write(legacy.toPath(),
+                    Integer.toString(getSharedPreferences("controls", 0).getInt("three", 100)).getBytes());
+                line.setOnClickListener(v -> answer(dir, "skip"));
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    int thermal = getSystemService(android.os.PowerManager.class).getCurrentThermalStatus();
+                    java.nio.file.Files.write(new java.io.File(dir, "thermal").toPath(), Integer.toString(thermal).getBytes());
+                }
+                return;
+            }
+            AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Performance results").setCancelable(false)
+                .setMessage(text).setNegativeButton("Keep mine", (d, w) -> answer(dir, "keep"))
+                .setNeutralButton("Run benchmark again", (d, w) -> answer(dir, "again"));
+            if (text.contains("Validated at")) b.setPositiveButton("Apply recommended settings", (d, w) -> answer(dir, "apply"));
+            b.show();
+        } catch (java.io.IOException e) { answer(dir, "skip"); }
     }
     /** The screen at least this fast. Oppo's "automatic" holds a game at 60 whatever its surface asks for (picture.c, rate_ask), until the window names a mode. */
     private void rate(int hz) {

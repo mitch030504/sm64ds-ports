@@ -48,6 +48,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends glslc libsdl2-dev libvulkan-dev libcurl4-openssl-dev libssl-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libopenxr-dev squashfs-tools > /dev/null
       - name: Our C compiles and links for the headset, the phone and the desktop
         run: J=4 port/x86/ci/check.sh "$RUNNER_TEMP/check"
+      - name: Benchmark decisions and settings preservation
+        run: python3 port/x86/ci/benchmark.py
       - name: Tests of the Android app
         run: port/android/build/test.sh
       - name: The desktop's backup of saves

@@ -53,7 +53,11 @@ void HOOK_wipe_render(Cpu *c) { if (c->esp > g_flat) g_flat = 0; ORIG_wipe_rende
 /* g_flat: the stack where the scene began. An online match starts by a jump out of the title's scene into the level loop, and ORIG_scene_tick never comes back: the level loop stands higher */
 /* The title and its menus are kept, 8 MB and more a step, for pictures between two steps. Those are never shown: a scene has its 60 steps a second anyway. As its own first lines: nothing kept */
 void HOOK_scene_ip(Cpu *c) { if (!g_at) { ORIG_scene_ip(c); return; } S32(AT_ip_tick_ok, 0); BACKTO(0); }
-void HOOK_scene_tick(Cpu *c) { const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was; }
+void HOOK_scene_tick(Cpu *c)
+{
+    speed_step(1);
+    const u32 was = g_flat; g_flat = c->esp; ORIG_scene_tick(c); g_flat = was;
+}
 /* Other players between two ticks: moved by the processor, not by a Direct3D card (GPair's mark at 0x14). Not with SM64DS_GHOST_CARD=0: that also takes every
    online picture off the chip, and then there is none between two ticks */
 void HOOK_other_pair(Cpu *c) { S8(A(2) + 0x14, 0); BACKTO(0); }
@@ -129,6 +133,7 @@ static u32 draw(Cpu *c, u32 f)
     }
     g_kept = 0; memset(&g_card, 0, sizeof g_card); g_text[0].fresh = g_text[1].fresh = 0;
 
+    if (trial.start && (int)F(F_COUNT) > trial.tris) trial.tris = (int)F(F_COUNT);
     Frame g = {.tris = F(F_TRIS), .count = F(F_COUNT), .fb = F(F_FB), .cover = F(F_COVER), .stride = (i32)F(F_STRIDE), .w = (i32)F(F_CW), .h = (i32)F(F_CH), .wdepth = (i32)F(F_WDEPTH),
         .clear = F(F_CLEAR), .filter = F(F_FILTER), .generation = F(F_GENERATION), .toon_shade = F(F_TOON), .toon_rgb = F(F_TOON + 4), .toon_blend = F(F_TOON + 8),
         .fog_on = F(F_FOG_ON), .fog_wscale = LF(f + F_FOG_ON + 4), .fog_shift = (i32)F(F_FOG_ON + 8), .fog_offset = F(F_FOG_ON + 12), .fog_tab = f + F_FOG_TAB, .retired = g_at + KEEP_RETIRED,
@@ -167,11 +172,9 @@ void HOOK_gpu_configure(Cpu *c)
 
 /* ---------------------------------------------------------------- the 2D over it, and the present */
 #define MINE(name) if (!g_at) { ORIG_##name(c); return; }
-/* RenderScale is only the 2D's here, which the processor puts together for every picture; the 3D always has the screen's own resolution.
-   The program asks before g_at is there. shortcut: 4 at most (768 rows, drawn larger with sharp edges); more only costs pictures. Raise it when a phone has shown it can */
-static void scale4(Cpu *c) { if ((i32)c->eax > 4 && host_on()) c->eax = 4; }
-void HOOK_scale(Cpu *c) { ORIG_scale(c); scale4(c); }
-void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); scale4(c); }
+/* The launcher already bounds RenderScale. The presenter sizes 3D separately. */
+void HOOK_scale(Cpu *c) { ORIG_scale(c); }
+void HOOK_scale_auto(Cpu *c) { ORIG_scale_auto(c); }
 void HOOK_present_enabled(Cpu *c) { MINE(present_enabled) BACKTO(card_ok()); }
 void HOOK_card_held(Cpu *c) { MINE(card_held) BACKTO(g_kept); }
 void HOOK_card_fade(Cpu *c) { MINE(card_fade) if (g_kept) { g_card.fade = fade256((i32)A(0) * 256); g_card.white = A(1) != 0; } BACKTO(0); }
@@ -402,14 +405,14 @@ void HOOK_tick_picture(Cpu *c)
     if (owed >= 1) owed -= 1;
     int n = refreshes;
     if (rate > 0 && rate * (double)period < 0.99e9 && n > (int)(len * rate + 0.5)) n = (int)(len * rate + 0.5);  /* FrameRate: no more than that, evenly */
-    while (n > 8) n = (n + 1) / 2;                                            /* a monitor beyond 240 Hz: each picture stays for more than one refresh */
+    if (n > 68) n = 68;    /* same 2000 Hz limit as the settings reader */
     double cost; memcpy(&cost, AT(AT_tick_cost), 8);
-    spent_all += spent; cost_all += cost; speed_tick(spent, cost);
+    spent_all += spent; cost_all += cost;
     const double need = (spent + 1.04e-3 * cost * (n - 1)) / len;             /* of the time there is */
-    host_work((int64_t)(need * len * 1e9), (int64_t)((g_speed.on > 0 ? 0.1 : 0.7) * len * 1e9));      /* measured (speed.h) at the full clock, not at the one that is just enough */
+    host_work((int64_t)(need * len * 1e9), (int64_t)(0.7 * len * 1e9));
     if (need > 0.95) g_round = fmaxf(ROUND_NEAR, g_round * 0.94f);
     else if (need < 0.8) g_round = fminf(ROUND_FAR, g_round * 1.005f);
-    if (n < 2 || n > 8) { ++why[ONE]; pic_hold(1); return; }
+    if (n < 2) { ++why[ONE]; pic_hold(1); return; }
     /* Not enough time for all of them: half as many, each up for twice as long, and so on, by what the last ticks took. One slow tick leaves out its own only. The
        pictures in the row are shown meanwhile, so half of that time may be used too; the next tick then starts later and waits less. */
     static int part = 1, good, hold = 1; static double usual;
@@ -438,10 +441,12 @@ void HOOK_tick_picture(Cpu *c)
     static int full; full = waiting < 2 ? 0 : waiting * hold > refreshes ? full + 20 : full + 1;
     pic_hold(hold = refreshes / n > 1 ? refreshes / n : 1);
     if (full > 60 && n > 1) { full = 0; --n; }                                /* two seconds with more in the row than it needs, or a few ticks with a whole one: one less, so what is seen is newer */
+    const double before = trial.start ? trial_ms() : 0;
     for (int k = 1; k < n; ++k) {
         const double at = (double)k / n; u32 a[2]; memcpy(a, &at, 8);
         x86_call(c, AT_tick_alpha, 2, a);
     }
+    if (before && n > 1) { trial.between += trial_ms() - before; trial.between_n += n - 1; }
     S32(AT_tick_shown, 0);                                                    /* or it asks whether there is time for the tick's own */
     S32(AT_tick_waits, 0);
     CALL(c, AT_tick_plain, g_at + SPARE, 0, 0);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-lib.sh DIR [-O1|-O2]: compile the C in DIR (made by x86c.py): DIR/walk_window, the game, and DIR/test.so for difftest.py. S=-fsanitize=address: watch over the memory of the files that are not translated.
+# build-lib.sh DIR [-O1|-O2|-O3]: compile the C in DIR (made by x86c.py): DIR/walk_window, the game, and DIR/test.so for difftest.py. S=-fsanitize=address: watch over the memory of the files that are not translated.
 # It is the headset's; with P=phone the phone's, to try things on a PC: its screen is a picture in memory (SM64_HOST_SHOTS saves it, android/native/testaid.c).
 # P=linux is the desktop's: the same with a window (linux/window.c).
 # Needs clang, ninja, glslc, SDL2, Vulkan, curl, openssl, X11.

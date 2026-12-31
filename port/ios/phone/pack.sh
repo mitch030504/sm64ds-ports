@@ -4,7 +4,7 @@
 set -euo pipefail
 port=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$1"; cd "$1"; d=$PWD; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir -p src/port/{x86/host,x86/launcher,android/{native,tools},third_party,ios} inc spv python
-cp "$port"/x86/*.{c,h,txt} "$port"/x86/x86c.py src/port/x86/; cp -r "$port/x86/host/." src/port/x86/host/; cp "$port"/android/native/*.{c,h} src/port/android/native/; (cd src/port/android/native; rm -f app.c play.c dn.c link.h video.c sound.c)
+cp "$port"/x86/*.{c,h,txt} "$port"/x86/{x86c,tune,benchmark}.py src/port/x86/; cp -r "$port/x86/host/." src/port/x86/host/; cp "$port"/android/native/*.{c,h} src/port/android/native/; (cd src/port/android/native; rm -f app.c play.c dn.c link.h video.c sound.c)
 cp -r "$port/third_party/stb" src/port/third_party/; cp -r "$port/android/native/sdl" src/port/ios/; cp "$port"/android/tools/{fetch,translate}.py "$port"/ios/phone/{cc,start,launcher}.py src/port/android/tools/; cp "$port/x86/launcher/unpack.py" src/port/x86/launcher/
 for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "spv/$x.inc" "$port/android/native/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o spv/gx_z.frag.inc "$port/android/native/gx.frag"
 if [ -n "${INC:-}" ]; then cp -rL "$INC/." inc/; else for x in vulkan vk_video openssl; do cp -r /usr/include/$x inc/; done; cp -r /usr/include/x86_64-linux-gnu/{curl,openssl} inc/; fi
@@ -21,5 +21,5 @@ python3 -m pip install -q --no-deps --only-binary :all: --require-hashes --targe
 find . -name '__pycache__' -prune -exec rm -rf {} +
 # base.id: what the translated game is made with; game.id: our own files in it (translate.py)
 id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
-{ printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} android/tools/cc.py; } | id > base.id; find inc libc spv src -type f ! -name start.py ! -name launcher.py ! -name unpack.py | id > game.id
+{ printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h,tune.py,probe.c} android/tools/cc.py; } | id > base.id; find inc libc spv src -type f ! -name start.py ! -name launcher.py ! -name unpack.py | id > game.id
 du -sh "$d"

@@ -143,17 +143,23 @@ int gx_image(GxImage *i, uint32_t w, uint32_t h, uint32_t mips, uint32_t layers,
                             .mipLevels = mips, .arrayLayers = layers, .samples = s, .usage = u};
     VkMemoryRequirements r;
     memset(i, 0, sizeof *i);
-    VK(vkCreateImage(g_vk.dev, &ci, NULL, &i->img));
+    if (vkCreateImage(g_vk.dev, &ci, NULL, &i->img) != VK_SUCCESS) goto failed;
     vkGetImageMemoryRequirements(g_vk.dev, i->img, &r);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size,
                                .memoryTypeIndex = mem_type(r.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    VK(vkAllocateMemory(g_vk.dev, &ai, NULL, &i->mem));
-    VK(vkBindImageMemory(g_vk.dev, i->img, i->mem, 0));
+    if (vkAllocateMemory(g_vk.dev, &ai, NULL, &i->mem) != VK_SUCCESS) goto failed;
+    if (vkBindImageMemory(g_vk.dev, i->img, i->mem, 0) != VK_SUCCESS) goto failed;
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = i->img, .format = f,
                                 .viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
                                 .subresourceRange = {a, 0, mips, 0, layers}};
-    VK(vkCreateImageView(g_vk.dev, &vi, NULL, &i->view));
+    if (vkCreateImageView(g_vk.dev, &vi, NULL, &i->view) != VK_SUCCESS) goto failed;
     return 1;
+failed:
+    if (i->img) vkDestroyImage(g_vk.dev, i->img, NULL);
+    if (i->mem) vkFreeMemory(g_vk.dev, i->mem, NULL);
+    memset(i, 0, sizeof *i);
+    if (layers == 1) host_fatal("Cannot allocate Vulkan image");
+    return 0;
 }
 
 void gx_image_free(GxImage *i)
@@ -925,9 +931,9 @@ static const uint32_t *drawn(GxScene *s, uint32_t w, uint32_t h, uint32_t views,
         gx_image_free(&zs);
         gx_buffer_free(&back);
         mw = w; mh = h; mv = views;
-        gx_image(&col, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (soft) gx_image(&ms, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        gx_image(&zs, w, h, 1, views, GX_DEPTH, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, both);
+        if (!gx_image(&col, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT) ||
+            (soft && !gx_image(&ms, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) ||
+            !gx_image(&zs, w, h, 1, views, GX_DEPTH, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, both)) host_fatal("Cannot allocate the offscreen target");
         gx_buffer(&back, 4ull * w * h * views, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     now_begin();

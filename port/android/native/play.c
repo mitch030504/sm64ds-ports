@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../../x86/bench_play.h"
 extern char **environ;
 
 /* a file that is there whole or not at all */
@@ -44,6 +45,7 @@ int main(int argc, char **argv)
         FILE *f = ask(dir, "open", part);
         return !f || fputs(argv[1], f) < 0 || asked(f, part);
     }
+    if (argc == 1) benchmark("android", argv[0]);
     snprintf(p, sizeof p, "%s/out", dir); unlink(p);
     snprintf(again, sizeof again, "%s/again", dir); unlink(again);
     if (mkfifo(p, 0600)) { perror(p); return 1; }

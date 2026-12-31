@@ -39,7 +39,7 @@ void gx_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags a, VkImageLa
 
 /* What a scene is drawn into: `picture`, alpha 0 where the 3D drew nothing, ready to be read by a shader afterwards */
 typedef struct { uint32_t w, h; VkSampleCountFlagBits samples; GxImage picture, soft, depth; VkFramebuffer fb; } GxTarget;
-void gx_target(GxTarget *t, uint32_t w, uint32_t h, int soft);      /* makes it, or makes it anew if it is another one; nothing may use it then */
+int gx_target(GxTarget *t, uint32_t w, uint32_t h, int soft);      /* makes it, or makes it anew if it is another one; nothing may use it then */
 void gx_scene_draw(GxScene *s, VkCommandBuffer cb, const GxTarget *t);
 
 /* the picture as the DS shows it, at the game's size: 0xAARRGGBB rows, alpha 0 where the 3D drew nothing */

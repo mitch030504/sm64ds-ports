@@ -76,6 +76,7 @@ shell)                                                          # shell OUT NEED
             -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
         # ---- what makes the game: our C and the translator, Python with its binary modules as libraries (an .fwork file says where each is), the compiler
         cp -r "$dev" "$4/dev"; cp -r "$tools/$1/clang" "$4/dev/clang"; cp "$tools/$1/libmaker.dylib" "$k/$1/libcapstone.dylib" "$4/Frameworks/"; cp -r "$py/Python.framework" "$4/Frameworks/"; rm -rf "$4/Frameworks/Python.framework/Headers"
+        cat "$dev/base.id" "$tools/$1/libmaker.dylib" | shasum -a 256 | cut -c1-16 > "$4/dev/base.id"
         l=$py/lib-arm64/python3.14; (cd "$l"; find . -type f ! -name '*.so' ! -name '*.pyc' ! -path '*/config-*') | while read -r x; do mkdir -p "$4/dev/python/$(dirname "$x")"; cp "$l/$x" "$4/dev/python/$x"; done; mkdir -p "$4/dev/python/lib-dynload"
         for x in "$l"/lib-dynload/*.so; do m=$(basename "$x" .so); b=${m%%.*}; case $b in _test* | xx* | _xx* | _codecs_* | _sqlite3 | _dbm | _ctypes_test) continue;; esac; cp "$x" "$4/Frameworks/py$b.dylib"; echo "Frameworks/py$b.dylib" > "$4/dev/python/lib-dynload/$m.fwork"; done
         if [ "$1" = iphoneos ]; then                            # what Tango's launcher needs (launch.m), and Windows' functions it calls, under their names there

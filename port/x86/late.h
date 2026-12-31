@@ -9,7 +9,7 @@ static int undrawn_cmd(u32 cmd) { return g_late.now && ((cmd >= 0x20 && cmd <= 0
 void HOOK_actor_begin(Cpu *c)                               /* a step begins */
 {
     static int on = -1; if (on < 0) { const char *e = getenv("SM64DS_KEEP_SPEED"); on = e && *e ? atoi(e) : 1; }
-    ++g_step; speed_step();
+    ++g_step; speed_step(0);
     enum { LEN = 333000, SLEW = 10000 };                    /* a step, in 100 ns; the program moves its clock by less than that to stay with the screen's refreshes */
     const i64 began = (i64)L64(AT_pace_next); i64 late = began - g_late.began - LEN;
     int owed = 0;
@@ -19,6 +19,7 @@ void HOOK_actor_begin(Cpu *c)                               /* a step begins */
     if (on == 2 && g_level) owed = g_step % 3 != 0;
     g_late.now = owed && (on == 2 || g_late.run < 2);
     g_late.run = g_late.now ? g_late.run + 1 : 0;
+    if (trial.start) trial.skipped += g_late.now;
     g_late.unseen += (unsigned)g_late.now;
     if (++g_late.all == 1800) { if (g_late.unseen) fprintf(stderr, "[pic] %u of 1800 steps were late and not drawn\n", g_late.unseen); g_late.all = g_late.unseen = 0; }
     ORIG_actor_begin(c);

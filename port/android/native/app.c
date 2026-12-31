@@ -168,7 +168,7 @@ static void common(void)
     setenv("SM64DS_DEV", p, 1);
     snprintf(p, sizeof p, "%s/env.txt", g_out);                   /* tests */
     char line[4096];
-    FILE *f = fopen(p, "r");
+    FILE *f = getenv("SM64DS_BENCH") ? NULL : fopen(p, "r");
     while (f && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *v = strchr(line, '=');
@@ -240,28 +240,14 @@ static void *game_run(void *x)
     const ssize_t n = f >= 0 ? read(f, env, sizeof env - 1) : -1;
     if (n < 0) { order("end", ""); return NULL; }                   /* nobody asked: Android brought it back by itself */
     close(f); unlink(p);
-    /* the first time, and when the player asks for it, the phone is measured before the game (x86/speed.h): what was wanted waits as when the game starts itself anew (play.c). The file is there from the start of it: whatever happens, it is not done twice */
-    int fresh = 1;
-    for (char *e = env; e < env + n; e += strlen(e) + 1) if (*e == 1 || !strncmp(e, "X86_=", 5)) fresh = 0;       /* an online world, or a test */
-    snprintf(p, sizeof p, "%s/speed", g_in);
-    const int speed = fresh ? open(p, O_WRONLY | O_CREAT | O_EXCL, 0600) : -1;
-    if (speed >= 0) {
-        close(speed);
-        char q[700]; snprintf(p, sizeof p, "%s/run/again.part", g_in); snprintf(q, sizeof q, "%s/run/again", g_in);
-        FILE *a = fopen(p, "w"); const int kept = a && fwrite(env, 1, (size_t)n, a) == (size_t)n; if (a && (fclose(a) || !kept || rename(p, q))) fprintf(stderr, "[app] the game does not start anew by itself\n");
-        snprintf(q, sizeof q, "Z:%s/speedtest.sav", g_in);
-        const char *const set[][2] = {{"SM64DS_SPEED", "1"}, {"SM64DS_LEVEL", "6"}, {"SM64DS_SAVE_PATH", q}, {"SM64DS_VOLUME", "0"}, {"SM64DS_MODS", "0"}, {"SM64DS_SMOOTH_MOTION", "1"}, {"SM64DS_ANTI_ALIASING", "1"}, {"SM64DS_3D", "100"}};
-        for (size_t i = 0; i < sizeof set / sizeof *set; ++i) setenv(set[i][0], set[i][1], 0);
-        for (char *e = env; e < env + n; e += strlen(e) + 1) if (!strncmp(e, "SM64DS_LOG=", 11) || !strncmp(e, "SM64DS_SCREEN=", 14) || !strncmp(e, "SM64DS_KIT=", 11)) putenv(e);       /* not the sign-in */
-        order("say ", "Measuring how fast this phone is. Only once, about 20 seconds.");
-    } else
     for (char *e = env; e < env + n; e += strlen(e) + 1) { if (*e == 1 && args < 64) more[args++] = e + 1; else if (strchr(e, '=')) putenv(e); }
     common();
+    if (getenv("SM64DS_BENCH_DIR")) order("benchmark ", getenv("SM64DS_BENCH_DIR"));
     snprintf(p, sizeof p, "%s/run/out", g_in);
     signal(SIGPIPE, SIG_IGN);
     into(p, 0);
     pthread_t t;
-    if (getenv("SM64DS_LOG")) { pthread_create(&t, NULL, leave, NULL); pthread_detach(t); }
+    if (getenv("SM64DS_LOG") || getenv("SM64DS_BENCH")) { pthread_create(&t, NULL, leave, NULL); pthread_detach(t); }
     snprintf(kit, sizeof kit, "%s/kit", g_in); snprintf(game, sizeof game, "%s/game", g_in);
     start(game, kit, more, args);
     return NULL;
@@ -284,6 +270,7 @@ static int percent(int *left)
     if (f < 0) return -1;
     const off_t n = lseek(f, 0, SEEK_END);
     if (pread(f, b, sizeof b - 1, n > 199 ? n - 199 : 0) > 0) for (char *s = b; (s = strstr(s, "at ")); s += 3) if ((*left = -1, sscanf(s, "at %d of %d, %d s left", &at, &of, left)) >= 2 && of > 0) r = 100 * at / of;
+    if (r >= 0 && of == 6 && strstr(b, "profile ")) *left = -2;
     close(f);
     return r;
 }
@@ -467,6 +454,7 @@ static jstring said(JNIEnv *e, jclass c)
     char s[700]; int left = -1;
     pthread_mutex_lock(&g_lock); snprintf(s, sizeof s, "%s", g_work.say); const int p = g_work.percent; pthread_mutex_unlock(&g_lock);
     if (p >= 0 && percent(&left) >= 0 && left >= 0) { const size_t n = strlen(s); snprintf(s + n, sizeof s - n, left < 90 ? "\nAbout a minute left." : "\nAbout %d minutes left.", (left + 30) / 60); }
+    if (left == -2) snprintf(s, sizeof s, "Testing compiler settings. About half a minute.");
     return (*e)->NewStringUTF(e, s);
 }
 static jint far(JNIEnv *e, jclass c) { (void)e; (void)c; pthread_mutex_lock(&g_lock); const int p = g_work.percent; pthread_mutex_unlock(&g_lock); int left; return p >= 0 ? percent(&left) : p; }

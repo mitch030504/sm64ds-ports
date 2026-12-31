@@ -14,9 +14,19 @@ def fit(path):
     for c in t.TypeDef.rows:
         for m in (x.row for x in c.MethodList):
             zip = str(m.Name) == "ApplyZipTo"
-            if not m.Rva or not zip and "%s.%s" % (c.TypeName, m.Name) not in places: continue
+            hold = str(m.Name) == "HoldLauncherDefaults"
+            if not m.Rva or not hold and not zip and "%s.%s" % (c.TypeName, m.Name) not in places: continue
             at = pe.get_offset_from_rva(m.Rva); head = 1 if b[at] & 3 == 2 else 12
             i = at + head; end = i + (b[at] >> 2 if head == 1 else struct.unpack_from("<I", b, at + 4)[0])
+            if hold:  # As in StartupHook.cs, leave SmoothMotion alone
+                for h in c.MethodList:
+                    prop = str(h.row.Name)
+                    if prop not in ('get_SmoothMotion', 'set_SmoothMotion'): continue
+                    get = prop.startswith('get')
+                    pattern = (b'\x02\x28' if get else b'\x02\x17\x28') + struct.pack('<I', 0x06000000 | h.row_index)
+                    pos = b.find(pattern, i, end)
+                    if pos >= 0: b[pos:pos+len(pattern)] = (b'\x17' if get else b'').ljust(len(pattern), b'\0')
+                continue
             while i + 4 <= end:
                 if zip and b[i:i + 4] == b"\x1f/\x1f\\": b[i:i + 4] = b"\x1f\\\x1f/"; i += 3; slashes += 1                 # Replace('/', '\\') turned round
                 elif zip and b[i:i + 2] == b"\x1f\\": b[i + 1] = 47; slashes += 1                                           # TrimStart('\\')

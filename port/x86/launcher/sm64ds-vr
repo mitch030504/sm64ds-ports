@@ -19,4 +19,5 @@ if [ -d "$SM64DS_SCREEN" ]; then
     export DISPLAY=$SM64DS_DISPLAY WAYLAND_DISPLAY=$SM64DS_WAYLAND; [ -n "$DISPLAY" ] || unset DISPLAY; [ -n "$WAYLAND_DISPLAY" ] || unset WAYLAND_DISPLAY       # the game's window is where Steam looks
 fi
 # what the headset's side says of this session, for when something is wrong with it: last-game.log
+"$PYTHON" -I "$src/benchmark.py" frame "$kit" "$app" "$app/walk_window" || echo "Performance test unavailable" >&2
 cd "$kit" && exec "$app/walk_window" "$app" "$kit" 2> >(exec tee "$root/last-game.log" >&2)

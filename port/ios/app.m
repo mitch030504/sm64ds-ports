@@ -146,7 +146,8 @@ static void said(const char *all, size_t n, char **argv, int *argc)
     setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);       // the simulator's Metal ends the app over them
 #endif
     if (launch_there()) { launch_start(self, here); return; }
-    const int r = [self play:NULL]; fflush(NULL); _exit(r);
+    if (!inside) setup_benchmark(here);
+    const int r = [self play:inside ? NULL : ""]; fflush(NULL); _exit(r);
 }
 // the game until it ends, and again when it asks for that, for another world: x86/win_file.c, win_next. One at a time, not on the main thread
 - (int)play:(const char *)variables
@@ -163,15 +164,36 @@ static void said(const char *all, size_t n, char **argv, int *argc)
         setenv("SM64DS_ASSET_ROOT", z.UTF8String, 1); setenv("SM64DS_SHOT_DIR", [z stringByAppendingString:@"/screenshots"].UTF8String, 1); setenv("X86_DIR", made.UTF8String, 1); setenv("HOME", NSHomeDirectory().UTF8String, 1); setenv("SM64DS_SCREEN", run.UTF8String, 1);
         setenv("SM64DS_SCREEN_HZ", [NSString stringWithFormat:@"%d", hz].UTF8String, 1);
         setenv("SM64DS_ASPECT", [NSString stringWithFormat:@"%.4f", (double)wide / high].UTF8String, 1);              // the whole screen: more of the world, nothing stretched
-        if (NSProcessInfo.processInfo.activeProcessorCount < 3) setenv("SM64DS_RENDER_SCALE", "2", 1);               // iPhone 6s, 7, SE: the processor puts the menus together, 20 a second at 3
+        NSString *trial = getenv("SM64DS_BENCH_DIR") ? @(getenv("SM64DS_BENCH_DIR")) : nil;
+        __block UIView *cover;
+        if (trial) dispatch_sync(dispatch_get_main_queue(), ^{
+            cover = [[UIView alloc] initWithFrame:self.view.bounds];
+            cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            cover.backgroundColor = UIColor.systemBackgroundColor;
+            [self.view addSubview:cover];
+            NSString *report = [NSString stringWithContentsOfFile:[trial stringByAppendingPathComponent:@"report"] encoding:NSUTF8StringEncoding error:nil];
+            NSString *progress = [NSString stringWithContentsOfFile:[trial stringByAppendingPathComponent:@"progress"] encoding:NSUTF8StringEncoding error:nil];
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:report ? @"Performance results" : @"Testing graphics"
+                message:report ?: progress preferredStyle:UIAlertControllerStyleAlert];
+            void (^button)(NSString *, NSString *) = ^(NSString *label, NSString *action) {
+                [a addAction:[UIAlertAction actionWithTitle:label style:UIAlertActionStyleDefault handler:^(UIAlertAction *sender) {
+                    [action writeToFile:[trial stringByAppendingPathComponent:report ? @"choice" : @"skip"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                }]];
+            };
+            if (report) {
+                if ([report containsString:@"Validated at"]) button(@"Apply recommended settings", @"apply");
+                button(@"Keep mine", @"keep"); button(@"Run benchmark again", @"again"); button(@"Rebuild and retest", @"both");
+            } else button(@"Skip", @"skip");
+            [self presentViewController:a animated:NO completion:nil];
+        });
         chdir(here.fileSystemRepresentation);
-        FILE *const f = fopen("env.txt", "r");
+        FILE *const f = trial ? NULL : fopen("env.txt", "r");
         while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; char *v = strchr(line, '='); if (v) { *v = 0; setenv(line, v + 1, 1); } }
         if (f) fclose(f);
         dispatch_sync(dispatch_get_main_queue(), ^{ self->layer = (CAMetalLayer *)self->metal.layer; });
         g_game.surface((__bridge void *)layer, wide, high);
         dispatch_sync(dispatch_get_main_queue(), ^{
-            g_on = YES; self->controls.hidden = NO; [self->controls setNeedsDisplay];
+            g_on = YES; self->controls.hidden = trial != nil; [self->controls setNeedsDisplay];
             if (self->w != wide || self->h != high) g_game.surface(NULL, self->w, self->h);
             static BOOL heard; if (!heard) keys_pads(self->controls); else keys_away(); heard = YES;
 #if TARGET_OS_SIMULATOR
@@ -184,6 +206,12 @@ static void said(const char *all, size_t n, char **argv, int *argc)
         });
         const int r = ((int (*)(int, char **))dlsym(game, "main"))(argc, argv);
         dispatch_sync(dispatch_get_main_queue(), ^{ [self->controls letGo]; g_on = NO; [self->beat invalidate]; self->beat = nil; self->controls.hidden = YES; self->writes = NOT; [self->typing resignFirstResponder]; });
+        if (trial) {
+            [[NSString stringWithFormat:@"%ld", (long)NSProcessInfo.processInfo.thermalState + 1] writeToFile:[trial stringByAppendingPathComponent:@"thermal"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                [self dismissViewControllerAnimated:NO completion:nil]; [cover removeFromSuperview];
+            });
+        }
         for (int i = 1; i < argc; ++i) free(argv[i]);
         next = [NSData dataWithContentsOfFile:again]; unlink(again.fileSystemRepresentation);
         fprintf(stderr, "[app] the game ended: %d%s\n", r, next ? ", and starts again" : ""); fflush(stderr);

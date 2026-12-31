@@ -5,5 +5,11 @@ set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); kit=$1 out=$2 part=$2.part; mkdir -p "$part"; exec > "$out.log" 2>&1
 trap 'rc=$?; [ $rc = 0 ] || echo "translate.sh: failed ($rc)"' EXIT
 "${PYTHON:-python3}" "$here/x86c.py" "$kit" "$part" -j "${J:-6}"
-rm -f "$part/walk_window"; J=${J:-6} "$here/build-lib.sh" "$part" -O2
-[ -x "$part/walk_window" ]; mv "$part" "$out"
+key=$(cat "$here"/{tune.py,probe.c,cpu.h,hooks.txt} "$kit/walk_window.exe" <("${CC:-clang}" --version) | sha256sum)
+trial=$(J=${J:-6} "${PYTHON:-python3}" "$here/tune.py" "$part" "$key" | tee "$part/profile.log" | tail -1)
+cat "$part/profile.log"
+read -r opt jobs <<< "$trial"
+rm -f "$part/walk_window"; J=$jobs "$here/build-lib.sh" "$part" "$opt"
+[ -x "$part/walk_window" ] || exit 1
+if [ -d "$out" ]; then mv "$out" "$out.previous"; fi
+mv "$part" "$out"; rm -rf "$out.previous"

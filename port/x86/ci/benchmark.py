@@ -1,0 +1,112 @@
+"""Standalone policy, safety and first-run checks. No game files or GPU required."""
+import io, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import benchmark as b
+import tune
+
+
+def device(hz, *, vr=False, capacity=999, gpu=1, ticks=30, ceiling=200, hot=False, changed=False, resized=False, menu=False, geometry=False):
+    runs = []
+    def sample(n, cfg, sec):
+        scale = cfg['EyeScale' if vr else 'Resolution3D']
+        runs.append((n, scale, sec))
+        target = hz if cfg['FrameRate'] == 'display' else cfg['FrameRate']
+        fps = min(target, capacity * (100 / scale)**2)
+        if geometry and n == 21 and cfg.get('SmoothModels'): fps = 20
+        if menu and n == 374 and cfg['MinigameHiRes']: fps = 12
+        return dict(scenario=n, settings=cfg, percent=min(scale, ceiling), ticks=ticks,
+                    screen_w=1920 if resized and n == 1 else 1200, screen_h=600,
+                    moves=60, steps=90, actors=110, skipped=0, elapsed=sec, last=fps,
+                    hz=60 if changed and n == 1 else hz, gpu=gpu, height=1080, fps=fps,
+                    thermal=3 if hot and scale > 100 and sec == 30 else 0)
+    cfg, _ = b.optimize(sample, {}, vr, lambda: 155)
+    if cfg: assert runs[-1][2] == 30
+    return cfg, runs
+
+
+for rate in (59.94, 60, 90, 119.88, 120, 144, 165, 240, 360, 480):
+    cfg, runs = device(rate, capacity=5000)
+    assert cfg['Resolution3D'] == 200 and cfg['FrameRate'] == 'display'
+    assert all((6, scale, 2) in runs for scale in (125, 150, 200))
+    assert {0, 374, 1, 6, 9, 21} <= {n for n, scale, sec in runs if scale == 200}
+cfg, runs = device(120, capacity=80)
+assert cfg['Resolution3D'] == 100 and cfg['FrameRate'] == 60 and min(s for n,s,t in runs) == 100
+assert device(120, ticks=24)[0] is None
+assert device(60, capacity=38)[0]['Resolution3D'] == 75
+assert device(90, vr=True, capacity=30)[0]['EyeScale'] == 50
+assert device(120, gpu=0)[0]['Resolution3D'] == 100
+assert device(120, ceiling=125)[0]['Resolution3D'] == 125
+assert device(120, hot=True)[0]['Resolution3D'] == 100
+assert device(120, changed=True)[0] is None
+assert device(120, resized=True)[0] is None
+assert device(60, geometry=True)[0]['SmoothModels'] == 0
+assert device(60, menu=True, gpu=0)[0]['MinigameHiRes'] == 0
+assert cfg['Aspect'] == 2 and cfg['ChatScale'] == 125 and cfg['MinimapScale'] == 1.25
+with patch('builtins.open', return_value=io.StringIO('MemAvailable: 480000 kB')):
+    assert tune.limit(16) == 1
+assert device(60, capacity=4)[0] is None
+a = [dict(result=i, seconds=1, compile=1) for i in range(3)]
+fast = [dict(x, seconds=.9, compile=1.15) for x in a]
+assert tune.select(a, fast) == '-O3'
+for override in (dict(result=7), dict(seconds=.96)):
+    assert tune.select(a, [*fast[:2], dict(fast[2], **override)]) == '-O2'
+assert tune.select(a, [dict(x, compile=1.16) for x in fast]) == '-O2'
+assert tune.select(a[:1], fast[:1]) == '-O2'
+s = b.stats(dict(elapsed=1, steps=30, gaps=[10]*90+[100], hz=120, repeats=10), 6, {})
+assert s['fps'] == 91 and s['p99'] == 100 and s['low'] == 10 and s['missed'] == 19
+
+with tempfile.TemporaryDirectory() as d:
+    root = Path(d)
+    kit, game = root/'kit', root/'game'
+    kit.mkdir(); game.mkdir()
+    settings = kit/'settings.json'
+    marker = game/'benchmark.json'
+    b.write(settings, {'Volume': 12, 'SmoothMotion': 0, 'AntiAliasing': 0, 'FrameRate': 30, 'Account': 'private'})
+    b.write(kit/'port-video.json', {'Resolution3D': 50, 'other': 7})
+    before = settings.read_bytes()
+    def play(env, folder, timeout):
+        assert 'Account' not in b.read(folder/'settings.json')
+        assert env['SM64DS_MODS'] == '0' and env['SM64DS_SAVE_PATH'] == 'Z:' + str(folder/'scratch.sav')
+        assert folder != kit and 'SM64DS_ACCOUNT_API' not in env
+        sec = float(env['SM64DS_BENCH'].split(',')[-1])
+        b.write(folder/'sample.json', dict(elapsed=sec, steps=30*sec, gaps=[1000/60]*int(60*sec),
+            hz=60, moves=25*sec, actors=100, skipped=0, repeats=0, height=720, gpu=2, cpu=8, between=3,
+            percent=int(env['SM64DS_3D'])))
+    def skip(env, folder, timeout): (folder/'skip').touch()
+    def fail(*args): raise RuntimeError('No surface')
+    for action, expected in ((skip, 'skipped'), (fail, 'failed'), (play, 'kept')):
+        b.run(kit, game, False, action, lambda *args: 'keep')
+        assert b.read(marker)['status'] == expected and settings.read_bytes() == before
+        b.run(kit, game, False, lambda *_: sys.exit('startup loop'))
+        marker.unlink()
+    original = b.write
+    def full(path, data):
+        if path == settings: raise OSError('disk full')
+        original(path, data)
+    with patch.object(b, 'write', full):
+        b.run(kit, game, False, play, lambda *args: 'apply')
+    assert b.read(marker)['status'] == 'failed' and b.resolution(kit, False) == 50
+    assert settings.read_bytes() == before and b.read(kit/'port-video.json')['other'] == 7
+    marker.unlink()
+    b.run(kit, game, False, play, lambda *args: 'apply')
+    assert b.read(marker)['status'] == 'applied' and 'private' not in marker.read_text()
+    assert b.read(settings)['Volume'] == 12 and b.read(settings)['Account'] == 'private'
+    assert b.read(settings)['SmoothMotion'] == 1 and b.read(settings)['FrameRate'] == 'display'
+    assert b.resolution(kit, False) == 200 and b.read(kit/'port-video.json')['other'] == 7
+    for action in ('again', 'both'):
+        if marker.exists(): marker.unlink()
+        b.run(kit, game, False, play, lambda *args: action)
+        assert not marker.exists() and (game/'benchmark-both').exists() == (action == 'both')
+    class CC: jobs = 1
+    with patch.object(tune, 'measure', side_effect=KeyboardInterrupt):
+        try: tune.tune(CC, d, 'build', [])
+        except KeyboardInterrupt: pass
+    assert tune.tune(CC, d, 'build', []) == ('-O2', 1)
+    with patch.object(tune, 'measure', return_value=dict(opt='-O3', jobs=1)) as m:
+        assert tune.tune(CC, d, 'upgrade', []) == ('-O3', 1)
+        assert tune.tune(CC, d, 'upgrade', []) == ('-O3', 1)
+        assert m.call_count == 1
+print('Benchmark checks passed')

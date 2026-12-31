@@ -527,13 +527,15 @@ static XrFoveationProfileFB g_fov[2];                       /* the usual one, an
 
 /* A busy place gets fewer points instead of missed pictures: down at once, up again when there is plenty of time left. First at the edges;
    the whole picture last, as the maps are for its full size: the sharp part is off then. */
+static int eye_percent = 100, measuring;
+extern void bench_present(int, int, double, double, int, int, int, int, int) __attribute__((weak));
 static float g_scale = 1;
 static uint32_t eye_size(uint32_t full) { return (uint32_t)((float)full * g_scale) & ~7u; }
 static void scale_keep(double ms, double period)
 {
     static double mean;
     static int calm;
-    if (ms <= 0) return;
+    if (ms <= 0 || measuring) return;
     mean = mean ? mean + (ms - mean) * 0.2 : ms;
     if (g_fov[0] && mean > 0.72 * period && !g_tight) {
         g_tight = 1;
@@ -596,8 +598,8 @@ static int eyes_make(Eyes *e, uint32_t w, uint32_t h)
         if (e->map[0]) host_log("[xr] sharpest where you look: maps of %ux%u, %s\n", maps[0].width, maps[0].height, g_can_gaze ? "with the eyes" : "always the middle");
         else host_log("[xr] sharp everywhere\n");
     }
-    gx_image(&e->soft, w, h, 1, 2, EYE_FORMAT, EYE_SAMPLES, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    gx_image(&e->depth, w, h, 1, 2, GX_DEPTH, EYE_SAMPLES, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    if (!gx_image(&e->soft, w, h, 1, 2, EYE_FORMAT, EYE_SAMPLES, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT) ||
+        !gx_image(&e->depth, w, h, 1, 2, GX_DEPTH, EYE_SAMPLES, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return 0;
     host_log("[xr] eyes: %ux%u each\n", w, h);
     return 1;
 }
@@ -1193,6 +1195,61 @@ int xr_refresh(int64_t *last, int64_t *period, int *waiting)
 }
 
 /* one line every ten seconds: how the refreshes went */
+/* A fixed quad in local space. Render and release the ordinary eye images
+   first so the measured work includes both eyes and foveation. */
+static Chain test_panel;
+static GxBuffer test_text[GX_FRAMES];
+static int panel_update(VkCommandBuffer cb)
+{
+    enum { W = 1152, H = 684 };
+    static int review, page, pages, ready;
+    static unsigned old;
+    static char lines[100][92];
+    static int n, allow;
+    if (!ready) {
+        FILE *f = fopen("report", "r");
+        review = f != NULL;
+        if (!f) f = fopen("progress", "r");
+        if (!f) return 0;
+        while (n < 100 && fgets(lines[n], sizeof lines[n], f)) {
+            lines[n][strcspn(lines[n], "\r\n")] = 0;
+            if (strstr(lines[n], "Validated at")) allow = 1;
+            ++n;
+        }
+        fclose(f); pages = (n + 23) / 24;
+        old = g_pad.buttons;
+    }
+    const unsigned down = g_pad.buttons & ~old;
+    old = g_pad.buttons;
+    const char *answer = down & 0x2000 ? (review ? "keep" : "skip") :
+        review && down & 0x4000 ? "again" : review && down & 0x8000 ? "both" :
+        allow && down & 0x1000 ? "apply" : NULL;
+    if (answer) {
+        FILE *f = fopen(review ? "choice" : "skip", "w");
+        if (f) { fputs(answer, f); fclose(f); }
+    }
+    if (ready && (!(down & 15) || pages < 2)) return 0;
+    if (ready) page = (page + (down & 5 ? pages - 1 : 1)) % pages;
+    if (!test_panel.sc && !chain_make(&test_panel, W, H, 1, VK_FORMAT_B8G8R8A8_SRGB,
+        XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT)) return 0;
+    GxBuffer *buf = &test_text[g_at];
+    if (!buf->at) gx_buffer(buf, W * H * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    uint32_t *p = buf->at;
+    for (int i = 0; i < W * H; ++i) p[i] = 0xff101722;
+    keys_text(p, W, 28, 28, 4, review ? "Performance results" : "Optimizing graphics", 0xff96efce);
+    for (int i = 0; i < 24 && i + page * 24 < n; ++i)
+        keys_text(p, W, 28, 90 + 21 * i, 2, lines[i + page * 24], 0xffffffff);
+    keys_text(p, W, 28, 610, 2, !review ? "B  Skip" : allow ?
+        "A  Apply recommended settings    B  Keep mine" : "B  Keep mine", 0xff96efce);
+    if (review) keys_text(p, W, 28, 644, 2, "D-pad  Page    X  Run benchmark again    Y  Rebuild and retest", 0xffffffff);
+    if (g_rgba) px_copy(p, p, W * H);
+    VkImage image = chain_take(&test_panel);
+    if (!image) return 0;
+    copy_to(cb, buf->buf, image, W, H);
+    ready = 1;
+    return 1;
+}
+
 static unsigned g_again, g_missed_pic;   /* the same picture as at the refresh before (not while all is black), pictures of the game never shown */
 static void report(XrTime shown, XrDuration period, double work)
 {
@@ -1251,7 +1308,8 @@ static void frame(void)
     refresh_note(fs.predictedDisplayTime, fs.predictedDisplayPeriod);
     g_at = (g_at + 1) % GX_FRAMES;
     vkWaitForFences(g_vk.dev, 1, &g_fence[g_at], VK_TRUE, UINT64_MAX);
-    scale_keep(ticks_read(), (double)fs.predictedDisplayPeriod * 1e-6);
+    const double measured_gpu = ticks_read();
+    scale_keep(measured_gpu, (double)fs.predictedDisplayPeriod * 1e-6);
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < sizeof g_shot / sizeof *g_shot; ++i)
         if (g_shot[i].state == S_GPU && g_shot[i].frame == g_at) g_shot[i].state = S_FREE;
@@ -1271,6 +1329,8 @@ static void frame(void)
     vr_take(&pic, count, count > GX_FRAMES ? count - GX_FRAMES : 0, t0 < g_veil);
     centre_keep(fs.predictedDisplayTime, pic.kind, t0);
     static unsigned was_serial;
+    int fresh = pic.kind == VR_PLAY && pic.serial != was_serial;
+    const unsigned lost = fresh && was_serial && pic.serial > was_serial ? pic.serial - was_serial - 1 : 0;
     if (pic.kind == VR_PLAY && was_serial) { if (pic.serial == was_serial) g_again += t0 > g_veil; else g_missed_pic += pic.serial - was_serial - 1; }
     was_serial = pic.kind == VR_PLAY ? pic.serial : 0;
     static int was_kind;
@@ -1296,6 +1356,7 @@ static void frame(void)
         int took = 0, took_over = 0, cinema = 0;
         float clip[GX_CLIP] = {0}, dst[4];
         const VkCommandBuffer cb = frame_open();
+        const int panel = measuring && panel_update(cb);
         shot_take(cb, &g_screen, 0, 0, &took);
         if (pic.kind != VR_FLAT) shot_take(cb, &g_over, 1, pic.serial, &took_over);
         int took_keys = 0;
@@ -1351,6 +1412,8 @@ static void frame(void)
         ticked(2);
         frame_send();
         look_save(eye_size(g_eyes.c.w), eye_size(g_eyes.c.h));
+        if (pic.kind != VR_PLAY) fresh = took;
+        if (panel) chain_give(&test_panel);
         if (took) chain_give(&g_screen);
         if (took_over) chain_give(&g_over);
         if (took_keys) chain_give(&g_keys);
@@ -1404,11 +1467,24 @@ static void frame(void)
             layer[n++] = (const XrCompositionLayerBaseHeader *)&dot;
         }
     }
+    if (measuring) {
+        room = 0; n = 0;
+        if (fs.shouldRender && test_panel.sc) {
+            quad[0] = (XrCompositionLayerQuad){XR_TYPE_COMPOSITION_LAYER_QUAD, .space = g_local,
+                .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = from_base(0, 0, -2),
+                .size = {1.8f, 1.069f}, .subImage = {test_panel.sc, {{0, 0}, {1152, 684}}, 0}};
+            layer[n++] = (const XrCompositionLayerBaseHeader *)&quad[0];
+        }
+    }
     XrFrameEndInfo ei = {XR_TYPE_FRAME_END_INFO, .displayTime = fs.predictedDisplayTime, .environmentBlendMode = room ? XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND : XR_ENVIRONMENT_BLEND_MODE_OPAQUE,
                          .layerCount = n, .layers = layer};
     gx_vk_lock();
     r = xrEndFrame(g_session, &ei);
     gx_vk_unlock();
+    if (measuring && bench_present && fs.predictedDisplayPeriod > 0) {
+        bench_present(fresh && fs.shouldRender && XR_SUCCEEDED(r), (int)lost, 1e9 / fs.predictedDisplayPeriod,
+                      measured_gpu, (int)eye_size(g_eyes.c.w), (int)eye_size(g_eyes.c.h), eye_percent, g_eyes.c.w, g_eyes.c.h);
+    }
     ok_(r, "xrEndFrame");
     report(fs.predictedDisplayTime, fs.predictedDisplayPeriod, now_s() - t0);
 }
@@ -1421,8 +1497,33 @@ static void *headset(void *arg)
     fov_make();
     XrViewConfigurationView v[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     uint32_t nv = 2;
-    if (!OK(xrEnumerateViewConfigurationViews(g_inst_xr, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &nv, v)) ||
-        !eyes_make(&g_eyes, v[0].recommendedImageRectWidth, v[0].recommendedImageRectHeight)) host_fatal("no picture for the eyes");
+    if (!OK(xrEnumerateViewConfigurationViews(g_inst_xr, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &nv, v)) || nv != 2)
+        host_fatal("No stereo view");
+    measuring = getenv("SM64DS_BENCH") != NULL;
+    const char *scale = getenv("SM64DS_EYE_SCALE");
+    eye_percent = scale ? atoi(scale) : 100;
+    if (eye_percent < 50 || eye_percent > 200) eye_percent = 100;
+    VkPhysicalDeviceMemoryProperties mem;
+    vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mem);
+    uint64_t heap = 0;
+    for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+        if ((mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && mem.memoryHeaps[i].size > heap)
+            heap = mem.memoryHeaps[i].size;
+    for (;;) {
+        uint32_t w = v[0].recommendedImageRectWidth * (uint32_t)eye_percent / 100;
+        uint32_t h = v[0].recommendedImageRectHeight * (uint32_t)eye_percent / 100;
+        float factor = g_fov[0] ? FOV_SIZE : 1;
+        if ((eye_percent <= 100 || (w * factor <= v[0].maxImageRectWidth && h * factor <= v[0].maxImageRectHeight &&
+             (double)w * h * factor * factor * 96 <= heap / 3)) && eyes_make(&g_eyes, w, h)) break;
+        gx_image_free(&g_eyes.soft); gx_image_free(&g_eyes.depth);
+        for (size_t j = 0; j < sizeof g_eyes.view / sizeof *g_eyes.view; ++j) {
+            if (g_eyes.view[j]) vkDestroyImageView(g_vk.dev, g_eyes.view[j], NULL);
+            if (g_eyes.map[j]) vkDestroyImageView(g_vk.dev, g_eyes.map[j], NULL);
+        }
+        chain_free(&g_eyes.c); memset(&g_eyes, 0, sizeof g_eyes);
+        if (eye_percent <= 50) host_fatal("no picture for the eyes");
+        eye_percent = eye_percent > 100 ? 100 : 50;
+    }
     for (;;) {
         events();
         pthread_mutex_lock(&g_lock);

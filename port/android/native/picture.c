@@ -63,8 +63,8 @@ static uint64_t g_frame = 1, g_done;                                /* pictures 
 static int g_state, g_stop;
 static int g_w = 1280, g_h = 720, g_soft = 1, g_filter = 2, g_hz;
 static int64_t g_last, g_period;
-static int g_three = 100;
-void pic_three(int percent) { const char *e = getenv("SM64DS_3D"); if (e && *e) percent = atoi(e); g_three = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
+static _Atomic int g_three = 100;
+void pic_three(int percent) { const char *e = getenv("SM64DS_3D"); if (e && *e) percent = atoi(e); g_three = percent < 25 ? 25 : percent > 200 ? 200 : percent; }
 static void keep(Picture *to, const Picture *p)                     /* g_lock held; p NULL: nothing */
 {
     if (p && p->scene) ++p->scene->holds;
@@ -480,7 +480,7 @@ static int next(Picture *out)
         if (out->over) out->over->last = g_frame;
     }
     pthread_mutex_unlock(&g_lock);
-    return any || again;
+    return any ? 1 : again ? 2 : 0;
 }
 
 static struct { pthread_mutex_t lock; pthread_cond_t came; uint32_t *to; int w, h, got; } g_take = {.lock = PTHREAD_MUTEX_INITIALIZER, .came = PTHREAD_COND_INITIALIZER};
@@ -564,6 +564,7 @@ static void clock_start(void)
     const VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * FLIGHT};
     if (vkCreateQueryPool(g_vk.dev, &ci, NULL, &g_clock) == VK_SUCCESS) g_tick_ns = pr.limits.timestampPeriod; else g_clock = VK_NULL_HANDLE;
 }
+extern void bench_present(int, int, double, double, int, int, int, int, int) __attribute__((weak));
 static void clock_read(int fly)
 {
     uint32_t t[2];
@@ -572,9 +573,27 @@ static void clock_read(int fly)
     if (vkGetQueryPoolResults(g_vk.dev, g_clock, 2 * (uint32_t)fly, 2, sizeof t, t, 4, 0) != VK_SUCCESS) return;
     const double ms = (double)(t[1] - t[0]) * g_tick_ns / 1e6;       /* 32 bits of it are enough, also over their end */
     if (ms >= 1000) return;
+    if (bench_present) bench_present(-1, 0, 0, ms, 0, 0, 0, 0, 0);
     pthread_mutex_lock(&g_lock); g_chip_ms += ms; ++g_chip_n; pthread_mutex_unlock(&g_lock);
 }
 double pic_chip(int fresh) { pthread_mutex_lock(&g_lock); const double ms = g_chip_n ? g_chip_ms / g_chip_n : 0; if (fresh) { g_chip_ms = 0; g_chip_n = 0; } pthread_mutex_unlock(&g_lock); return ms; }
+static int dropped;
+static int target_fits(uint32_t w, uint32_t h, int soft)
+{
+    static uint32_t limit;
+    static uint64_t heap;
+    if (!limit) {
+        VkPhysicalDeviceProperties props;
+        VkPhysicalDeviceMemoryProperties mem;
+        vkGetPhysicalDeviceProperties(g_vk.phys, &props);
+        limit = props.limits.maxImageDimension2D;
+        vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mem);
+        for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+            if ((mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && mem.memoryHeaps[i].size > heap)
+                heap = mem.memoryHeaps[i].size;
+    }
+    return w <= limit && h <= limit && (uint64_t)w * h * (soft ? 36 : 8) * FLIGHT <= heap / 3;
+}
 static uint32_t g_up_n; uint32_t pic_shown(void) { return __atomic_load_n(&g_up_n, __ATOMIC_RELAXED); }
 static void refresh(int64_t at)                                     /* once for every refresh of the screen */
 {
@@ -596,7 +615,8 @@ static void refresh(int64_t at)                                     /* once for 
     done_up(fly);
     Picture p;
     pthread_mutex_lock(&g_win_lock);
-    if (!next(&p)) { ++g_n.idle; pthread_mutex_unlock(&g_win_lock); return; }
+    const int fresh = next(&p);
+    if (!fresh) { if (bench_present) bench_present(0, 0, g_period ? 1e9 / g_period : 0, 0, 0, 0, 0, 0, 0); ++g_n.idle; pthread_mutex_unlock(&g_win_lock); return; }
     ++g_n.shown;
     const int win = g_win.s && (!g_win.bad || chain_make()) && g_win.chain, wants = aid_wants() || take_wanted();
     uint32_t i = 0;
@@ -613,21 +633,34 @@ static void refresh(int64_t at)                                     /* once for 
             p.dst[0] = (int)(p.dst[0] * sx); p.dst[2] = (int)(p.dst[2] * sx); p.dst[1] = (int)(p.dst[1] * sy); p.dst[3] = (int)(p.dst[3] * sy);
         }
         const VkCommandBuffer cb = g_fly[fly].cb;
-        const uint32_t three = (uint32_t)g_three;
+        static uint32_t ceiling = 200;
+        static int no_msaa;
+        uint32_t three = (uint32_t)g_three;
+        if (three > ceiling) three = ceiling;
         const VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) gx_target(&g_fly[fly].three, ((uint32_t)p.dst[2] * three + 99) / 100, ((uint32_t)p.dst[3] * three + 99) / 100, g_soft);
-        else if (!g_fly[fly].three.fb) gx_target(&g_fly[fly].three, 16, 16, 0);
+        GxTarget *target = &g_fly[fly].three;
+        if (p.scene && p.dst[2] > 0 && p.dst[3] > 0) {
+            for (;;) {
+                uint32_t tw = ((uint32_t)p.dst[2] * three + 99) / 100, th = ((uint32_t)p.dst[3] * three + 99) / 100;
+                int soft = g_soft && !no_msaa;
+                if ((three <= 100 || target_fits(tw, th, soft)) && gx_target(target, tw, th, soft)) break;
+                if (three > 100) ceiling = three = 100;
+                else if (soft) no_msaa = 1;
+                else if (three > 25) ceiling = three = three > 50 ? 50 : 25;
+                else host_fatal("Cannot allocate the smallest Vulkan target");
+            }
+        } else if (!target->fb && !gx_target(target, 16, 16, 0)) host_fatal("Cannot allocate the menu target");
         VK(vkBeginCommandBuffer(cb, &bi));
         if (g_clock) { vkCmdResetQueryPool(cb, g_clock, 2 * (uint32_t)fly, 2); vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly); }
         if (p.scene) gx_scene_draw(p.scene->s, cb, &g_fly[fly].three);
         else gx_barrier(cb, g_fly[fly].three.picture.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        const VkDescriptorImageInfo ii = {three < 100 ? g_smooth : g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo ii = {three != 100 ? g_smooth : g_near, g_fly[fly].three.picture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorBufferInfo bu = {p.over->buf.buf, 0, VK_WHOLE_SIZE};
         const VkWriteDescriptorSet wr[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
             {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fly[fly].set, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bu}};
         vkUpdateDescriptorSets(g_vk.dev, 2, wr, 0, NULL);
         if (got) finish(cb, &g_way[0], g_win.fb[i], w, h, g_fly[fly].set, &p);
-        if (g_clock) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly + 1); g_fly[fly].clocked = p.scene != NULL; }
+        if (g_clock) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_clock, 2 * (uint32_t)fly + 1); g_fly[fly].clocked = 1; }
         VK(vkEndCommandBuffer(cb));
         VK(vkResetFences(g_vk.dev, 1, &g_fly[fly].fence));
         gx_vk_submit(cb, got ? g_fly[fly].got : VK_NULL_HANDLE, got ? g_win.drawn[i] : VK_NULL_HANDLE, g_fly[fly].fence);
@@ -644,7 +677,15 @@ static void refresh(int64_t at)                                     /* once for 
 #ifdef HOST_WINDOW
             if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) g_sent = id;
 #endif
-            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else { __atomic_add_fetch(&g_up_n, 1, __ATOMIC_RELAXED); driver_shown(); }
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) g_win.bad = 1; else { __atomic_add_fetch(&g_up_n, 1, __ATOMIC_RELAXED); driver_shown();
+                int screen_w = (int)w, screen_h = (int)h;
+#ifdef HOST_WINDOW
+                int hz;
+                host_screen(&screen_w, &screen_h, &hz);
+#endif
+                if (bench_present) bench_present(fresh == 1, __atomic_exchange_n(&dropped, 0, __ATOMIC_RELAXED), g_period ? 1e9 / g_period : 0, 0,
+                    p.scene ? (int)target->w : p.dst[2], p.scene ? (int)target->h : p.dst[3], no_msaa && g_soft ? 0 : (int)three, screen_w, screen_h);
+            }
         }
         if (wants) shot(&p, fly);
     }
@@ -681,18 +722,28 @@ static void *screen_main(void *x)
 /* In step with the monitor: the last picture is waited for until it is up, and that moment is the refresh. Where a driver can't say it, or nothing new was shown, the clock counts on. */
 static void *window_main(void *x)
 {
-    const PFN_vkWaitForPresentKHR shown = g_vk.waits ? (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(g_vk.dev, "vkWaitForPresentKHR") : NULL;
+    int timeouts = 0;
+    PFN_vkWaitForPresentKHR shown = g_vk.waits ? (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(g_vk.dev, "vkWaitForPresentKHR") : NULL;
     int64_t at = (int64_t)host_clock_ns(0);
     uint64_t seen = 0;
     host_log("[pic] pictures %s\n", shown ? "in step with the monitor" : "by the clock");
     while (!g_stop) {
         const int64_t step = 1000000000ll / window_hz();
         int up = 0;
-        if (shown && g_sent && g_sent != seen && g_win.chain) up = shown(g_vk.dev, g_win.chain, g_sent, 100000000ull) == VK_SUCCESS;      /* only this thread makes a chain or ends it */
+        if (shown && g_sent && g_sent != seen && g_win.chain) {
+            /* Some compositors advertise present waits but never signal them. */
+            VkResult r = shown(g_vk.dev, g_win.chain, g_sent, (uint64_t)step * 3);
+            up = r == VK_SUCCESS;
+            timeouts = r == VK_TIMEOUT ? timeouts + 1 : 0;
+            if (timeouts >= 3) {
+                host_log("[pic] no presentation feedback, using monitor clock\n");
+                shown = NULL;
+            }
+        }
         seen = g_sent;
         int64_t now = (int64_t)host_clock_ns(0);
         at += step;
-        if (!up && at > now) { host_sleep_ns((uint64_t)(at - now)); now = at; }
+        if ((!up || now + step / 2 < at) && at > now) { host_sleep_ns((uint64_t)(at - now)); now = at; }
         const int64_t off = now - at;                               /* a little is this thread waking up late, more is a refresh missed */
         at = off > step / 2 || off < -step / 2 ? now : up ? at + off / 8 : at;
         refresh(at);
@@ -810,6 +861,7 @@ static u32 show(const Picture *p)
     }
     __atomic_add_fetch(&g_made, 1, __ATOMIC_RELAXED);
     late = g_nrow == ROW;
+    if (late) __atomic_add_fetch(&dropped, 1, __ATOMIC_RELAXED);
     Picture q = *p; q.hold = g_hold;
     keep(&g_row[late ? ROW - 1 : g_nrow++], &q);
     pthread_mutex_unlock(&g_lock);

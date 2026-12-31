@@ -64,6 +64,11 @@ def run(cmd):
 def link(objs, out, more=()): sys.exit("no mods that are programs on an iPhone")
 
 
+def open_probe(path):
+    if hasattr(sys, "open_probe"): return ctypes.CDLL(path, handle=sys.open_probe(path))
+    return ctypes.CDLL(path)
+
+
 def finish(d, objs): library(d, "game.dylib", objs + sorted(d + "/base/" + o for o in os.listdir(d + "/base")))
 
 

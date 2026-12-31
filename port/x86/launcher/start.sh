@@ -25,9 +25,9 @@ ready() {                                                                    # b
           echo "$l" > "$root/launcher.new/of"; } > "$root/launcher.log" 2>&1 || { say "The launcher of this version could not be fitted. See $root/launcher.log"; return 1; }
         rm -rf "$root/launcher"; mv "$root/launcher.new" "$root/launcher"
     fi
-    s=$(cd "$src" && cat x86c.py hooks.txt translate.sh mod.sh build-lib.sh launcher/screen.c ./*.[ch] ../wasm/host_{common,linux,frame}/* 2> /dev/null | sha256sum | cut -c1-16)
+    s=$(cd "$src" && cat <("${CC:-clang}" --version) x86c.py tune.py benchmark.py hooks.txt translate.sh mod.sh build-lib.sh launcher/screen.c ./*.[ch] ../wasm/host_{common,linux,frame}/* 2> /dev/null | sha256sum | cut -c1-16)
     [ "$(cat "$root/app/of" 2> /dev/null)" = "$s" ] || { rm -rf "$root/app"; mkdir -p "$root/app"; echo "$s" > "$root/app/of"; }           # another version of the translator: all of it anew
-    if [ ! -x "$root/app/$g/walk_window" ]; then
+    if [ ! -x "$root/app/$g/walk_window" ] || [ -f "$root/app/$g/benchmark-both" ]; then
         "$src/translate.sh" "$kit" "$root/app/$g" & p=$!
         while kill -0 $p 2>/dev/null; do                                     # 184 files of C and as many objects, more or less
             echo $(( $(find "$root/app/$g.part" -name 'x*.c' -o -name 'x*.o' 2>/dev/null | wc -l) * 97 / 370 )); sleep 1
@@ -39,6 +39,12 @@ ready() {                                                                    # b
 version() { "$PYTHON" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$kit/version.json"; }
 
 [ "$1" != prepare ] || { ready; exit; }                                       # install.sh: so that the first start needs no wait
+if [[ $1 = benchmark || $1 = benchmark-both ]]; then
+    app=$root/app/$(sum "$kit/walk_window.exe")
+    rm -f "$app/benchmark.json"
+    if [ "$1" = benchmark-both ] && [ -d "$app" ]; then touch "$app/benchmark-both"; fi
+    shift
+fi
 while :; do
     ready || exit 1
     [ "$SM64DS_SCREEN" != later ] || [ ! -x "$root/app/$(sum "$kit/walk_window.exe")/screen" ] || exec env -u SM64DS_SCREEN "$0" "$@"

@@ -82,7 +82,7 @@ final class Controls extends View {
         setContentDescription("The game");
         setFocusable(true); setFocusableInTouchMode(true); setDefaultFocusHighlightEnabled(false);       // a held mouse is only told to the view with the focus
     }
-    private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); App.three(three = kept.getInt("three", 100)); for (Knob k : knobs) read(k); }
+    private void read() { alpha = kept.getInt("alpha", 55); speed = kept.getFloat("speed", 1); fixed = kept.getBoolean("fixed", false); shakes = kept.getBoolean("shakes", true); App.three(three = resolution()); for (Knob k : knobs) read(k); }
     private void read(Knob k) {
         k.on = kept.getBoolean(k.id + ".on", k.usual || k.bit == DPAD && (kept.getBoolean("up.on", false) || kept.getBoolean("left.on", false)));       // it was four buttons before 0.6
         k.scale = kept.getFloat(k.id + ".scale", 1);
@@ -386,7 +386,30 @@ final class Controls extends View {
         b.post(() -> b.requestRectangleOnScreen(new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight())));
     }
     private GridLayout grid(int wide) { GridLayout g = new GridLayout(getContext()); g.setColumnCount(columns = wide); items.clear(); at = -1; return g; }
-    void three(int percent) { kept.edit().putInt("three", three = percent).apply(); App.three(percent); }
+    private java.io.File video() { return new java.io.File(getContext().getFilesDir(), "kit/port-video.json"); }
+    private int resolution() {
+        try {
+            return new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(video().toPath()))).getInt("Resolution3D");
+        } catch (Exception e) { return kept.getInt("three", 100); }
+    }
+    void three(int percent) {
+        try {
+            java.io.File part = new java.io.File(video().getPath() + ".part");
+            org.json.JSONObject options = video().exists()
+                ? new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(video().toPath()))) : new org.json.JSONObject();
+            java.nio.file.Files.write(part.toPath(), options.put("Resolution3D", percent).toString(2).getBytes());
+            if (!part.renameTo(video())) throw new java.io.IOException();
+            App.three(three = percent);
+        } catch (Exception e) { game.say("Could not save 3D resolution"); }
+    }
+    private void repeat(boolean rebuild) {
+        java.io.File folder = new java.io.File(getContext().getFilesDir(), "game");
+        try {
+            if (rebuild) new java.io.File(folder, "benchmark-both").createNewFile();
+            java.nio.file.Files.deleteIfExists(new java.io.File(folder, "benchmark.json").toPath());
+            game.say(rebuild ? "Close and reopen the app to rebuild and test" : "Quit and press PLAY to test graphics");
+        } catch (java.io.IOException e) { game.say("Could not schedule the benchmark"); }
+    }
     private void more() {
         GridLayout g = grid(3);
         add(g, "Keyboard", () -> game.keyboard());
@@ -405,8 +428,9 @@ final class Controls extends View {
         key(g, "Speed and place", 0x72);
         add(g, "Report a problem", () -> { Game.tap(0x75); game.say("The report waits in the launcher. It stays on this phone."); });
         if (Keys.shake(0, 0)) add(g, shakes ? "Rumble off" : "Rumble on", () -> { kept.edit().putBoolean("shakes", shakes = !shakes).apply(); if (shakes) Keys.shake(180, 200); });
-        add(g, "3D resolution: " + three + " %", () -> { three(three > 75 ? 75 : three > 50 ? 50 : 100); game.say("3D resolution " + three + " %" + (three < 100 ? ": less work for the phone" : "")); });
-        add(g, "Test this phone's speed", () -> { new java.io.File(getContext().getFilesDir(), "speed").delete(); game.say("Quit and press PLAY: it is measured first"); });
+        add(g, "3D resolution: " + three + " %", () -> { three(three == 100 ? 125 : three == 125 ? 150 : three == 150 ? 200 : three == 200 ? 50 : three == 50 ? 75 : 100); game.say("3D resolution " + three + " %" + (three < 100 ? ": less work for the phone" : "")); });
+        add(g, "Run benchmark again", () -> repeat(false));
+        add(g, "Rebuild and run both tests", () -> repeat(true));
         add(g, "Buttons, stick, camera speed", () -> { letGo(); edit = true; chosen = null; place(); editor(); });
         add(g, "Quit", () -> game.leave());
         open(g, Gravity.CENTER);

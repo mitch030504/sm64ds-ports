@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../bench_play.h"
 extern char **environ;
 
 /* a file that is there whole or not at all */
@@ -23,6 +24,7 @@ int main(int argc, char **argv)
         FILE *f = ask(dir, "open", part);
         return !f || fputs(argv[1], f) < 0 || asked(f, part);
     }
+    if (argc == 1) benchmark("quest", argv[0]);
     snprintf(p, sizeof p, "%s/out", dir); unlink(p);
     if (mkfifo(p, 0600)) { perror(p); return 1; }
     FILE *f = ask(dir, "play", part);

@@ -436,6 +436,7 @@ static void done(u32 code)
     if (win_end) win_end();
     fflush(NULL); win_next(); _exit((int)code);
 }
+void win_benchmark_end(void) { done(0); }
 static struct Object { u8 kind, manual, on; u32 count, owner, code, refs; u64 due; char name[64]; pid_t pid; } g_ob[4096];
 #define OB(h) ((h) >= 0x10000u && (h) < 0x10000u + 4 * 4096u ? &g_ob[((h) - 0x10000u) / 4] : &g_ob[0])
 static u32 object(int kind)
@@ -1054,8 +1055,35 @@ static __attribute__((noinline)) int start(char **argv, int argc)        /* on i
     const size_t got = fread(AT(x86_base), 1, x86_size, f); fclose(f);
     if (got < 4096) { fprintf(stderr, "%s is too short\n", p); return 1; }
     { char *const d = realpath(argv[1], NULL); if (d) setenv("X86_DIR", d, 1); free(d); }       /* for win_next, after the folder has changed */
-    mods_init(argv[1], argv[2]);                              /* both may be relative to where we still are */
-    if (!realpath(argv[2], win_dir) || chdir(win_dir)) { perror(argv[2]); return 1; }
+    const char *trial = getenv("SM64DS_BENCH_DIR");
+    if (trial && getenv("SM64DS_BENCH")) {
+        /* Keep the caller’s argv intact across iOS restarts. */
+        snprintf(p, sizeof p, "Z:%s", trial);
+        setenv("SM64DS_ASSET_ROOT", p, 1);
+        unsetenv("X86_MOD_SH");
+    }
+    const char *kit = trial && getenv("SM64DS_BENCH") ? trial : argv[2];
+    mods_init(argv[1], kit);                              /* both may be relative to where we still are */
+    if (!realpath(kit, win_dir) || chdir(win_dir)) { perror(argv[2]); return 1; }
+    if (!trial) {
+        FILE *video = fopen("port-video.json", "r");
+        if (video) {
+            char line[128];
+            while (fgets(line, sizeof line, video)) {
+                int value;
+                if (sscanf(line, " \"EyeScale\": %d", &value) == 1 && value >= 50 && value <= 200) {
+                    snprintf(p, sizeof p, "%d", value); setenv("SM64DS_EYE_SCALE", p, 1);
+                }
+#ifndef __ANDROID__
+                if (sscanf(line, " \"Resolution3D\": %d", &value) == 1 && value >= 25 && value <= 200) {
+                    snprintf(p, sizeof p, "%d", value); setenv("SM64DS_3D", p, 1);
+                }
+#endif
+            }
+            fclose(video);
+        }
+    }
+    setenv("SM64DS_FRAME_RATE_MAX", "2000", 0);
     host_start();
     win_files_init(argc - 2, argv + 2);
     struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER};

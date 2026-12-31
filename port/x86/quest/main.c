@@ -138,7 +138,7 @@ static void common(void)
     setenv("SM64DS_SCREEN", p, 1);                                /* where the panel and the game tell each other what is ahead: xr.c */
     snprintf(p, sizeof p, "%s/env.txt", g_out);                   /* tests */
     char line[4096];
-    FILE *f = fopen(p, "r");
+    FILE *f = getenv("SM64DS_BENCH") ? NULL : fopen(p, "r");
     while (f && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *v = strchr(line, '=');
@@ -253,6 +253,22 @@ static void *prepare(void *x)
     if (make("fit.py", kit, p)) { tell("Tango's launcher could not be fitted.\nSee translate.log", -1, -1); return NULL; }
     tell("Getting the game ready for the headset.\nOnce per version, some minutes.", 0, 0);
     snprintf(p, sizeof p, "%s/game", g_in);
+    // After skipping the panel a USB-connected player can still request a retest.
+    snprintf(q, sizeof q, "%s/benchmark.txt", g_out);
+    FILE *request = fopen(q, "r");
+    if (request) {
+        char what[16] = "";
+        int valid = fscanf(request, "%15s", what) == 1 && (!strcmp(what, "graphics") || !strcmp(what, "both"));
+        fclose(request);
+        if (valid && !unlink(q)) {
+            snprintf(q, sizeof q, "%s/game/benchmark.json", g_in); unlink(q);
+            if (!strcmp(what, "both")) {
+                snprintf(q, sizeof q, "%s/game/benchmark-both", g_in);
+                int marker = open(q, O_WRONLY | O_CREAT, 0600);
+                if (marker >= 0) close(marker);
+            }
+        }
+    }
     if (make("translate.py", kit, p)) { tell("The game could not be translated.\nSee translate.log", -1, -1); return NULL; }
     snprintf(p, sizeof p, "%s/dev/bin/play", g_in);
     snprintf(q, sizeof q, "%s/sm64ds-vr", kit); unlink(q); if (bring(p, q)) fprintf(stderr, "[app] %s: %s\n", q, strerror(errno));
@@ -263,15 +279,16 @@ static void *prepare(void *x)
     return NULL;
 }
 /* how far the compiler is: the log's last line "at N of M" */
-static int percent(void)
+static int percent(int *testing)
 {
     char p[600], b[200] = "";
-    int at, of, r = 0;
+    int at, of = 0, r = 0;
     snprintf(p, sizeof p, "%s/translate.log", g_out);
     const int f = open(p, O_RDONLY);
     if (f < 0) return 0;
     const off_t n = lseek(f, 0, SEEK_END);
     if (pread(f, b, sizeof b - 1, n > 199 ? n - 199 : 0) > 0) for (char *s = b; (s = strstr(s, "at ")); s += 3) if (sscanf(s, "at %d of %d", &at, &of) == 2 && of > 0) r = 100 * at / of;
+    *testing = r >= 0 && of == 6 && strstr(b, "profile ");
     close(f);
     return r;
 }
@@ -378,13 +395,13 @@ static void *launcher_run(void *x)
         tell("", -1, 0);
         pthread_create(&t, NULL, prepare, NULL); pthread_detach(t);
         char say[600];
-        for (int done = 0, i = 0, far = 0; done != 1; ++i) {
+        for (int done = 0, i = 0, far = 0, testing = 0; done != 1; ++i) {
             pthread_mutex_lock(&g_work.lock);
             snprintf(say, sizeof say, "%s", g_work.say); done = g_work.done;
             const int bar = g_work.percent >= 0;
             pthread_mutex_unlock(&g_work.lock);
-            if (bar && i % 100 == 0) far = percent();
-            if (g_panel.step(say, bar ? far : -1)) _exit(0);
+            if (bar && i % 100 == 0) far = percent(&testing);
+            if (g_panel.step(bar && testing ? "Testing compiler settings. About half a minute." : say, bar ? far : -1)) _exit(0);
         }
         const long long was = changed();
         const pid_t child = launcher_start();

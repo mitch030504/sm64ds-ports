@@ -61,7 +61,7 @@ fi
 "$d/python/bin/python3" -m compileall -q "$d/python/lib/python3.13" "$d/src/port" > /dev/null || true
 # base.id: what the translated game is made with; game.id: our own files in it (translate.py); id: what the launcher is fitted with
 id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
-(cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} linux/tools/cc.py; } | id > base.id; find inc lib link spv src -type f ! -name '*.pyc' ! -name start.py | id > game.id; { find launcher -type f; echo src/port/x86/launcher/unpack.py; } | id > id)
+(cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h,tune.py,probe.c} linux/tools/cc.py; } | id > base.id; find inc lib link spv src -type f ! -name '*.pyc' ! -name start.py | id > game.id; { find launcher -type f; echo src/port/x86/launcher/unpack.py; } | id > id)
 [ ! -d "$d/ios" ] || (cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} ios/tools/cc.py; } | id > ios/base.id; cp game.id ios/)
 # ---- the licences of all that is not ours
 part() { printf '\n\n================================================================\n%s\n================================================================\n\n' "$1"; shift; [ $# = 0 ] || cat "$@"; }

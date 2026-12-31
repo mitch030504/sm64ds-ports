@@ -48,7 +48,7 @@ W(WSAStartup, 2) { memset(AT(a[1]), 0, 400); S16(a[1], a[0]); S16(a[1] + 2, 0x20
 W(WSACleanup, 0) { return 0; }
 W(WSAGetLastError, 0) { return L32(c->fs + 0x34); }
 W(WSASetLastError, 1) { win_error(a[0]); return 0; }
-W(socket, 3) { if (a[0] != 2) { win_error(10047); return ~0u; } const int f = socket(AF_INET, (int)a[1] | SOCK_CLOEXEC, (int)a[2]); return f < 0 ? failed() : opened(f); }
+W(socket, 3) { if (getenv("SM64DS_BENCH")) { win_error(10050); return ~0u; } if (a[0] != 2) { win_error(10047); return ~0u; } const int f = socket(AF_INET, (int)a[1] | SOCK_CLOEXEC, (int)a[2]); return f < 0 ? failed() : opened(f); }
 W(closesocket, 1) { if (FD(a[0]) >= 0) g_socks[FD(a[0])] = 0; return answer(close(FD(a[0]))); }
 W(shutdown, 2) { return answer(shutdown(FD(a[0]), (int)a[1])); }
 W(bind, 3) { struct sockaddr_storage s; const socklen_t n = address(&s, a[1], a[2]); return answer(bind(FD(a[0]), (void *)&s, n)); }
@@ -116,6 +116,7 @@ W(ntohl, 1) { return ntohl(a[0]); }
 W(gethostname, 2) { to_guest(a[0], a[1], "sm64ds"); return 0; }
 W(gethostbyname, 1)                              /* HOSTENT: name, aliases, type and length, addresses */
 {
+    if (getenv("SM64DS_BENCH")) return 0;
     static u32 at; if (!at) at = heap_get(512);
     struct addrinfo want = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *l = NULL; char name[256]; snprintf(name, sizeof name, "%s", STR(a[0]));
     int r; APART(r, getaddrinfo(name, NULL, &want, &l));
@@ -145,7 +146,7 @@ static char *text(u32 at, u32 n) { char *o = malloc(4u * 2048); u32 k = 0; for (
 static size_t take(void *p, size_t s, size_t n, void *x) { Web *w = x; n *= s; if (w->n + n > 1u << 30) return 0; u8 *b = realloc(w->body, w->n + n + 1); if (!b) return 0; memcpy(b + w->n, p, n); w->body = b; w->n += n; return n; }
 static size_t take_head(void *p, size_t s, size_t n, void *x) { Web *w = x; n *= s; if (n > 5 && !memcmp(p, "HTTP/", 5)) w->hn = 0; u8 *b = realloc(w->head, w->hn + n + 1); if (!b) return 0; memcpy(b + w->hn, p, n); w->head = b; w->hn += n; b[w->hn] = 0; return n; }
 
-W(WinHttpOpen, 5) { static int up; if (!up++) curl_global_init(CURL_GLOBAL_DEFAULT); const u32 h = web_new(Z_SESSION, 0); if (h) WEB(h)->text = text(a[0], ~0u); return h; }
+W(WinHttpOpen, 5) { if (getenv("SM64DS_BENCH")) return 0; static int up; if (!up++) curl_global_init(CURL_GLOBAL_DEFAULT); const u32 h = web_new(Z_SESSION, 0); if (h) WEB(h)->text = text(a[0], ~0u); return h; }
 W(WinHttpConnect, 4) { if (!WEB(a[0])) return win_error(6); const u32 h = web_new(Z_CONNECT, a[0]); if (h) { WEB(h)->text = text(a[1], ~0u); WEB(h)->port = a[2] & 0xFFFF; } return h; }
 W(WinHttpOpenRequest, 7) { if (!WEB(a[0])) return win_error(6); const u32 h = web_new(Z_REQUEST, a[0]); if (h) { Web *w = WEB(h); w->verb = text(a[1], ~0u); w->text = text(a[2], ~0u); w->secure = (a[6] & 0x800000u) != 0; } return h; }
 W(WinHttpSetTimeouts, 5) { Web *w = WEB(a[0]); if (!w) return win_error(6); w->ms_connect = (i32)a[2]; w->ms_all = (i32)a[4]; return 1; }

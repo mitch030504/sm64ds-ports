@@ -34,7 +34,7 @@ static BOOL made(NSString *home)
     }
     if (stat([home stringByAppendingPathComponent:@"kit/walk_window.exe"].fileSystemRepresentation, &s)) return NO;
     NSString *want = [NSString stringWithFormat:@"%@ %lld %lld\n%@", bare(text_of(in_app(@"dev/base.id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec, bare(text_of(in_app(@"dev/game.id")))];
-    return [text_of([home stringByAppendingPathComponent:@"game/made"]) isEqual:want];
+    return !is_there([home stringByAppendingPathComponent:@"game/benchmark-both"]) && [text_of([home stringByAppendingPathComponent:@"game/made"]) isEqual:want];
 }
 static BOOL has_rom(NSString *home)
 {
@@ -60,6 +60,7 @@ static NSArray *certificate(void)
 }
 
 @interface Setup : UIView <UIDocumentPickerDelegate>
+- (void *)open:(NSString *)lib;
 @end
 static __weak Setup *g_setup;
 @implementation Setup { UILabel *text; UIProgressView *bar; UIButton *go; dispatch_semaphore_t done; NSString *rom; @public UIViewController *on; }
@@ -100,13 +101,29 @@ static __weak Setup *g_setup;
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)p { dispatch_semaphore_signal(done); }
 
 // ---- Python, once in this process
+static PyObject *probe(PyObject *self, PyObject *args)
+{
+    const char *path;
+    if (!PyArg_ParseTuple(args, "s", &path)) return NULL;
+    void *lib = [g_setup open:@(path)];
+    return PyLong_FromVoidPtr(lib);
+}
 static PyObject *say(PyObject *self, PyObject *args)
 {
     const char *what; int n, of; if (!PyArg_ParseTuple(args, "sii", &what, &n, &of)) return NULL;
     static int most; const int now = footprint(); if (now > most + 50) fprintf(stderr, "[setup] %s, %d of %d: %d MB in use, %d MB left\n", what, n, of, most = now, (int)(os_proc_available_memory() >> 20));
     [g_setup tell:[@(what) stringByAppendingString:of ? [NSString stringWithFormat:@"\n%d of %d", n, of] : @""] button:nil part:of ? (float)n / of : 0]; Py_RETURN_NONE;
 }
-static NSString *python(NSString *home, NSString *rom)
+static PyObject *trial_play(PyObject *self, PyObject *bytes)
+{
+    const char *args = PyBytes_AsString(bytes);
+    if (!args) return NULL;
+    Py_BEGIN_ALLOW_THREADS
+    app_play(args);
+    Py_END_ALLOW_THREADS
+    Py_RETURN_NONE;
+}
+static NSString *python(NSString *home, NSString *rom, NSString *kit)
 {
     static PyMethodDef def = {"say", say, METH_VARARGS, NULL}; static PyThreadState *kept;
     if (!Py_IsInitialized()) {
@@ -132,13 +149,24 @@ static NSString *python(NSString *home, NSString *rom)
         PyConfig_Clear(&c);
         if (PyStatus_Exception(r)) return [NSString stringWithFormat:@"The translator does not start: %s", r.err_msg ?: "?"];
     } else PyEval_RestoreThread(kept);
+    if (kit) {
+        static PyMethodDef play = {"play", trial_play, METH_O, NULL};
+        PyObject *m = PyImport_ImportModule("benchmark"), *f = PyCFunction_New(&play, NULL);
+        NSString *game = [home stringByAppendingPathComponent:@"game"];
+        PyObject *o = m && f ? PyObject_CallMethod(m, "iphone", "ssO", kit.fileSystemRepresentation, game.fileSystemRepresentation, f) : NULL;
+        if (!o) PyErr_Print();
+        Py_XDECREF(o); Py_XDECREF(f); Py_XDECREF(m); kept = PyEval_SaveThread(); return nil;
+    }
+    static PyMethodDef openProbe = {"open_probe", probe, METH_VARARGS, NULL};
+    PyObject *callback = PyCFunction_New(&openProbe, NULL);
+    if (callback) { PySys_SetObject("open_probe", callback); Py_DECREF(callback); }
     PyObject *m = PyImport_ImportModule("start"), *f = PyCFunction_New(&def, NULL), *o = m && f ? PyObject_CallMethod(m, "make", "sszO", in_app(@"dev").fileSystemRepresentation, home.fileSystemRepresentation, rom.fileSystemRepresentation, f) : NULL;
     NSString *no = o ? @(PyUnicode_AsUTF8(o) ?: "?") : @"The translator broke off.";
     if (!o) PyErr_Print();
     Py_XDECREF(o); Py_XDECREF(f); Py_XDECREF(m); kept = PyEval_SaveThread(); return no;
 }
 struct Job { void *home, *rom, *no; };
-static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void *)CFBridgingRetain(python((__bridge NSString *)j->home, (__bridge NSString *)j->rom)); } return NULL; }
+static void *job(void *x) { @autoreleasepool { struct Job *j = x; j->no = (void *)CFBridgingRetain(python((__bridge NSString *)j->home, (__bridge NSString *)j->rom, nil)); } return NULL; }
 - (NSString *)make:(NSString *)home rom:(NSString *)r
 {
     struct Job j = {(__bridge void *)home, (__bridge void *)r, NULL}; pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 16 << 20);
@@ -222,7 +250,17 @@ BOOL setup_fresh(NSString *here)
     }
     return made(home);
 }
-// from the game's thread: the game, opened; makes it first when it is not there. NULL: this app was built without what that needs
+void setup_benchmark(NSString *kit)
+{
+    NSString *home = setup_home();
+    if (!is_there(in_app(@"dev/base.id")) || is_there(in_app(@"Frameworks/game.dylib")) ||
+        is_there([home stringByAppendingPathComponent:@"game/benchmark.json"]) ||
+        is_there([kit stringByAppendingPathComponent:@"env.txt"])) return;
+    python(home, nil, kit);
+    chdir(kit.fileSystemRepresentation);
+}
+
+// From the game's thread. Open it, making it first when needed.
 void *setup_game(UIViewController *on)
 {
     if (!is_there(in_app(@"dev/base.id"))) return NULL;

@@ -294,6 +294,19 @@ static CGFloat far(CGPoint a, CGFloat x, CGFloat y) { return hypot(a.x - x, a.y 
     if (!self.debug) add(@"Save states, cheats", ^(Controls *c) { [c say:@"Turn on Debug menu first: pause, the wrench, Game. Then save states, changing character and the debug menu are here."]; });
     else { if (!self.online) { press(@"Save state", 0x77); press(@"Load state", 0x78); press(@"Change character", 0x73); } press(@"Debug menu", 0x74); }
     press(@"Speed and place", 0x72);
+    if ([NSBundle.mainBundle pathForResource:@"game" ofType:@"dylib" inDirectory:@"Frameworks"]) {
+        add(@"Performance tests", ^(Controls *c) { [c say:@"Performance tests require the app that builds the game on this device."]; });
+    } else {
+        add(@"Run benchmark again", ^(Controls *c) {
+            [NSFileManager.defaultManager removeItemAtPath:[setup_home() stringByAppendingPathComponent:@"game/benchmark.json"] error:nil];
+            [c say:@"Quit and press Play to test graphics."];
+        });
+        add(@"Rebuild and run both tests", ^(Controls *c) {
+            NSString *dir = [setup_home() stringByAppendingPathComponent:@"game"];
+            [@"" writeToFile:[dir stringByAppendingPathComponent:@"benchmark-both"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            [c say:@"Close and reopen the app to rebuild and test."];
+        });
+    }
     add(@"Buttons, stick, camera speed", ^(Controls *c) { [c letGo]; c->edit = YES; c->chosen = NULL; [c place]; [c editor]; });
     [a addAction:[UIAlertAction actionWithTitle:@"Quit" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) { if (g_on) g_game.quit(); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Go on" style:UIAlertActionStyleCancel handler:nil]];
