@@ -1,6 +1,6 @@
 # Super Mario 64 DS beyond Windows: Steam Frame VR, Quest, Android, iPhone, and Linux
 
-[Tango's PC port of Super Mario 64 DS](https://tangos.dev/port) on devices it was not made for, with Tango's launcher, settings, mods and online play together with PC players.
+[Tango's PC port of Super Mario 64 DS](https://tangos.dev/downloads) on devices it was not made for, with Tango's launcher, settings, mods and online play together with PC players.
 Everything runs on the device itself: no PC, no streaming, no emulator.
 
 | | State | |
