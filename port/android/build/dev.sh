@@ -8,9 +8,7 @@ k=$s/lib/$A-linux-android; cp $k/29/{crtbegin_so.o,crtend_so.o,lib{vulkan,androi
 cp $PORT/x86/*.{c,h,py,txt} $d/src/port/x86/; cp -r $PORT/x86/host/. $d/src/port/x86/host/; cp $PORT/android/native/*.{c,h} $d/src/port/android/native/; cp $PORT/android/native/sdl/SDL.h $d/src/port/android/native/sdl/; rm $d/src/port/android/native/{app,play,dn,link,video}.[ch]* 2> /dev/null || true
 cp $PORT/android/tools/*.py $d/src/port/android/tools/; cp -r $PORT/third_party/stb $d/src/port/third_party/
 g=$(ls $NDK/shader-tools/*/glslc); for x in gx.vert gx.frag full.vert compose.frag; do $g --target-env=vulkan1.1 -O -mfmt=c -o $d/spv/$x.inc $PORT/android/native/$x; done; $g --target-env=vulkan1.1 -O -DZ -mfmt=c -o $d/spv/gx_z.frag.inc $PORT/android/native/gx.frag
-# base.id: what the translated game is made with; game.id: our own files in it (translate.py)
-id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
-(cd $d; { find usr -type f; echo ../tools/usr/bin/clang; echo ../tools/usr/bin/ld.lld; printf '%s\n' src/port/x86/{x86c.py,hooks.txt,cpu.h,tune.py,probe.c} src/port/android/tools/cc.py; } | id > base.id; { find inc lib spv src ! -type d ! -name fit.py ! -name fetch.py ! -name settings.py; } | id > game.id)
+"$PORT/x86/build-ids.sh" android "$d"
 cp $PORT/x86/launcher/unpack.py $d/src/port/x86/launcher/; cp $A/tools/all/data/data/com.termux/files/usr/lib/lib{crypto,ssl}.so.3 $d/ssl/
 "$PORT/android/build/net10.sh" $d > /dev/null; "$PORT/android/build/native.sh" > /dev/null
 # "end" comes last: with it on the phone everything before it is there too (app.c)

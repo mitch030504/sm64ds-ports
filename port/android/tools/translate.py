@@ -13,11 +13,29 @@ def made(d):
     except OSError: return None
 
 
-exe = os.stat(kit + "/walk_window.exe")
-base = "%s %d %d" % (open(dev + "/base.id").read().strip(), exe.st_size, exe.st_mtime_ns)
-stamp = base + "\n" + open(dev + "/game.id").read().strip()
+def metadata(path):
+    s = os.stat(kit + "/" + path)
+    return "%d %d" % (s.st_size, s.st_mtime_ns)
+
+
+def digest():
+    import hashlib
+    result = []
+    for name in ("walk_window.exe", "walk_window.symtab"):
+        with open(kit + "/" + name, "rb") as f: result.append(hashlib.file_digest(f, "sha256").hexdigest())
+    return " ".join(result)
+
+
+key = open(dev + "/base.id").read().strip()
+exe = metadata("walk_window.exe")
+base = " ".join((key, exe, metadata("walk_window.symtab")))
+native_id = open(dev + "/game.id").read().strip()
+stamp = base + "\n" + native_id
 repeat = os.path.isfile(out + "/benchmark-both")
-if not repeat and made(out) == stamp: sys.exit()
+old, _, old_native = (made(out) or "").partition("\n")
+complete = all(os.path.isfile(out + "/" + name) for name in ("image.bin", "hooks.h", "funcs.h"))
+installed = complete and any(os.path.isfile(out + "/" + name) for name in ("game.so", "game.dylib", "walk_window"))
+if not repeat and installed and old == base and old_native == native_id: sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
 import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
 from cc import BASE, clang, jobs, lib, link, native, room, run, src, x86
@@ -63,14 +81,29 @@ def write(d, what):
     os.replace(d + "/made.new", d + "/made")
 
 
-if not repeat and (made(out) or "").split("\n")[0] == base:                                   # an app update that leaves the translation as it is
+# Exact published 0.7.0 pairs (Android ARM64, Linux, iPhone). Same compiler,
+# translator, flags and headers. The old key also counted the benchmark code.
+legacy = {"ed4ea9002403e619": "f9d66a74c5d7041d", "e722b5118f69f2f5": "661223b1386c9540",
+          "cdbb0fdf2c608e77": "0a031b449cb9d57e"}
+content = digest()
+try:
+    with open(out + "/inputs") as f: same = old.startswith(key + " ") and f.read() == content
+except FileNotFoundError:
+    same = key in legacy and old == legacy[key] + " " + exe
+if not repeat and same and installed and old_native == native_id:
+    write(out, stamp)  # same files copied back with new timestamps
+    sys.exit()
+reusable = complete and os.path.isfile(out + "/base.o")
+if hasattr(cc, "maker"): reusable = reusable and os.path.isfile(out + "/base/table.o")
+if not repeat and reusable and same:
     shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
     finish(out, compile_all(ours(out), build, jobs))
+    with open(out + "/inputs", "w") as f: f.write(content)
     write(out, stamp)
 else:
-    if os.path.isdir(part) and made(part) != stamp: shutil.rmtree(part)
+    if os.path.isdir(part) and made(part) != stamp + "\n" + content: shutil.rmtree(part)
     os.makedirs(part + "/obj", exist_ok=True)
-    write(part, stamp)
+    write(part, stamp + "\n" + content)
     if not os.path.exists(part + "/translated"):
         run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
         open(part + "/translated", "w").close()
@@ -85,6 +118,8 @@ else:
     for j in game: os.remove(j[0])
     for f in os.listdir(part):
         if f[0] == "x" and f.endswith(".h"): os.remove(part + "/" + f)          # what the calls carry (x86c.py)
+    with open(part + "/inputs", "w") as f: f.write(content)
+    write(part, stamp)
     if os.path.isdir(previous): shutil.rmtree(previous)
     if os.path.isdir(out): os.replace(out, previous)
     try: os.replace(part, out)

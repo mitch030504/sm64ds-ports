@@ -19,7 +19,5 @@ mkdir -p python/site-packages; cp "$t/PYTHON" python/LICENSE.txt; tar xzf "$t/ca
 # reads .NET's files, for launcher.py. Both are MIT
 python3 -m pip install -q --no-deps --only-binary :all: --require-hashes --target "$t/dn" -r "$port/ios/launcher/python.txt"; cp -r "$t"/dn/*.py "$t"/dn/dnfile "$t"/dn/ordlookup "$t"/dn/*.dist-info python/site-packages/
 find . -name '__pycache__' -prune -exec rm -rf {} +
-# base.id: what the translated game is made with; game.id: our own files in it (translate.py)
-id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
-{ printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h,tune.py,probe.c} android/tools/cc.py; } | id > base.id; find inc libc spv src -type f ! -name start.py ! -name launcher.py ! -name unpack.py | id > game.id
+"$port/x86/build-ids.sh" ios "$d"
 du -sh "$d"

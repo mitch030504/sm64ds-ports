@@ -25,7 +25,12 @@ fi
   echo 'rule c'; echo ' command = $cc $f $o -MMD -MF $out.d -c $in -o $out'; echo ' depfile = $out.d'; echo ' deps = gcc'; echo ' description = $in'
   echo 'rule so'; echo ' command = $cc -shared -Wl,-Bsymbolic -o $out $in -lm'; echo ' description = $out'
   echo 'rule exe'; echo " command = \$cc $S -rdynamic -o \$out \$in -lm -lpthread -ldl -lvulkan -lcurl -lcrypto -lX11 $(pkg-config --libs sdl2)"; echo ' description = $out'
-  o=; for s in x[0-9]*.c table.c; do echo "build obj/${s%.c}.o: c $s"; echo " o = $O -w -fpatchable-function-entry=4"; o="$o obj/${s%.c}.o"; done
+  o=; for s in x[0-9]*.c table.c; do
+    obj=obj/${s%.c}.o; o="$o $obj"
+    if [ "${REUSE_GAME:-}" != 1 ] || [ ! -s "$obj" ]; then
+      echo "build $obj: c $s"; echo " o = $O -w -fpatchable-function-entry=4"
+    fi
+  done
   echo 'rule spv'; echo " command = glslc --target-env=vulkan$vk -O -mfmt=c \$d -MD -MF \$out.d -o \$out \$in"; echo ' depfile = $out.d'
   v=; for s in $shaders; do t=$(basename "${s%:*}"); i=${t%.*}${s##*:}.${t##*.}.inc; echo "build spv/$i: spv ${s%:*}"; [ -z "${s##*:}" ] || { d=${s##*:_}; echo " d = -D${d^^}"; }; v="$v spv/$i"; done
   h=; for s in $parts; do i=$(basename "$s" .c); echo "build obj/$i.o: c $s ||$v"; echo " o = -O2 -g -Wall -Wno-unused-parameter $H $S"; h="$h obj/$i.o"; done

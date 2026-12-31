@@ -33,7 +33,10 @@ static BOOL made(NSString *home)
         if (![text_of([home stringByAppendingPathComponent:@"launcher/made"]) isEqual:[NSString stringWithFormat:@"%@ %lld %lld", bare(text_of(in_app(@"dev/net/id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec]]) return NO;
     }
     if (stat([home stringByAppendingPathComponent:@"kit/walk_window.exe"].fileSystemRepresentation, &s)) return NO;
-    NSString *want = [NSString stringWithFormat:@"%@ %lld %lld\n%@", bare(text_of(in_app(@"dev/base.id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec, bare(text_of(in_app(@"dev/game.id")))];
+    struct stat symbols;
+    if (stat([home stringByAppendingPathComponent:@"kit/walk_window.symtab"].fileSystemRepresentation, &symbols) || !is_there([home stringByAppendingPathComponent:@"game/game.dylib"])) return NO;
+    NSString *want = [NSString stringWithFormat:@"%@ %lld %lld %lld %lld\n%@", bare(text_of(in_app(@"dev/base.id"))), (long long)s.st_size, s.st_mtimespec.tv_sec * 1000000000ll + s.st_mtimespec.tv_nsec,
+        (long long)symbols.st_size, symbols.st_mtimespec.tv_sec * 1000000000ll + symbols.st_mtimespec.tv_nsec, bare(text_of(in_app(@"dev/game.id")))];
     return !is_there([home stringByAppendingPathComponent:@"game/benchmark-both"]) && [text_of([home stringByAppendingPathComponent:@"game/made"]) isEqual:want];
 }
 static BOOL has_rom(NSString *home)

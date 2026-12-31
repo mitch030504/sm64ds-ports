@@ -16,3 +16,24 @@ def run(cmd, timeout=None):
 def link(objs, out, more=(), timeout=None):
     run(clang + ["-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,-z,max-page-size=16384", "-Wl,-Bsymbolic", lib + "crtbegin_so.o"] + list(objs) + list(more) +
         [lib + "libclang_rt.builtins-aarch64-android.a", "-L" + lib, "-lm", "-ldl", "-lc", lib + "crtend_so.o", "-o", out], timeout=timeout)
+
+
+# The shared Android builder keeps the translated objects in base.o.
+native = x86 + "/quest"
+BASE = GAME + ["-fsemantic-interposition", "-fpatchable-function-entry=4"]
+FLAGS = ["-DHOST_FRAME", "-include", native + "/sound.h"] + ["-I" + p for p in (
+    w + "/host_common", w + "/host_linux", w + "/host_frame", dev + "/src/openxr")]
+FILES = (["%s/%s.c" % (x86, n) for n in "cpu win win_file win_net win_ui mods host vr_game quest/sound quest/clip".split()] +
+         ["%s/host_frame/%s.c" % (w, n) for n in "vr vr_view moves gx_vk xr keys".split()] +
+         [w + "/host_linux/port_sdl.c", w + "/host_common/testaid.c"])
+
+
+def room():
+    with open("/proc/meminfo") as f: return next(int(l.split()[1]) >> 10 for l in f if l.startswith("MemAvailable"))
+
+
+def finish(d, objs):
+    link([d + "/base.o"] + objs, d + "/game.so.new", ["-Wl,-z,defs", "-Wl,-soname,game.so"] +
+         [lib + n for n in "libSDL2.a libcurl.a libssl.a libcrypto.a libc++_static.a libc++abi.a libunwind.a".split()] +
+         "-L{} -lvulkan -landroid -llog -lOpenSLES -laaudio -lz -lGLESv1_CM -lGLESv2".format(lib).split())
+    os.replace(d + "/game.so.new", d + "/game.so")

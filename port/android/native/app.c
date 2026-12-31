@@ -300,7 +300,7 @@ static int prepare(void)
     snprintf(p, sizeof p, "%s/launcher", g_in);
     if (make("fit.py", kit, p)) { tell("The launcher could not be made ready for Android.", -3, 0); return -1; }
     snprintf(p, sizeof p, "%s/game", g_in);
-    tell("Building the game for this phone. Only once per version, but it takes a while. You can leave the app, it goes on.", 0, 0);
+    tell("Checking the game for this phone. If it needs a rebuild, you can leave the app while it finishes.", 0, 0);
     if (make("translate.py", kit, p)) { tell("The game could not be built.", -3, 0); return -1; }
     snprintf(q, sizeof q, "%s/sm64ds", kit); program("x_play", q);
     snprintf(q, sizeof q, "%s/bin", g_in); mkdir(q, 0700);

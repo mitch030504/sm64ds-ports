@@ -104,7 +104,7 @@ def prepare(setup, rom=None):
     os.makedirs(cache, exist_ok=True); os.makedirs(cache + "/none", exist_ok=True)
     if setup.tool("Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3 and rom: raise Failed("That is not the European version of Super Mario 64 DS.")
     fit(setup); settings()
-    setup.tool("Preparing the game for this computer. Once per version, a few minutes", "translate", dev, kit, game)
+    setup.tool("Preparing the game for this computer. A rebuild can take a few minutes", "translate", dev, kit, game)
     shutil.rmtree(cache + "/zig", ignore_errors=True)                          # half a gigabyte nobody needs any more
 
 
@@ -115,7 +115,7 @@ def iphone(setup, rom=None):
     os.makedirs(cache + "/none", exist_ok=True); os.makedirs(root + "/iphone", exist_ok=True)
     if setup.tool("Downloading Tango's release", "fetch", kit, rom or cache + "/none") == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
     if not os.path.isdir(kit + "/extracted/dsd"): setup.tool("Unpacking your cartridge dump", kit + "/extract_assets")
-    setup.tool("Preparing the game for the iPhone. Once per version, a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
+    setup.tool("Preparing the game for the iPhone. A rebuild can take a few minutes", dev + "/src/port/ios/tools/translate", ios, kit, root + "/iphone/game")
     shutil.rmtree(cache + "/zig", ignore_errors=True)
     setup.tool("Packing", dev + "/src/port/ios/tools/ipa", ios + "/SM64DS-iphone.ipa", root + "/iphone/game", kit, new)
     return "Your app is ready: %s\n\nInstall it on your iPhone or iPad with iloader (iloader.app) and your own Apple ID. The game is in it: keep the file to yourself." % new
@@ -135,7 +135,7 @@ def has_rom():
 def ready():
     """nothing to do, as nearly always"""
     try: return has_rom() and read(launcher + "/made") == read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe") and \
-            not os.path.exists(game + "/benchmark-both") and read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe") + "\n" + read(dev + "/game.id").strip()
+            os.path.isfile(game + "/walk_window") and not os.path.exists(game + "/benchmark-both") and read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe", kit + "/walk_window.symtab") + "\n" + read(dev + "/game.id").strip()
     except OSError: return False
 
 

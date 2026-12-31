@@ -11,6 +11,7 @@ def targets(path):
     if path.startswith('port/ios/'): return set()  # ios-app.yml runs separately
     if path == 'port/linux/appimage.sh': return {'linux', 'frame'}
     if path.startswith('port/linux/'): return {'linux'}
+    if path == "port/android/tools/translate.py": return {"android", "quest", "linux"}
     if path.startswith(('port/android/native/', 'port/android/tools/')): return {'linux', 'android'}
     if path.startswith('port/android/'):
         if path.endswith('/Install.java') or path.endswith(('/net.sh', '/env.sh')): return {'android', 'quest'}
@@ -32,6 +33,7 @@ def changed():
 
 if __name__ == '__main__':
     assert targets('port/ios/app.m') == set()
+    assert 'quest' in targets('port/android/tools/translate.py')
     assert targets('port/android/native/gx.vert') == {'android', 'linux'}
     assert targets('port/linux/appimage.sh') == {'linux', 'frame'}
     assert 'quest' in targets('port/android/java/io/github/mitch030504/sm64ds/Install.java')

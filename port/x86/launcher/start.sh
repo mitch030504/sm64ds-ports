@@ -13,7 +13,7 @@ sum() { sha256sum "$1" | cut -c1-16; }
 say() { echo "$*"; [ -n "$DISPLAY" ] && zenity --error --width=420 --title="SM64DS VR" --text="$*" 2>/dev/null; }
 
 ready() {                                                                    # both programs fit what stands in kit/ now
-    local g p l s; g=$(sum "$kit/walk_window.exe")                             # the launcher also anew when our part of it, or the system's libraries, changed
+    local g p l s; g=$(sum "$kit/walk_window.exe"); [ -n "$g" ] || return 1                             # the launcher also anew when our part of it, or the system's libraries, changed
     l=$({ cat "$kit/SM64DSLauncher.exe" "$here/hook.dll" "$here/unpack.py" "$here/winlibs.c" "$here/video.c"; pkg-config --modversion sdl2 $av; } | sha256sum | cut -c1-16)
     if [ "$(cat "$root/launcher/of" 2>/dev/null)" != "$l" ]; then
         rm -rf "$root/launcher.new"
@@ -25,15 +25,19 @@ ready() {                                                                    # b
           echo "$l" > "$root/launcher.new/of"; } > "$root/launcher.log" 2>&1 || { say "The launcher of this version could not be fitted. See $root/launcher.log"; return 1; }
         rm -rf "$root/launcher"; mv "$root/launcher.new" "$root/launcher"
     fi
-    s=$(cd "$src" && cat <("${CC:-clang}" --version) x86c.py tune.py benchmark.py hooks.txt translate.sh mod.sh build-lib.sh launcher/screen.c ./*.[ch] ../wasm/host_{common,linux,frame}/* 2> /dev/null | sha256sum | cut -c1-16)
-    [ "$(cat "$root/app/of" 2> /dev/null)" = "$s" ] || { rm -rf "$root/app"; mkdir -p "$root/app"; echo "$s" > "$root/app/of"; }           # another version of the translator: all of it anew
-    if [ ! -x "$root/app/$g/walk_window" ] || [ -f "$root/app/$g/benchmark-both" ]; then
-        "$src/translate.sh" "$kit" "$root/app/$g" & p=$!
+    mkdir -p "$root/app" || return 1
+    s=$(set -eo pipefail; cd "$src"; {
+        "${CC:-clang}" --version
+        sha256sum x86c.py hooks.txt build-lib.sh launcher/screen.c ./*.h ./cpu.c ./win*.c ./mods.c ./clip.c ./host.c ./vr_game.c \
+            host/* third_party/openxr/openxr/*.h ../third_party/stb/*.h ../wasm/host_{common,linux,frame}/* "$kit/walk_window.symtab"
+    } | sha256sum) || return 1
+    if [ "$(cat "$root/app/$g/game.id" 2>/dev/null)" != "$s" ] || [ ! -x "$root/app/$g/walk_window" ] || [ -f "$root/app/$g/benchmark-both" ]; then
+        "$src/translate.sh" "$kit" "$root/app/$g" "$s" & p=$!
         while kill -0 $p 2>/dev/null; do                                     # 184 files of C and as many objects, more or less
             echo $(( $(find "$root/app/$g.part" -name 'x*.c' -o -name 'x*.o' 2>/dev/null | wc -l) * 97 / 370 )); sleep 1
         done | { [ -n "$DISPLAY" ] && zenity --progress --auto-close --no-cancel --width=420 --title="SM64DS VR" --text="Getting game version $(version) ready for the headset.\nOnce per version, a few minutes." 2>/dev/null || cat > /dev/null; }
         wait $p || { say "Game version $(version) could not be translated. See $root/app/$g.log"; return 1; }
-        find "$root/app" -mindepth 1 -maxdepth 1 ! -name "$g*" ! -name of ! -name mods -exec rm -rf {} +        # older versions: nothing starts them any more
+        find "$root/app" -mindepth 1 -maxdepth 1 ! -name "$g*" -exec rm -rf {} +        # older versions: nothing starts them any more
     fi
 }
 version() { "$PYTHON" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$kit/version.json"; }

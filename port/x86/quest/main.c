@@ -251,7 +251,7 @@ static void *prepare(void *x)
     tell("Getting the launcher ready", -1, 0);
     snprintf(p, sizeof p, "%s/launcher", g_in);
     if (make("fit.py", kit, p)) { tell("Tango's launcher could not be fitted.\nSee translate.log", -1, -1); return NULL; }
-    tell("Getting the game ready for the headset.\nOnce per version, some minutes.", 0, 0);
+    tell("Checking the game for the headset.\nA rebuild can take a few minutes.", 0, 0);
     snprintf(p, sizeof p, "%s/game", g_in);
     // After skipping the panel a USB-connected player can still request a retest.
     snprintf(q, sizeof q, "%s/benchmark.txt", g_out);

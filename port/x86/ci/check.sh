@@ -23,10 +23,15 @@ if [ -z "${2:-}" ]; then
         [ -x $p/walk_window ] || { echo "$p: does not build"; exit 1; }
         [ $p != headset ] || [ -x $p/screen ] || { echo "the launcher's screen in the headset does not build"; exit 1; }
     done
+    # A port-only update links the existing game objects even with newer headers.
+    touch headset/funcs.h
+    OPENXR_INCLUDE="$x86/third_party/openxr" REUSE_GAME=1 "$x86/build-lib.sh" headset -O1 walk_window > reuse.log
+    ! grep -q '^build obj/x000.o:' headset/build.ninja || exit 1
+    test -x headset/walk_window
     echo "headset, phone and desktop: compiled and linked"; exit
 fi
 d=$(cd "$3" && pwd); cc="${NDK:-}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang -std=gnu11 -O2 -Wall -Wno-unused-parameter -Wno-format-truncation -Werror=implicit-function-declaration -fPIC -D_GNU_SOURCE -DCURL_STATICLIB -I$g -I$x86 -I$x86/host -I$d/spv -I$port/third_party/stb"
-case $2 in                                                   # as android/tools/translate.py and x86/quest/translate.py
+case $2 in                                                   # as android/tools/translate.py and the platform cc.py
 android) n=$port/android/native; f=$(printf "$x86/%s.c " cpu win win_file win_net win_ui mods draw_game; printf "$n/%s.c " host picture gx_vk driver moves second sound clip testaid); cc="$cc -I$n -I$n/sdl";;
 quest) w=$port/wasm; f=$(printf "$x86/%s.c " cpu win win_file win_net win_ui mods host vr_game quest/sound quest/clip; printf "$w/host_frame/%s.c " vr vr_view moves gx_vk xr keys; echo "$w/host_linux/port_sdl.c $w/host_common/testaid.c"); cc="$cc -DHOST_FRAME -include $x86/quest/sound.h -I$w/host_common -I$w/host_linux -I$w/host_frame -I$d/src/openxr";;
 linux) n=$port/android/native; export ZIG_GLOBAL_CACHE_DIR=$PWD/zc ZIG_LOCAL_CACHE_DIR=$PWD/zc; cc="$cc -I$n"        # its own list of files and flags

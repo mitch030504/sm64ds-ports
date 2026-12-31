@@ -61,14 +61,28 @@ jobs:
         with: {name: dev}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: launcher}
+      - id: inputs
+        name: Hash the iOS network build and its two pinned downloads
+        run: |
+          {
+            grep -E '^get (openssl\.tar\.gz|curl\.tar\.xz) ' port/linux/build.sh
+            sed -n '/; min=/p; /^net)/,/^    done;;$/p' port/ios/build.sh
+          } > net-inputs
+          grep -q '^net)' net-inputs && grep -q '^    done;;$' net-inputs || exit 1
+          key=$(shasum -a 256 net-inputs | cut -d' ' -f1)
+          # Keep the existing v0.7.0 cache only for its exact recipe and downloads.
+          if [ "$key" = 41ed4245616246bfa5cd3164df66baffc897c33b17b28863f101116436dffa80 ]; then
+            key=12283b7656c5b0781c8e78d14fc166e886788f7bc499177bd58358fcec6a6dd6
+          fi
+          echo "key=ios-net-3-$key" >> "$GITHUB_OUTPUT"
       - id: net
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: {path: "net/iphone*\n!net/*.log", key: "ios-net-3-${{ hashFiles('port/linux/build.sh') }}"}      # its versions are there; another number when build.sh builds them otherwise
+        with: {path: "net/iphone*\n!net/*.log", key: "${{ steps.inputs.outputs.key }}"}
       - if: steps.net.outputs.cache-hit != 'true'
         run: port/ios/build.sh net net
       - if: steps.net.outputs.cache-hit != 'true'                # at once: a quarter of an hour's work, also when the rest fails
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: {path: "net/iphone*\n!net/*.log", key: "ios-net-3-${{ hashFiles('port/linux/build.sh') }}"}
+        with: {path: "net/iphone*\n!net/*.log", key: "${{ steps.inputs.outputs.key }}"}
       - name: The launcher's .NET, compiled ahead
         run: tar xzf launcher.tar.gz; time port/ios/launcher/net.sh native launcher
       - name: Build
