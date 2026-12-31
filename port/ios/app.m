@@ -215,7 +215,11 @@ static void said(const char *all, size_t n, char **argv, int *argc)
     const CGFloat up = MAX(0, MIN(board, low - (high - board)));
     if (-metal.transform.ty != up) metal.transform = controls.transform = CGAffineTransformMakeTranslation(0, -up);
 }
-- (void)board:(NSNotification *)n { const CGRect r = [self.view convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil]; board = MAX(0, self.view.bounds.size.height - r.origin.y); }
+- (void)board:(NSNotification *)n
+{
+    const CGFloat was = board; const CGRect r = [self.view convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil]; board = MAX(0, self.view.bounds.size.height - r.origin.y);
+    if (g_on && was != board) fprintf(stderr, "[app] the keyboard takes %.0f of %.0f\n", board, self.view.bounds.size.height);
+}
 // not in front: the game is told so. Not to be seen at all: nothing may be drawn either
 - (void)away:(BOOL)on { launch_rest(on); if (!g_on) return; if (on) { [controls letGo]; keys_away(); } g_game.away(on); }
 - (void)rest:(BOOL)on { if (!g_on) return; beat.paused = on; if (!on) sound_lost(); g_game.rest(on); }
