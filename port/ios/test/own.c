@@ -87,6 +87,7 @@ int at_score_open(void) { return g_score; }
 int at_scene_id(void) { return g_page ? 4 : 0; }
 int at_chat_typing(void) { return g_typing; }
 int at_lobby_typing(void) { return 0; }
+__attribute__((noinline)) void at_scene_tick(void) { __asm__ volatile(""); }       /* a step of a menu: the first-launch benchmark counts them */
 static LRESULT CALLBACK window(HWND w, UINT m, WPARAM a, LPARAM b)
 {
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP) { g_x = (short)LOWORD(b); g_y = (short)HIWORD(b); if (m != WM_MOUSEMOVE) g_held = m == WM_LBUTTONDOWN; }
@@ -116,6 +117,7 @@ void WINAPI start(void)
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) g_quit = 1; TranslateMessage(&m); DispatchMessageA(&m); }
         const int pad = !XInputGetState(0, &s); GetClientRect(w, &r);
         { static int left; const int is = pad && s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT; g_score ^= is && !left && g_others; left = is; }
+        at_scene_tick();
         for (int i = 0; i < WIDE * HIGH; ++i) g_px[i] = 0x305080;
         box(t % WIDE, 0, 4, 8, 0xFFFFFF);
         box(20, 60, 60, 60, 0x203050); if (pad) box(46 + s.Gamepad.sThumbLX / 1200, 86 - s.Gamepad.sThumbLY / 1200, 8, 8, 0x80FF80);

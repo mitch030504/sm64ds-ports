@@ -372,6 +372,10 @@ if __name__ == '__main__':
 
 
 def iphone(kit, game, play):
+    import threading
     def one(env, folder, timeout):
-        play(b''.join(os.fsencode(k + '=' + v) + b'\0' for k, v in env.items()) + b'\0')
+        late = threading.Timer(timeout, (folder / 'skip').touch)     # no process to end here: the game looks for this file at every step
+        late.start()
+        try: play(b''.join(os.fsencode(k + '=' + v) + b'\0' for k, v in env.items()) + b'\0')
+        finally: late.cancel()
     run(kit, game, False, one)

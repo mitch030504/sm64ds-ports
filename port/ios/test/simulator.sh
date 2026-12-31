@@ -11,7 +11,7 @@ if [ -n "${INSIDE:-}" ]; then mkdir -p $a/game $a/kit; cp own/simulator/game.dyl
 else cp "$here/more.py" $a/dev/src/port/android/tools/; echo 'import more; more.own(globals())' >> $a/dev/src/port/android/tools/cc.py; fi; codesign -s - -f $a
 xcrun simctl install "$id" $a; d=$(xcrun simctl get_app_container "$id" $app data)/Documents; mkdir -p "$d"; rm -f "$d/last-game.log"; cp "$here/touch.txt" "$d/"; h="${d%/Documents}/Library/Application Support/sm64ds"
 [ -n "${INSIDE:-}" ] || { mkdir -p "$h/kit/extracted/dsd"; cp own/own/kit/* "$h/kit/"; }       # as if Tango's release and the cartridge were there: the app makes our program out of the .exe
- [ -z "${NO_SOUND:-}" ] || echo NO_SOUND=1 > "$d/env.txt"
+echo ${NO_SOUND:+NO_SOUND=1} > "$d/env.txt"              # there at all: no benchmark before the game
 after() {                                                  # also when a step fails
     set +e; cp -r "$d/save" "$d/last-game.log" seen/
     pgrep -x SM64DS > /dev/null || { echo "THE APP IS GONE"; sleep 15; }                     # its report takes a while
@@ -35,3 +35,12 @@ xcrun simctl terminate "$id" $app; mkdir -p seen/first; cp "$d/save/"*.txt "$d/l
 shot 3 3 chat; shot 4 .7 closed; for i in $(seq 90); do ! grep -q " panel 1" "$d/save/log.txt" || break; sleep .5; done; sleep 1; xcrun simctl io "$id" screenshot seen/party.png; sleep 9
 grep "keyboard" "$d/last-game.log"; [ "$(grep -c "keyboard takes [1-9]" "$d/last-game.log")" -ge 2 ] || { echo "WRONG: the keyboard did not come twice"; exit 1; }
 python3 "$here/check.py" "$d/save" chat
+# ---- and the benchmark before the first PLAY. Our program has a title and no levels: the title is measured, the first level never comes, and Skip leads to the game
+xcrun simctl terminate "$id" $app; mkdir -p seen/second; cp "$d/save/"*.txt "$d/last-game.log" seen/second/; rm -r "$d/save" "$d/env.txt" "$d/touch.txt"; b="$h/game/benchmark.json"; rm -f "$b"
+SIMCTL_CHILD_NO_SOUND=${NO_SOUND:-} xcrun simctl launch "$id" $app -dpad.on 0
+for i in $(seq 90); do ! grep -q '"scenario"' "$b" 2> /dev/null || break; sleep 1; done; sleep 3; xcrun simctl io "$id" screenshot seen/benchmark.png; cp "$b" seen/benchmark.json; cat "$b"
+grep -q '"scenario"' "$b" || { cat "$d/last-game.log"; echo "WRONG: the benchmark measured nothing"; exit 1; }
+[ ! -e "$d/save/own.txt" ] || { echo "WRONG: the benchmark writes among the player's files"; exit 1; }
+for i in $(seq 60); do for f in "$h"/game/tmp*/; do [ ! -d "$f" ] || touch "$f/skip"; done; [ ! -s "$d/save/now.txt" ] || break; sleep 1; done; xcrun simctl io "$id" screenshot seen/skipped.png
+grep '"status"' "$b"; grep -q '"status": "skipped"' "$b" && [ -s "$d/save/now.txt" ] || { cat "$d/last-game.log"; echo "WRONG: Skip does not lead to the game"; exit 1; }
+echo "the benchmark: all right"

@@ -1,4 +1,4 @@
-# Super Mario 64 DS beyond Windows: Steam Frame VR, Quest, Android, and Linux
+# Super Mario 64 DS beyond Windows: Steam Frame VR, Quest, Android, iPhone, and Linux
 
 [Tango's PC port of Super Mario 64 DS](https://tangos.dev/port) on devices it was not made for, with Tango's launcher, settings, mods and online play together with PC players.
 Everything runs on the device itself: no PC, no streaming, no emulator.
@@ -24,7 +24,7 @@ This is not a project of Tango's or Nintendo's. Please report problems here and 
 
 ## First launch and performance
 
-This branch adds two local tests for Android, iPhone and iPad, Linux, Steam Frame and Quest. Updating an existing installation rebuilds the translated game once. Allow about **two to three extra minutes** for testing, in addition to the usual build time. Actual time depends on the device.
+Since 0.7.0 there are two local tests, for Android, iPhone and iPad, Linux, Steam Frame and Quest. **They have only been tried on a PC, on virtual phones and in checks without a device, not on a real phone or headset.** Please report it if the recommended settings do not suit yours. Updating an existing installation rebuilds the translated game once. Allow about **two to three extra minutes** for testing, in addition to the usual build time. Actual time depends on the device.
 
 1. Before the full build, the device compiles part of the translated game and times a small calculation with both compiler profiles. It tries different numbers of workers. It chooses `-O3` only if all three results match, each run is at least 5% faster and median compilation time increases by at most 15%. Otherwise it uses `-O2`. This choice is automatic. The separate iPhone package with an already compiled game lacks the on-device setup tools and skips both tests.
 2. On the first **Play**, the game runs offline behind the progress screen. It uses a temporary folder, its own save and no player mods or account. The test visits the title, four levels and a minigame. A passing candidate must also survive 30 seconds in a busy level. **Apply recommended settings** saves both launcher and port options. **Keep mine** and **Skip** leave the picture settings alone. If nothing passes or the test stops, play continues with your settings.
@@ -63,8 +63,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.6.0.tar.gz | tar xz
-cd sm64ds-ports-0.6.0
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.0.tar.gz | tar xz
+cd sm64ds-ports-0.7.0
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -153,25 +153,74 @@ To move or keep your saves, use "back up or restore saves" in the launcher's set
 
 ## iPhone and iPad: testers wanted
 
-**It runs on a real iPhone: an iPhone SE of 2016 with iOS 15.8, 2 GB of memory.** It made the game and Tango's launcher itself in 32 minutes. Bob-omb Battlefield runs at about 58 pictures a second there, and signing in and Adventure Online on Tango's server work.
+**It runs on a real iPhone: an iPhone SE of 2016 with iOS 15.8, 2 GB of memory.** It made the game and Tango's launcher itself in 32 minutes. Bob-omb Battlefield runs at about 58 pictures a second there, and signing in and Adventure Online on Tango's server work. That was with 0.6.0 and older; [the performance test](#first-launch-and-performance) of 0.7.0 has not run on it.
 
-**That phone is jailbroken and the app was installed with TrollStore.** Not known: whether a device that is not jailbroken accepts the finished game with the certificate from SideStore, as described below. Only parts of that way were tried, with a small test program in the game's place, in Apple's simulator (iOS 18 and 26) and on a rented iPhone 13 (iOS 16 and 17).
+**That phone is jailbroken. On a device that is not, nobody has told us yet whether the finished game starts.** Only parts of that way were tried, with a small test program in the game's place, in Apple's simulator and on a rented iPhone 13 (iOS 16 and 17).
 
-As on Android, the app makes the game on the device itself, out of your own file. You need iOS 15 or newer, about 1 GB of free space, your own cartridge dump (European version, a `.nds` file) on the device, and a computer once, to install SideStore.
+As on Android, the app makes the game on the device itself, out of your own file. The app is not in the App Store, so you install it yourself.
 
-1. On a computer, install [SideStore](https://sidestore.io) on the device with [iloader](https://github.com/nab138/iloader) and your own Apple ID; their pages say how. On the device, allow it in Settings, General, VPN & Device Management, and turn on Settings, Privacy & Security, Developer Mode.
-2. On the device, download [`SM64DS-iphone.ipa`](https://github.com/mitch030504/sm64ds-ports/releases) and install it in SideStore: My Apps, the plus sign. It has to be SideStore, because of step 4.
-3. Start the app and choose your `.nds` file. It downloads Tango's PC version and makes the game and the launcher out of both, once per version. That took 32 minutes on the iPhone SE; from a measurement we expect 10 to 20 on an iPhone 13. Keep the app open.
-4. When it asks for your certificate, tap the button and choose **Export** in SideStore. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
+### Which way to install
 
-With a free Apple ID an app works for 7 days. SideStore can renew it on the device, without the computer. Your saves stay as long as you do not delete the app.
+| Your device | How |
+|---|---|
+| **Not jailbroken**, iOS 15 or newer | [With SideStore](#with-sidestore). You need a computer once |
+| **Jailbroken, with TrollStore**, iOS 15 or 16 up to 16.6.1 | [With TrollStore](#with-trollstore-on-a-jailbroken-device). No Apple Account and no 7 days |
+| TrollStore, but no jailbreak | Take SideStore. TrollStore installs the app, but as far as we know iOS then refuses the game that the app makes |
+
+There are many other ways to install an app. The [iOS CFW Guide](https://ios.cfw.guide/sideloading-apps/) explains several. They can put this app on your device, but to start the game it needs your signing certificate, and it can only fetch that from SideStore.
+
+For each way you need about 1 GB of free space, Wi-Fi, and your own cartridge dump on the device (European version, a `.nds` file, for example in the Files app).
+
+### With SideStore
+
+SideStore changes now and then. If something looks different here, follow its own pages: [what you need](https://docs.sidestore.io/docs/installation/prerequisites) and [installing](https://docs.sidestore.io/docs/installation/install).
+
+**Install SideStore, once**
+
+1. **On the iPhone or iPad:** install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) from the App Store and add SideStore's settings file to it, as [SideStore's page](https://docs.sidestore.io/docs/installation/prerequisites) shows. This VPN only leads back to your own device. SideStore needs it on to install and renew apps; for playing you can turn it off. If you already have LocalDevVPN, use that.
+2. **On a computer** (Windows, macOS or Linux): install [iloader](https://iloader.app). Windows also needs iTunes, Linux `usbmuxd`. Connect the device with a cable, trust the computer, sign in to iloader with your Apple Account, choose the device and then **Install SideStore (Stable)**.
+3. **On the device**, in Settings: under General, VPN & Device Management, trust your Apple Account. On iOS 16 and newer also turn on **Developer Mode**, at the bottom of Privacy & Security. The device restarts.
+4. Turn on the VPN and open SideStore. With WireGuard: in SideStore's Settings, User Customizations, turn on **EMProxy (WireGuard) Server**, tap Restart Now and open SideStore again.
+5. Sign in to SideStore with the same Apple Account. Then, under **My Apps**, tap **7 DAYS** beside SideStore. Do this before you install anything else. If it asks about a new certificate, agree.
+
+**Install the game**
+
+1. On the device, download `SM64DS-iphone.ipa` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases).
+2. With the VPN on, open SideStore, **My Apps**, tap the plus sign and choose the file.
+3. Open **SM64DS** and choose your `.nds` file. The app downloads Tango's PC version and makes the game and the launcher. Keep the app open and the device on a charger. This took 32 minutes on the iPhone SE; we expect 10 to 20 on an iPhone 13. Since 0.7.0 a short test of the compiler is added.
+4. When it says that the game is made, tap **Get it from SideStore** and then **Export**. iOS only runs what is signed with your own certificate, also when it was made on the device. The certificate stays there.
+5. Tango's launcher opens. The first time you press **PLAY**, the app tests which picture settings suit your device. That takes up to about two and a half minutes. Apply what it recommends, keep your own settings, or skip it.
+
+**Keep it working**
+
+- **Every 7 days:** with a free Apple Account an app stops opening after 7 days. Before that, open SideStore with the VPN on and renew it under My Apps. No computer is needed. If SideStore itself no longer opens, install it again with iloader, without deleting anything first.
+- A free Apple Account allows three such apps at a time, and SideStore is one of them.
+- **A new version:** download the new `.ipa` and install it in SideStore over the old one. **Do not delete the app first: that deletes your saves.** The iPhone app cannot update itself.
+
+**If it does not work**
+
+- *SideStore cannot sign in:* version 0.6.4 and older no longer can. Install the newest one with iloader.
+- *SideStore cannot install or renew:* turn on the VPN, and be on Wi-Fi. After an update of iOS, SideStore may need a [new pairing file](https://docs.sidestore.io/docs/advanced/pairing-file).
+- *"SideStore is not on this device":* the app was installed in another way. Install SideStore, and then this app with it.
+- *"iOS does not take the game with this certificate":* renew the app in SideStore, then tap **Get it from SideStore** again.
+- Anything else about SideStore: its [troubleshooting page](https://docs.sidestore.io/docs/troubleshooting).
+
+### With TrollStore, on a jailbroken device
+
+1. If you do not have TrollStore yet: the [iOS CFW Guide](https://ios.cfw.guide/installing-trollstore/) says which iOS versions it supports and how to install it. The same site has guides for jailbreaking. Do not update iOS for this: newer versions support neither.
+2. Download `SM64DS-iphone.ipa` from the [releases](https://github.com/mitch030504/sm64ds-ports/releases) and open it with TrollStore.
+3. Go on with step 3 of *Install the game* above. The app should not ask for a certificate, and nothing has to be renewed. The jailbreak has to be active when you play.
+
+This is how our iPhone SE runs it (iOS 15.8.8, Dopamine), but there we signed the app ourselves before installing it. The file from the releases has not been tried with TrollStore.
+
+### Playing
 
 **You start in Tango's launcher**, as on the other devices: PLAY, settings, mods and signing in. Its moving pictures are left out. The three lines at the top of the game are our menu, with the keyboard, the camera, and moving, showing and hiding the buttons. The d-pad shows by itself when you play online. Your saves are in the Files app, in the app's folder `save`.
 
 **Signing in**, for Adventure Online: tap **Sign in** in the launcher and choose where.
 
 - **On this iPhone** opens the page in the iPhone's browser. On iOS 15, GitHub's page for two-factor authentication does not work there: use the other way.
-- **On another device** shows a QR code. Open it with a phone or computer on the same Wi-Fi and sign in there. The browser then says that `127.0.0.1` cannot be reached. That is right: copy that whole address, paste it into the page of the QR code and send it. You have 5 minutes. If the page of the QR code does not open, check that the browser may reach devices on your local network, and that no VPN is on.
+- **On another device** shows a QR code. Open it with a phone or computer on the same Wi-Fi and sign in there. The browser then says that `127.0.0.1` cannot be reached. That is right: copy that whole address, paste it into the page of the QR code and send it. You have 5 minutes. If the page of the QR code does not open, check that the browser may reach devices on your local network, and that no VPN is on, SideStore's neither.
 
 **Please tell in an [issue](https://github.com/mitch030504/sm64ds-ports/issues) how far you got**, also when it works: which device, which iOS, how long it took, and the file `last-game.log` from the app's folder in the Files app. Never send your certificate or your `.nds` file.
 
@@ -225,7 +274,7 @@ launcher. They start from the finished PC release instead.
 | `port/x86/quest/` | the Quest app |
 | `port/wasm/host_*/` | drawing for both eyes, the headset, its controllers |
 | `port/android/` | the phone app: screen, touch, sound, and what builds the game on the phone |
-| `port/ios/` | the iPhone app, on the branch [`ios-game`](https://github.com/mitch030504/sm64ds-ports/tree/ios-game): start page, touch, and the compiler and signing inside it |
+| `port/ios/` | the iPhone app: start page, touch, and the compiler and signing inside it |
 | `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
 Every push and pull request is checked and built by GitHub (`.github/workflows/ports.yml`): the files stand under the run on the [Actions page](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml), the apps signed with a key for tests, so they don't install over a released one.

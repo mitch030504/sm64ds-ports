@@ -1,5 +1,5 @@
 """Standalone policy, safety and first-run checks. No game files or GPU required."""
-import io, sys, tempfile
+import io, sys, tempfile, threading, time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -100,6 +100,16 @@ with tempfile.TemporaryDirectory() as d:
         if marker.exists(): marker.unlink()
         b.run(kit, game, False, play, lambda *args: action)
         assert not marker.exists() and (game/'benchmark-both').exists() == (action == 'both')
+    marker.unlink(missing_ok=True)
+    def stuck(env):                                       # iPhone: a trial that never gets to its scene ends by itself
+        folder = Path(dict(v.split(b'=', 1) for v in env.split(b'\0') if v)[b'SM64DS_BENCH_DIR'].decode())
+        for _ in range(500):
+            if (folder / 'skip').exists(): return
+            time.sleep(.01)
+        raise AssertionError('no time limit')
+    timer = threading.Timer
+    with patch('threading.Timer', lambda seconds, f: timer(seconds / 1000, f)): b.iphone(kit, game, stuck)
+    assert b.read(marker)['status'] == 'skipped'
     class CC: jobs = 1
     with patch.object(tune, 'measure', side_effect=KeyboardInterrupt):
         try: tune.tune(CC, d, 'build', [])
