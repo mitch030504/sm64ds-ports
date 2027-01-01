@@ -840,6 +840,9 @@ extern "C" void port_probe_sign_yaw(void)
 
 extern "C" void port_probe_chomp(int frame)
 {
+    const char *fr = std::getenv("SM64DS_CHOMP_FREE");
+    const bool trace = std::getenv("SM64DS_TRACE_CHOMP") != nullptr;
+    if (!fr && !trace) return;
     char *ch = (char *)find_actor_by_class(219);
     if (!ch) return;
     /* the post the chomp spawned and chained itself to: its id is at +0x608.
@@ -847,13 +850,12 @@ extern "C" void port_probe_chomp(int frame)
        frame) refuses while the post's +0x31e is non-zero, so that byte is the
        pounded-the-post gate. Clearing it is what pounding it does. */
     char *post = (char *)_ZN8dActor_c10FindWithIDEj(*(unsigned *)(ch + 0x608));
-    const char *fr = std::getenv("SM64DS_CHOMP_FREE");
     if (fr && post && frame >= std::atoi(fr) && *(unsigned char *)(post + 0x31e)) {
         std::fprintf(stderr, "  [chomp] f%d post +0x31e %d -> 0 (post pounded)\n",
                      frame, (int)*(unsigned char *)(post + 0x31e));
         *(unsigned char *)(post + 0x31e) = 0;
     }
-    if (!std::getenv("SM64DS_TRACE_CHOMP")) return;
+    if (!trace) return;
     /* print only when something changes, plus a heartbeat */
     static int p_state = -99, p_sub = -99; static int last;
     int st = *(int *)(ch + 0x610), sub = (int)*(unsigned char *)(ch + 0x604);

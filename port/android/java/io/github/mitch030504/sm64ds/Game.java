@@ -81,6 +81,7 @@ public final class Game extends Activity implements Choreographer.FrameCallback,
     }
     @Override protected void onPause() {
         shown = false;
+        Choreographer.getInstance().removeFrameCallback(this);
         second.stop();
         controls.letGo();
         Keys.padGone();

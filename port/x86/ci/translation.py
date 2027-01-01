@@ -1,5 +1,5 @@
 """Resumption and first-error behavior with a synthetic compiler. No game or SDK."""
-import contextlib, io, json, os, runpy, subprocess, sys, tempfile
+import contextlib, io, json, os, runpy, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -83,6 +83,17 @@ def check():
         assert (out/'game.so').read_text() == 'new'
         build()
         assert not seen
+        # A builder update retires only the DLL cache, even on a warm launch.
+        (d/'mod.id').write_text('builder1')
+        build()
+        cache = out/'mods'
+        cache.mkdir()
+        (cache/'mod.so').touch()
+        build()
+        assert not seen and (cache/'mod.so').is_file()
+        (d/'mod.id').write_text('builder2')
+        build()
+        assert not seen and not cache.exists()
         (d/'game.id').write_text('v3')
         fail = 'final-link'
         build('final link failed')
@@ -134,6 +145,13 @@ def check():
         (kit/'walk_window.symtab').write_text('changed')
         build()
         assert 'x0.c' in seen
+        # Restore the timestamp after a same-size modification.
+        sym = kit/'walk_window.symtab'
+        stamp = sym.stat().st_mtime_ns
+        sym.write_text('mutated')
+        os.utime(sym, ns=(stamp, stamp))
+        build()
+        assert 'x0.c' in seen
         (d/'base.id').write_text('incompatible')
         build()
         assert 'x0.c' in seen
@@ -171,7 +189,34 @@ def ids(platform, cc):
         assert keys()[0] != base
 
 
+def mod(script):
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        calls = []
+        def run(args):
+            if args[0] == sys.executable:
+                with (Path(args[3])/'image.bin').open('wb') as f: f.truncate(0x400001)
+                for i in range(24): (Path(args[3])/f'x{i:02}.c').touch()
+            else:
+                name = Path(args[-3]).name
+                calls.append(name)
+                if name == 'x00.c': time.sleep(.15)
+                if name == 'x01.c': raise SystemExit('compile failed')
+        def link(*args): raise AssertionError('unexpected link')
+        cc = SimpleNamespace(GAME=[], clang=['cc'], jobs=2, x86=str(port/'x86'), run=run, link=link)
+        dll = d/'test.dll'
+        dll.touch()
+        for mode, error in [('dll', 'the mod is too large'), ('live', 'compile failed')]:
+            args = [str(script), mode, 'kit', str(d/'game'), str(dll), str(d/'out.so')]
+            with patch.dict(sys.modules, cc=cc), patch.object(sys, 'argv', args):
+                try: runpy.run_path(str(script))
+                except SystemExit as e: assert e.code == error
+                else: raise AssertionError('unexpected success')
+            assert sorted(calls) == ([] if mode == 'dll' else ['x00.c', 'x01.c'])
+
+
 check()
+for script in ('android/tools/mod.py', 'x86/quest/mod.py'): mod(port/script)
 for platform, cc in [('android', 'android/tools'), ('ios', 'android/tools'), ('quest', 'x86/quest'), ('linux', 'linux/tools')]:
     ids(platform, cc)
 print('Translation checks passed')

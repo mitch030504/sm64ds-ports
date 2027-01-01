@@ -15,7 +15,7 @@ def made(d):
 
 def metadata(path):
     s = os.stat(kit + "/" + path)
-    return "%d %d" % (s.st_size, s.st_mtime_ns)
+    return "%d %d %d" % (s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
 
 def digest():
@@ -35,7 +35,29 @@ repeat = os.path.isfile(out + "/benchmark-both")
 old, _, old_native = (made(out) or "").partition("\n")
 complete = all(os.path.isfile(out + "/" + name) for name in ("image.bin", "hooks.h", "funcs.h"))
 installed = complete and any(os.path.isfile(out + "/" + name) for name in ("game.so", "game.dylib", "walk_window"))
-if not repeat and installed and old == base and old_native == native_id: sys.exit()
+# A full translation publishes its own empty cache. On a compatible relink,
+# retire incompatible DLLs before publishing the new builder or game stamp.
+try:
+    with open(dev + "/mod.id") as f: mod_id = f.read()
+except FileNotFoundError: mod_id = None  # iOS has no executable mods
+
+
+def mods(d):
+    if mod_id is None: return
+    try:
+        with open(d + "/mod.id") as f:
+            if f.read() == mod_id: return
+    except FileNotFoundError: pass
+    import shutil
+    for cache in (d + "/mods", d + "/live"):
+        if os.path.isdir(cache): shutil.rmtree(cache)
+    with open(d + "/mod.new", "w") as f: f.write(mod_id)
+    os.replace(d + "/mod.new", d + "/mod.id")
+
+
+if not repeat and installed and old == base and old_native == native_id:
+    mods(out)
+    sys.exit()
 import shutil                                                             # not above: this runs at every start, nearly always with nothing to do
 import cc                                                                 # beside this file: the phone's, or linux/tools/cc.py, which has FLAGS, FILES, LD and finish()
 from cc import BASE, clang, jobs, lib, link, native, room, run, src, x86
@@ -77,6 +99,7 @@ def finish(d, objs):
 
 
 def write(d, what):
+    if d == out or d == part: mods(d)
     with open(d + "/made.new", "w") as f: f.write(what)
     os.replace(d + "/made.new", d + "/made")
 
@@ -89,7 +112,7 @@ content = digest()
 try:
     with open(out + "/inputs") as f: same = old.startswith(key + " ") and f.read() == content
 except FileNotFoundError:
-    same = key in legacy and old == legacy[key] + " " + exe
+    same = key in legacy and old == legacy[key] + " " + exe.rsplit(" ", 1)[0]
 if not repeat and same and installed and old_native == native_id:
     write(out, stamp)  # same files copied back with new timestamps
     sys.exit()
@@ -130,5 +153,4 @@ else:
         if os.path.isdir(previous): os.replace(previous, out)
         raise
     shutil.rmtree(previous, ignore_errors=True)
-shutil.rmtree(os.path.dirname(out) + "/mods", ignore_errors=True)          # mods that are programs: this translator makes them anew (mod.py)
 print("done", flush=True)

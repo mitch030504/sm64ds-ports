@@ -36,9 +36,18 @@ fi
   h=; for s in $parts; do i=$(basename "$s" .c); echo "build obj/$i.o: c $s ||$v"; echo " o = -O2 -g -Wall -Wno-unused-parameter $H $S"; h="$h obj/$i.o"; done
   for s in cpu testlib win win_file win_ui win_net mods $clip; do echo "build obj/$s.o: c $here/$s.c"; echo " o = -O2 -g -Wall -Wextra -Wno-format-truncation $X $S"; done
   echo "build test.so: so$o obj/cpu.o obj/testlib.o"; echo "build walk_window: exe$o obj/cpu.o obj/win.o obj/win_file.o obj/win_ui.o obj/win_net.o obj/mods.o${clip:+ obj/clip.o}$h"; echo "default test.so walk_window"; } > build.ninja
-rm -f walk_window          # a build that fails leaves none, and the last line says so
-nice ninja -j "${J:-6}" "${@:3}" 2>&1 | sed -E '/^\[[0-9]+\/[0-9]+\] [^ ]+$/d' | tail -60 | cut -c1-300
-if [ "$P" = headset ]; then         # the launcher's screen in the headset, of the same parts; without it the launcher is a window as ever
-  ${CC:-clang} -std=gnu11 -O2 -Wall -Wno-unused-parameter $H "$here/launcher/screen.c" obj/{xr,vr,vr_view,moves,gx_vk,keys}.o -o screen -lvulkan -lX11 -lXext -lXtst -lXdamage -lm -lpthread -ldl || rm -f screen
+if [ "${SCREEN_ONLY:-}" != 1 ]; then
+  rm -f walk_window          # a build that fails leaves none, and the last line says so
+  nice ninja -j "${J:-6}" "${@:3}" 2>&1 | sed -E '/^\[[0-9]+\/[0-9]+\] [^ ]+$/d' | tail -60 | cut -c1-300
 fi
-ls -la walk_window
+if [ "$P" = headset ]; then         # the launcher's screen in the headset, of the same parts; without it the launcher is a window as ever
+  rm -f screen
+  if ! pkg-config --print-errors --exists x11 xext xtst xdamage 2> screen.failed; then
+    :
+  elif ! ${CC:-clang} -std=gnu11 -O2 -Wall -Wno-unused-parameter $H "$here/launcher/screen.c" obj/{xr,vr,vr_view,moves,gx_vk,keys}.o -o screen -lvulkan -lX11 -lXext -lXtst -lXdamage -lm -lpthread -ldl; then
+    rm -f screen; echo "viewer link failed; the game can still run flat" > screen.failed
+  else
+    rm -f screen.failed
+  fi
+fi
+[ "${SCREEN_ONLY:-}" = 1 ] || ls -la walk_window

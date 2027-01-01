@@ -534,3 +534,21 @@ void vr_report(void)
     host_log("[vr] pictures: %u of ticks, %u between, %u flat, %u settled, %u without a slot\n", g_n.ticks, g_n.between, g_n.flat, g_n.settled, g_n.lost);
     memset(&g_n, 0, sizeof g_n);
 }
+
+void vr_close(void)
+{
+    GxScene *scenes[1 + sizeof g_slot / sizeof *g_slot];
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    if (g_flat) scenes[n++] = g_flat;
+    g_flat = NULL;
+    for (size_t i = 0; i < sizeof g_slot / sizeof *g_slot; ++i) if (g_slot[i].s) scenes[n++] = g_slot[i].s;
+    memset(g_slot, 0, sizeof g_slot);
+    g_new = g_shown = -1;
+    for (size_t i = 0; i < sizeof g_held / sizeof *g_held; ++i) g_held[i] = -1;
+    for (size_t i = 0; i < ROW; ++i) g_row[i] = -1;
+    g_nrow = 0;
+    g_state = 0;
+    pthread_mutex_unlock(&g_lock);
+    for (int i = 0; i < n; ++i) gx_scene_free(scenes[i]);
+}

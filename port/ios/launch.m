@@ -4,6 +4,7 @@
 // reads from there what is touched (android/native/link.h); while the game runs nobody looks, and it sleeps.
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -97,8 +98,71 @@ static void key(uint32_t vk) { event(0x100, vk, 0); event(0x101, vk, 0); }
 @end
 static Panel *g_panel;
 
+// ---- the managed launcher's file picker (android/launcher/Screen.cs): pick -> picked
+static NSString *run_folder(void) { return [NSTemporaryDirectory() stringByAppendingPathComponent:@"run"]; }
+static void picker_reply(NSString *token, NSString *path)
+{
+    NSString *const got = [run_folder() stringByAppendingPathComponent:@"picked"], *const part = [got stringByAppendingString:@".part"];
+    NSString *reply = [NSString stringWithFormat:@"%@\n%@", token, path];
+    if (![reply writeToFile:part atomically:YES encoding:NSUTF8StringEncoding error:nil]) { fprintf(stderr, "[launcher] could not answer the picker\n"); return; }
+    if (rename(part.fileSystemRepresentation, got.fileSystemRepresentation)) fprintf(stderr, "[launcher] could not publish the picker answer\n");
+}
+@interface LaunchPicker : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic, strong) UIDocumentPickerViewController *active;
+@property(nonatomic, copy) NSString *token;
+@end
+static LaunchPicker *g_picker;
+@implementation LaunchPicker
+- (void)finish:(UIDocumentPickerViewController *)p path:(NSString *)path
+{
+    if (p != self.active) return;
+    p.delegate = nil; self.active = nil; [p dismissViewControllerAnimated:YES completion:nil]; picker_reply(self.token, path);
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+{
+    NSURL *const u = urls.firstObject; NSString *path = @"";
+    if (u) {
+        const BOOL open = [u startAccessingSecurityScopedResource];
+        NSString *const dir = [run_folder() stringByAppendingPathComponent:@"chosen"]; NSFileManager *const f = NSFileManager.defaultManager;
+        [f createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *const to = [dir stringByAppendingPathComponent:u.lastPathComponent.length ? u.lastPathComponent : @"picked.file"]; NSError *error = nil;
+        if ([f copyItemAtURL:u toURL:[NSURL fileURLWithPath:to] error:&error]) path = to;
+        else { fprintf(stderr, "[launcher] picker: %s\n", error.localizedDescription.UTF8String ?: ""); [f removeItemAtPath:dir error:nil]; }
+        if (open) [u stopAccessingSecurityScopedResource];
+    }
+    [self finish:p path:path];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)p { [self finish:p path:@""]; }
+@end
+static void pick_file(void)
+{
+    NSString *const run = run_folder(), *const ask = [run stringByAppendingPathComponent:@"pick"];
+    NSString *token = access(ask.fileSystemRepresentation, F_OK) ? nil : [NSString stringWithContentsOfFile:ask encoding:NSUTF8StringEncoding error:nil];
+    if ([token isEqualToString:g_picker.token]) return;
+    if (g_picker.active) {
+        g_picker.active.delegate = nil;
+        [g_picker.active dismissViewControllerAnimated:NO completion:nil];
+        g_picker.active = nil;
+    }
+    g_picker.token = token;
+    if (!token.length) return;
+    [NSFileManager.defaultManager removeItemAtPath:[run stringByAppendingPathComponent:@"chosen"] error:nil];
+    UIDocumentPickerViewController *const p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES]; p.delegate = g_picker;
+    UIViewController *const on = g_on_screen.presentedViewController ?: g_on_screen;
+    if (!on.view.window) { p.delegate = nil; picker_reply(token, @""); return; }
+    g_picker.active = p;
+    [on presentViewController:p animated:YES completion:nil];
+}
+static dispatch_source_t g_pick_timer;
+static void pick_start(void)
+{
+    g_picker = [LaunchPicker new]; g_pick_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(g_pick_timer, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), 200 * NSEC_PER_MSEC, 50 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(g_pick_timer, ^{ pick_file(); }); dispatch_resume(g_pick_timer);
+}
+
 // ---- what our System.Diagnostics.Process (launcher/Process.cs) asks for, from the launcher's threads
-static volatile int g_game_number, g_game_ended;
+static _Atomic int g_game_number, g_game_ended;
 #define ASKED __attribute__((visibility("default"), used))
 ASKED int launcher_page(const char *address)
 {
@@ -118,10 +182,17 @@ ASKED int launcher_play(const char *variables)                   // NAME=VALUE, 
     g_game_ended = -1; const int mine = ++g_game_number; pthread_mutex_unlock(&one);
     [NSThread detachNewThreadWithBlock:^{
         dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:YES]; });
-        if (!setup_fresh(g_kit)) { app_say(@"Tango's update is there. Close the app and open it again: it then makes the game anew."); return; }
-        setup_benchmark(g_kit);
-        const int r = app_play(all.bytes);
-        dispatch_sync(dispatch_get_main_queue(), ^{ [g_panel rest:NO]; });
+        const BOOL fresh = setup_fresh(g_kit); int r = 1;
+        if (fresh) { setup_benchmark(g_kit); r = app_play(all.bytes); }
+        else app_say(@"Tango's update is there. Close the app and open it again: it then makes the game anew.");
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            [g_panel rest:NO];
+            if (!fresh) {
+                UIAlertController *const a = [UIAlertController alertControllerWithTitle:nil message:@"Tango's update is there. Close the app and open it again: it then makes the game anew." preferredStyle:UIAlertControllerStyleAlert];
+                [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                UIViewController *const on = g_on_screen.presentedViewController ?: g_on_screen; [on presentViewController:a animated:YES completion:nil];
+            }
+        });
         g_game_ended = r == -1 ? 1 : r;
     }];
     return mine;
@@ -167,6 +238,8 @@ void launch_start(UIViewController *on, NSString *kit)           // not on the m
 {
     NSString *const seen = [NSTemporaryDirectory() stringByAppendingPathComponent:@"run"], *const home = [setup_home() stringByAppendingPathComponent:@"home"];
     for (NSString *d in @[seen, home]) [NSFileManager.defaultManager createDirectoryAtPath:d withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:nil];
+    for (NSString *n in @[@"pick", @"pick.part", @"picked", @"picked.part"]) unlink([seen stringByAppendingPathComponent:n].fileSystemRepresentation);
+    [NSFileManager.defaultManager removeItemAtPath:[seen stringByAppendingPathComponent:@"chosen"] error:nil];
     const int f = open([seen stringByAppendingPathComponent:@"screen"].fileSystemRepresentation, O_RDWR | O_CREAT | O_TRUNC, 0600);
     void *const m = f >= 0 && !ftruncate(f, LINK_SIZE) ? mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0) : MAP_FAILED; if (f >= 0) close(f);
     if (m == MAP_FAILED) { app_say(@"There is not enough free space."); return; }
@@ -177,6 +250,6 @@ void launch_start(UIViewController *on, NSString *kit)           // not on the m
         g_panel = [[Panel alloc] initWithFrame:on.view.bounds]; [on.view addSubview:g_panel];
     });
     pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 16 << 20); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&t, &a, start, NULL)) app_say(@"The launcher does not start.");
+    if (pthread_create(&t, &a, start, NULL)) app_say(@"The launcher does not start."); else pick_start();
 }
 void launch_rest(BOOL on) { if (g_panel && !g_panel.hidden) [g_panel away:on]; }

@@ -91,11 +91,16 @@ u32 mod_load(Cpu *c, const char *name)
     if (all) hex(id, b, (size_t)n);
     free(b);
     if (!all) return 0;
-    snprintf(p, sizeof p, "%s/../mods/%s/mod.so", g_app, id);
+#if defined(__ANDROID__) || defined(HOST_WINDOW)
+    const char *cache = "mods";  /* owned by this translated game, like live/ */
+#else
+    const char *cache = "../mods";  /* Frame: mod.sh */
+#endif
+    snprintf(p, sizeof p, "%s/%s/%s/mod.so", g_app, cache, id);
     if (access(p, R_OK) && !tool("dll", path, "")) { fprintf(stderr, "[mods] %s could not be translated\n", path); return 0; }
     void *so = dlopen(p, RTLD_NOW | RTLD_LOCAL); const Module *m = so ? dlsym(so, "x86_module") : NULL;
     if (!m) { fprintf(stderr, "[mods] %s: %s\n", path, dlerror()); return 0; }
-    snprintf(p, sizeof p, "%s/../mods/%s/image.bin", g_app, id);
+    snprintf(p, sizeof p, "%s/%s/%s/image.bin", g_app, cache, id);
     base = m->base;
     f = fopen(p, "rb");
     if (!f || !win_image(base, m->size) || fread(AT(base), 1, m->size, f) != m->size) { if (f) fclose(f); fprintf(stderr, "[mods] %s: its place %08x is taken\n", path, base); return 0; }

@@ -41,12 +41,36 @@ def fit(path):
 
 def make(dev, kit, out):
     """OUT/SM64DSLauncher.Ava.dll and the few others that DEV/net does not have, and that one compiled: OUT/launcher.dylib. As fit.py on Android"""
-    exe, net, new = kit + "/SM64DSLauncher.exe", dev + "/net", out + ".new"; s = os.stat(exe)
-    with open(net + "/id") as f: stamp = "%s %d %d" % (f.read().strip(), s.st_size, s.st_mtime_ns)               # setup.m asks for the same
+    exe, net, new = kit + "/SM64DSLauncher.exe", dev + "/net", out + ".new"; previous = out + ".previous"; s = os.stat(exe)
+    with open(net + "/id") as f: stamp = "%s %d %d %d" % (f.read().strip(), s.st_size, s.st_mtime_ns, s.st_ctime_ns)               # setup.m asks for the same
+    if os.path.isdir(previous):                                             # an interrupted swap: keep the last complete launcher
+        import shutil
+        if os.path.isdir(out): shutil.rmtree(previous, ignore_errors=True)
+        else: os.replace(previous, out)
+    def complete(d):
+        return all(os.path.isfile(d + "/" + name) for name in ("launcher.dylib", "SM64DSLauncher.Ava.dll"))
+    def publish():
+        import shutil
+        if os.path.isdir(out):
+            shutil.rmtree(previous, ignore_errors=True); os.replace(out, previous)
+        try: os.replace(new, out)
+        except Exception:
+            if not os.path.isdir(out) and os.path.isdir(previous): os.replace(previous, out)
+            raise
+        shutil.rmtree(previous, ignore_errors=True)
     try:
         with open(out + "/made") as f:
-            if f.read() == stamp: return
+            if f.read() == stamp and complete(out):
+                if os.path.isdir(new):
+                    import shutil
+                    shutil.rmtree(new, ignore_errors=True)
+                return
     except OSError: pass
+    staged = False
+    try:
+        with open(new + "/made") as f: staged = f.read() == stamp and complete(new)
+    except OSError: pass
+    if staged: publish(); return                                             # AOT has already run: finish its interrupted publication
     import ctypes, runpy, shutil, cc
     shutil.rmtree(new, ignore_errors=True); runpy.run_path(dev + "/src/port/x86/launcher/unpack.py")["main"](exe, new)
     # shortcut: Avalonia and Skia as this app has them, which are Tango's to the byte in 1.3.9; a launcher with others needs a newer app
@@ -63,7 +87,7 @@ def make(dev, kit, out):
     cc.run(["clang", "-target", "arm64-apple-ios15.0", "-c", new + "/l.c", "-o", new + "/l.o"]); cc.library(new, "launcher.dylib", [new + "/l.o"])
     for f in ("l.s", "l.c", "l.o", "libSystem.tbd"): os.remove(new + "/" + f)
     with open(new + "/made", "w") as f: f.write(stamp)
-    shutil.rmtree(out, ignore_errors=True); os.replace(new, out)
+    publish()
 
 
 if __name__ == "__main__": fit(sys.argv[1])

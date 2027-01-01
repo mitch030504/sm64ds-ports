@@ -27,7 +27,7 @@ static inline void cond_make(pthread_cond_t *c)
 #ifdef __APPLE__
     pthread_cond_init(c, NULL);
 #else
-    pthread_condattr_t a; pthread_condattr_init(&a); pthread_condattr_setclock(&a, CLOCK_MONOTONIC); pthread_cond_init(c, &a);
+    pthread_condattr_t a; pthread_condattr_init(&a); pthread_condattr_setclock(&a, CLOCK_MONOTONIC); pthread_cond_init(c, &a); pthread_condattr_destroy(&a);
 #endif
 }
 static inline int cond_by(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t)

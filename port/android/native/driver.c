@@ -105,4 +105,10 @@ void driver_shown(void)
     if (g_left && !--g_left) { unlink(at(p, ".trying")); host_log("[gx] the custom driver works\n"); }
 }
 
+void driver_clean(void)                                      /* only an orderly shutdown calls this */
+{
+    char p[700];
+    if (g_chosen && g_left) { g_left = 0; unlink(at(p, ".trying")); host_log("[gx] the custom driver works\n"); }
+}
+
 void driver_tell(void) { if (*g_tell && &host_ask && host_ask) { host_ask("tell ", g_tell); *g_tell = 0; } }

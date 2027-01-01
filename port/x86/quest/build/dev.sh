@@ -3,7 +3,8 @@
 set -e; cd "$(dirname "$0")"; P=${PORT:-../repo/port}
 if [ "${1:-}" = --pack ]; then bash "$P/x86/pack-dev.sh" quest dev assets; exit; fi
 rm -rf dev; mkdir -p dev/{inc,lib,spv,src/port/{x86/quest,x86/host,wasm,third_party},src/openxr}
-[ -x tools/usr/bin/python3 ] || ./tools.sh > /dev/null
+[ -f tools/complete ] && [ -x tools/usr/bin/clang ] && [ -x tools/usr/bin/ld.lld ] && [ -x tools/usr/bin/python3 ] || ./tools.sh > /dev/null
+[ -s net/out/lib/libcurl.a ] && [ -s net/out/lib/libssl.a ] && [ -s net/out/lib/libcrypto.a ] || ./net.sh > /dev/null
 cp -r tools/usr dev/; cp -r ndk/include/. dev/inc/; rm -rf dev/inc/c++; cp -r SDL2-2.32.10/include dev/inc/SDL2; cp -r SDL2-2.32.10/include/. dev/inc/; cp -r net/out/include/. dev/inc/
 cp ndk/lib/{crtbegin_so.o,crtend_so.o,libSDL2.a,libc++_static.a,libc++abi.a,lib{vulkan,android,log,OpenSLES,aaudio,z,GLESv1_CM,GLESv2,m,dl,c}.so} ndk/rt/*.a net/out/lib/*.a dev/lib/
 s=${NDK:-$HOME/Android/Sdk/ndk/27.2.12479018}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip; "$s" --strip-debug dev/lib/*.a dev/lib/*.o

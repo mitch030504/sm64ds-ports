@@ -12,7 +12,7 @@ echo "$key" > "$part/base.id"
 echo "${3:-}" > "$part/game.id"
 reuse=0
 if [ "$(cat "$out/base.id" 2>/dev/null)" = "$key" ] && [ ! -f "$out/benchmark-both" ] &&
-    [ -s "$out/table.c" ] && [ -s "$out/x000.c" ] && [ -f "$out/image.bin" ] && [ -f "$out/names.txt" ] &&
+    [ -s "$out/table.c" ] && [ -s "$out/x000.c" ] && [ -s "$out/image.bin" ] && [ -f "$out/names.txt" ] &&
     [ -s "$out/funcs.h" ] && [ -s "$out/hooks.h" ] && [ -s "$out/compiler.json" ]; then
     # Ninja would see new header timestamps after every install. Only reuse
     # the translation, never native objects or shaders from the old version.

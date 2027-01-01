@@ -21,6 +21,7 @@ int main(int argc, char **argv)
         if (k) { again_put(); if (chdir(back)) return 1; }
         char *a[70]; int n = 0; for (int i = 2; i < argc && n < 69; ++i) a[n++] = argv[i]; a[n] = NULL;
         const int r = run(n, a);
+        if (*stays < 0 || r) return 1;
         fprintf(stderr, "[again] game %d ended with %d; %ld MB (%zu KB malloc), %d threads, %d files\n", k + 1, r, rss(), (mallinfo2().uordblks + mallinfo2().hblkhd) / 1024, count("/proc/self/task") - 2, count("/proc/self/fd") - 2);
     }
     return 0;

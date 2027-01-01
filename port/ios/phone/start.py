@@ -37,7 +37,9 @@ def make(dev, root, rom, say):
     sys.stdout = lines = Lines(say)
     try:
         os.makedirs(root, exist_ok=True); lines.step("Downloading Tango's release")
-        if run(tools + "/fetch.py", kit, rom or root) == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
+        status = run(tools + "/fetch.py", kit, rom or root)
+        if status == 2: raise Failed("The release could not be downloaded. Check your connection.")
+        if status == 3: raise Failed("The European version of Super Mario 64 DS is needed, a .nds file.")
         if not os.path.isdir(kit + "/extracted/dsd"):
             lines.step("Unpacking your copy of the game")
             if run(kit + "/extract_assets.py"): raise Failed("Your copy of the game could not be unpacked.")

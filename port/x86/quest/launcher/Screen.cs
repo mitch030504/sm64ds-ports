@@ -13,6 +13,7 @@ using Avalonia.Dialogs;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Platform;
+using Avalonia.Rendering;
 using Avalonia.Threading;
 
 namespace Avalonia;
@@ -30,17 +31,44 @@ public static unsafe class AvaloniaX11PlatformExtensions
 
     public static AppBuilder UseX11(this AppBuilder b)
     {
-        var at = Environment.GetEnvironmentVariable("SM64DS_SCREEN") + "/screen";
+        var at = directory + "/screen";
         byte* p = null;
         MemoryMappedFile.CreateFromFile(at, FileMode.Open).CreateViewAccessor().SafeMemoryMappedViewHandle.AcquirePointer(ref p);
         link = (uint*)p;
         b.UseStandardRuntimePlatformSubsystem().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false, FrameBufferFormat = PixelFormat.Bgra8888 });
         b.UseManagedSystemDialogs();                                                                 // Avalonia's own window for choosing a file
+        b.AfterSetup(_ => AvaloniaLocator.CurrentMutable.Bind<IRenderLoop>().ToConstant(RenderLoop.FromTimer(beat)));
         // not before: on a slow start the first post would make the timer's thread the one that owns the windows
-        b.AfterSetup(_ => clock = new Timer(_ => Dispatcher.UIThread.Post(Step, DispatcherPriority.Input), null, 0, 10));
+        b.AfterSetup(_ => clock = new Timer(_ => { if (Interlocked.Exchange(ref due, 1) == 0) Dispatcher.UIThread.Post(Turn, DispatcherPriority.Input); }, null, 0, 10));
         return b;
     }
+    static readonly string directory = Environment.GetEnvironmentVariable("SM64DS_SCREEN")!;
     static Timer? clock;
+    static int due;
+
+    sealed class Beat : IRenderTimer { public Action<TimeSpan>? Tick { get; set; } public bool RunsInBackground => false; }
+    static readonly Beat beat = new();
+    static long ticked;
+    static bool visible = true;
+    static void Turn()
+    {
+        Volatile.Write(ref due, 0);
+        Seen();
+        Step();
+        if (!visible || Environment.TickCount64 - ticked < 15) return;
+        ticked = Environment.TickCount64;
+        beat.Tick?.Invoke(TimeSpan.FromMilliseconds(ticked));
+    }
+
+    // the game takes the panel while run/out exists; messages still need Step, but its picture does not need rendering or readback
+    static void Seen()
+    {
+        bool now = !File.Exists(directory + "/out");
+        if (now == visible) return;
+        shown = null; drawn = 0;
+        visible = now;
+        clock?.Change(0, now ? 10 : 100);
+    }
 
     static object Impl(TopLevel w) => typeof(TopLevel).GetProperty("PlatformImpl", Any)!.GetValue(w)!;
     static object? Call(Window w, string name, params object?[] a)
@@ -83,6 +111,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
 
     static void Draw(List<Window> all)
     {
+        if (!visible) return;
         if (Volatile.Read(ref link[2]) != link[1] && Environment.TickCount64 - drawn < 200) return;  // the panel has not taken the last one yet
         var top = Impl(all[^1]);
         // Headless keeps the last picture in a field and makes a new one for every change: the same object means that nothing is new

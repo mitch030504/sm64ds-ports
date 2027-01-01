@@ -8,10 +8,20 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd); root=${ROOT:-$HOME/sm64ds-vr}; rom=${1:-}
 stop() { echo "install.sh: $*" >&2; exit 1; }
 [ "$(uname -m)" = aarch64 ] || stop "this is for the Steam Frame itself (ARM64)"
-for t in clang ninja glslc python3 curl pkg-config sha256sum; do command -v $t > /dev/null || stop "$t is missing; SteamOS on the Steam Frame has it"; done
+for t in clang ninja glslc python3 curl pkg-config sha256sum flock pgrep setsid; do command -v $t > /dev/null || stop "$t is missing; SteamOS on the Steam Frame has it"; done
 pkg-config --exists sdl2 x11 vulkan libavformat libavcodec libavutil libswresample || stop "headers of SDL2, X11, Vulkan or ffmpeg are missing"
 [ -z "$rom" ] || [ "$(head -c 16 "$rom" | tail -c 4)" = ASMP ] || stop "$rom is not the European Super Mario 64 DS"
-mkdir -p "$root/cache"
+mkdir -p "$root/cache"; root=$(cd "$root" && pwd)
+if [ "${SM64DS_VR_LOCK:-}" = "$root" ] && [ -n "${SM64DS_VR_LOCK_FD:-}" ] && [ "/proc/$BASHPID/fd/$SM64DS_VR_LOCK_FD" -ef "$root/cache/lock" ]; then
+    lock_fd=$SM64DS_VR_LOCK_FD
+else
+    exec {lock_fd}>"$root/cache/lock"
+fi
+flock -n "$lock_fd" || stop "another install, preparation or launcher is already running; wait for it to finish"
+export SM64DS_VR_ROOT=$root SM64DS_VR_LOCK=$root SM64DS_VR_LOCK_FD=$lock_fd
+new=$(cat "$repo/port/x86/launcher/version"); is=$(cat "$root/installed" 2>/dev/null || :)
+if [ -n "$is" ] && [ "$is" != "$new" ] && [ "$(printf '%s\n' "$is" "$new" | sort -V | tail -1)" = "$is" ]; then exit 0; fi
+if pgrep -f "^$root/(dotnet/dotnet|app/)" > /dev/null; then stop "The game or its launcher is still open. Close it first."; fi
 
 if [ "$repo" != "$root/src" ]; then
     echo "the VR part"; rm -rf "$root/src.new"

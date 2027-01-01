@@ -1,6 +1,6 @@
 """port/linux/saves.py: the game's folder "save" as one .zip and back, in the format of the phone's (android/java/.../Saves.java); also a zipped "save" folder of the Windows version, or its sm64ds.sav alone.
 saves.py KIT: the window behind the launcher's button. saves.py --test: checks itself."""
-import datetime, os, shutil, sys, zipfile
+import contextlib, datetime, os, shutil, sys, zipfile
 
 OWN = "account.dat", "lobby_install.txt"                                   # who this computer is for Tango's server: neither in a backup, which may be given away, nor taken from one
 MOST, FILES = 64 << 20, 5000
@@ -12,6 +12,50 @@ class Bad(Exception): pass
 def paths(kit): return (kit + "/save" + end for end in ("", ".new", ".before"))
 
 
+def clear_staging(kit):
+    shutil.rmtree(kit + "/save.new", ignore_errors=True)
+    try: os.remove(kit + "/save.read")
+    except OSError: pass
+
+
+@contextlib.contextmanager
+def locked(kit):
+    """Exclude Play and setup, which take the same per-root lock."""
+    import fcntl
+    with open(os.path.dirname(os.path.abspath(kit)) + "/.setup.lock", "a") as f:
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: raise Bad("Another game or setup is already running. Wait for it to finish.")
+        yield
+
+
+def recover(kit):
+    """Finish an interrupted restore or Undo without discarding an ambiguous generation."""
+    save, new, before = paths(kit); putting, undoing = kit + "/save.put", kit + "/save.undo"
+    if os.path.isdir(putting) and os.path.isdir(undoing):
+        raise Bad("Save recovery is ambiguous; save.put and save.undo both exist.")
+    if os.path.isdir(putting):
+        if os.path.exists(save) and os.path.exists(before) and os.path.exists(new):
+            raise Bad("Save recovery is ambiguous; save, save.new and save.before all exist during a restore.")
+        if not os.path.exists(save):
+            if not os.path.isdir(before) and os.path.exists(new):
+                raise Bad("Save recovery cannot identify the current generation.")
+            os.rename(putting, save); clear_staging(kit)
+            return
+        if os.path.isdir(before): os.rename(before, new)
+        os.rename(save, before); os.rename(putting, save); clear_staging(kit)
+        return
+    if os.path.isdir(undoing):
+        if not os.path.exists(save):
+            if not os.path.isdir(before): raise Bad("Save recovery cannot find either generation.")
+            os.rename(before, save)
+        if not os.path.exists(before): os.rename(undoing, before)
+        if os.path.isdir(undoing): raise Bad("Save recovery is ambiguous; save, save.before and save.undo all exist.")
+        return
+    if os.path.exists(new) and not os.path.exists(kit + "/save.read") and not (os.path.isdir(save) and os.path.isdir(before)):
+        raise Bad("Save recovery is ambiguous; save.new may contain the current generation.")
+    if not os.path.exists(save) and os.path.isdir(before): os.rename(before, save)
+
+
 def files(kit):
     save = next(paths(kit))
     return sorted(os.path.relpath(os.path.join(d, f), save) for d, _, fs in os.walk(save) for f in fs if f not in OWN and not os.path.islink(os.path.join(d, f)))
@@ -19,6 +63,7 @@ def files(kit):
 
 def write(kit, to):
     save, part = next(paths(kit)), to + ".part"
+    recover(kit)
     try:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
             for f in files(kit): z.write(save + "/" + f, "save/" + f)
@@ -29,7 +74,8 @@ def write(kit, to):
 
 def read(kit, path):
     """what is in the file, as save.new: how many files. Changes nothing yet"""
-    save, new, _ = paths(kit); shutil.rmtree(new, ignore_errors=True)
+    save, new, _ = paths(kit); recover(kit); shutil.rmtree(new, ignore_errors=True)
+    open(kit + "/save.read", "w").close()                                  # distinguishes new staging from an old interrupted Undo
     try:
         if not zipfile.is_zipfile(path):
             with open(path, "rb") as f: b = f.read(8193)
@@ -56,29 +102,45 @@ def read(kit, path):
         if not n: raise Bad("There are no saves of this game in that file.")
         return n
     except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, ValueError, zipfile.zlib.error) as e:
-        shutil.rmtree(new, ignore_errors=True); raise Bad("That file can't be read: %s" % e)
-    except Bad: shutil.rmtree(new, ignore_errors=True); raise
+        clear_staging(kit); raise Bad("That file can't be read: %s" % e)
+    except Bad: clear_staging(kit); raise
 
 
 def put(kit):
     """what read() read takes the place of the saves, which stay as save.before"""
-    save, new, before = paths(kit)
+    save, new, before = paths(kit); putting = kit + "/save.put"
+    recover(kit)
     for f in OWN:
         if os.path.isfile(save + "/" + f): shutil.copy2(save + "/" + f, new + "/" + f)
-    shutil.rmtree(before, ignore_errors=True)
-    if os.path.isdir(save): os.rename(save, before)
-    try: os.rename(new, save)
+    try:
+        os.rename(new, putting)                                           # a confirmed restore, distinct from read() staging
+        if os.path.isdir(before): os.rename(before, new)                   # keep the old Undo generation until the new one is published
+        if os.path.isdir(save): os.rename(save, before)
+        os.rename(putting, save)
+        clear_staging(kit)
     except OSError:
-        if os.path.isdir(before): os.rename(before, save)
+        if os.path.isdir(putting):
+            if not os.path.exists(save) and os.path.isdir(before): os.rename(before, save)
+            if os.path.isdir(new) and not os.path.exists(before): os.rename(new, before)
+            if not os.path.exists(new): os.rename(putting, new)
         raise
 
 
 def swap(kit):
     """the saves and those from before the last restore change places"""
-    save, new, before = paths(kit); shutil.rmtree(new, ignore_errors=True)
-    if os.path.isdir(save): os.rename(save, new)
-    os.rename(before, save)
-    if os.path.isdir(new): os.rename(new, before)
+    save, new, before = paths(kit); undoing = kit + "/save.undo"; moved = False
+    recover(kit)
+    if not os.path.isdir(before): raise Bad("There is no earlier save to undo.")
+    clear_staging(kit)
+    try:
+        if os.path.isdir(save): os.rename(save, undoing); moved = True
+        os.rename(before, save)
+        if moved: os.rename(undoing, before)
+    except OSError:
+        if moved:
+            if os.path.exists(save) and not os.path.exists(before): os.rename(save, before)
+            if not os.path.exists(save) and os.path.isdir(undoing): os.rename(undoing, save)
+        raise
 
 
 def playing(kit):
@@ -104,9 +166,12 @@ def window(kit):
     home = os.path.expanduser("~")
 
     def do(what):
-        try: said.configure(text=what() or said.cget("text"))
+        try:
+            with locked(kit):
+                recover(kit)
+                said.configure(text=what() or said.cget("text"))
+                undo.configure(state="normal" if os.path.isdir(kit + "/save.before") else "disabled")
         except (Bad, OSError) as e: said.configure(text=str(e))
-        undo.configure(state="normal" if os.path.isdir(kit + "/save.before") else "disabled")
 
     def free():
         if playing(kit): raise Bad("Close the game first.")
@@ -121,7 +186,7 @@ def window(kit):
         if not p: return
         n = read(kit, p)
         if not messagebox.askokcancel("Restore saves", "Replace your saves on this computer by the ones in this file (%d %s)? You can undo it here." % (n, "file" if n == 1 else "files"), parent=w):
-            shutil.rmtree(kit + "/save.new", ignore_errors=True); return
+            clear_staging(kit); return
         free(); put(kit); return "The saves are restored."
 
     def again(): free(); swap(kit); return "The saves from before are back."

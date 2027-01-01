@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <fnmatch.h>
 #include <poll.h>
 #include <stdio.h>
@@ -169,7 +170,16 @@ W(DuplicateHandle, 7)
     S32(a[3], a[1]); if (a[1] < 0xFFFFFFF0u && !(a[6] & 1)) win_dup(a[1]);
     return 1;
 }
-void win_files_close(void) { for (int k = 0; k < 2048; ++k) if (g_file[k]) { if (g_file[k]->dir) closedir(g_file[k]->dir); if (g_file[k]->fd > 2) close(g_file[k]->fd); free(g_file[k]); g_file[k] = NULL; } }
+static char *g_env[2048]; static int g_envs;
+void win_files_close(void)
+{
+    while (g_envs) free(g_env[--g_envs]);
+    for (int k = 0; k < 2048; ++k) if (g_file[k]) {
+        if (g_file[k]->dir) closedir(g_file[k]->dir);
+        if (g_file[k]->fd > 2) close(g_file[k]->fd);
+        free(g_file[k]); g_file[k] = NULL;
+    }
+}
 /* \\.\pipe\discord-ipc-N, for "what I'm playing" on one's profile: on Linux a socket in the user's own folder, for a Flatpak or a Snap further in.
    Tests (X86_NET_TO) never reach the real one, only one in the folder X86_DISCORD. */
 static int discord(const char *pipe)
@@ -364,7 +374,6 @@ W(GetModuleFileNameW, 3) { char o[4096]; module_name(o, a[0]); return widen(a[1]
 W(GetSystemDirectoryA, 2) { return to_guest(a[0], a[1], "C:\\windows\\system32"); }
 
 /* ---- the environment: ours, and the names a Windows program looks for */
-static char *g_env[2048]; static int g_envs;
 static int env_find(const char *n, size_t l) { for (int k = 0; k < g_envs; ++k) if (!strncasecmp(g_env[k], n, l) && g_env[k][l] == '=') return k; return -1; }
 static void env_set(const char *n, const char *v)
 {
@@ -372,12 +381,27 @@ static void env_set(const char *n, const char *v)
     if (v && asprintf(&s, "%s=%s", n, v) < 0) return;
     if (k >= 0) { free(g_env[k]); if (s) g_env[k] = s; else g_env[k] = g_env[--g_envs]; }
     else if (s && g_envs < 2047) g_env[g_envs++] = s;
+    else free(s);
 }
 static u32 g_cmd, g_cmdw; static int g_argc; static char **g_argv;
+#ifdef HOST_WINDOW
+static int play_lock(void)
+{
+    const char *s = getenv("SM64DS_LOCK_FD");
+    if (!s) return -1;
+    char *end;
+    const long fd = strtol(s, &end, 10);
+    return !*end && fd >= 3 && fd <= INT_MAX ? (int)fd : -1;
+}
+#endif
 void win_files_init(int argc, char **argv)
 {
     char p[4200], w[4096];
     g_argc = argc; g_argv = argv;
+#ifdef HOST_WINDOW
+    const int fd = play_lock();
+    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);  /* only the next world should inherit it */
+#endif
     for (int k = 0; k < 3; ++k) g_std[k] = file_new(F_FILE, k);
     for (char **e = environ; *e; ++e) if (!strncmp(*e, "SM64DS_", 7) || !strncmp(*e, "PORT_", 5)) { char *q = strchr(*e, '='); *q = 0; env_set(*e, q + 1); *q = '='; }
     static const char *const at[][2] = {{"TEMP", "user/temp"}, {"TMP", "user/temp"}, {"USERPROFILE", "user"}, {"APPDATA", "user/roaming"}, {"LOCALAPPDATA", "user/local"}};
@@ -449,15 +473,22 @@ void win_next(void)                                            /* the last thing
     #undef ITS
 #if defined __ANDROID__ || defined PLAIN                       /* there it lives in the app, which has to start the new one: android/native/play.c, app.c. shortcut: the Quest app (quest/main.c) does not look for it yet, there the launcher comes back instead */
     char p[700], q[700];
-    const char *const d = getenv("SM64DS_SCREEN"); if (!d) return;
+    const char *const d = getenv("SM64DS_SCREEN"); if (!d) { free(e); return; }
     snprintf(p, sizeof p, "%s/again.part", d); snprintf(q, sizeof q, "%s/again", d);
-    FILE *const f = fopen(p, "w"); if (!f) return;
+    FILE *const f = fopen(p, "w"); if (!f) { free(e); return; }
     for (int i = 0; i < k; ++i) if (!strncmp(e[i], "SM64", 4) || !strncmp(e[i], "X86_", 4) || !strncmp(e[i], "PORT_", 5)) { fputs(e[i], f); fputc(0, f); }
     for (int i = 3; g_next[i]; ++i) { fputc(1, f); fputs(g_next[i], f); fputc(0, f); }
     if (fclose(f) || rename(p, q)) perror("[win] starting again");
 #else
     syscall(SYS_close_range, 3, ~0u, 4u /* CLOEXEC */);
+#ifdef HOST_WINDOW
+    const int fd = play_lock();
+    if (fd >= 0 && fcntl(fd, F_SETFD, 0) < 0) {
+        perror("[win] keeping the play lock"); free(e); return;
+    }
+#endif
     execve(g_self, g_next, e);
     perror("[win] starting again");
 #endif
+    free(e);
 }

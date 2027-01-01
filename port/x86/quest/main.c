@@ -20,6 +20,7 @@
 #include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define ID "io.github.mitch030504.sm64dsvr"
@@ -63,12 +64,42 @@ static void trust(const char *to)
     if (d) closedir(d);
 }
 
+static int write_all(int fd, const char *b, size_t n)
+{
+    while (n) {
+        const ssize_t w = write(fd, b, n);
+        if (w > 0) { b += w; n -= (size_t)w; }
+        else if (w < 0 && errno == EINTR) {}
+        else return -1;
+    }
+    return 0;
+}
+static pid_t wait_for(pid_t p, int *st, int options)
+{
+    pid_t r;
+    if (p <= 0) return -1;
+    do r = waitpid(p, st, options); while (r < 0 && errno == EINTR);
+    return r;
+}
+static void stop(pid_t p, int *st)
+{
+    if (p <= 0) return;
+    kill(p, SIGTERM);
+    for (int i = 0; i < 30; ++i) {
+        if (wait_for(p, st, WNOHANG) != 0) return;
+        usleep(10000);
+    }
+    kill(p, SIGKILL);
+    wait_for(p, st, 0);
+}
+
 /* a program, its output into LOG, until it ends; FEED: what it reads */
 static int run(char *const *argv, const char *log, AAsset *feed)
 {
     int in[2] = {-1, -1}, st = -1;
     if (feed && pipe(in)) return -1;
     const pid_t p = fork();
+    if (p < 0) { if (feed) { close(in[0]); close(in[1]); } return -1; }
     if (!p) {
         const int o = open(log, O_WRONLY | O_CREAT | O_APPEND, 0600);
         if (feed) { dup2(in[0], 0); close(in[0]); close(in[1]); }
@@ -79,10 +110,10 @@ static int run(char *const *argv, const char *log, AAsset *feed)
     if (feed) {
         static char b[1 << 16];
         close(in[0]);
-        for (int n; p > 0 && (n = AAsset_read(feed, b, sizeof b)) > 0;) if (write(in[1], b, (size_t)n) != n) break;
+        for (int n; (n = AAsset_read(feed, b, sizeof b)) > 0;) if (write_all(in[1], b, (size_t)n)) break;
         close(in[1]);
     }
-    return p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    return wait_for(p, &st, 0) == p && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 /* the tools out of the package (assets/dev.tgz, dev.id says which): the translator, the compiler, .NET */
@@ -188,7 +219,12 @@ static void *leave(void *x)                                       /* the launche
 {
     struct pollfd p = {.fd = 1};
     (void)x;
-    while (poll(&p, 1, 500) >= 0 && !(p.revents & (POLLERR | POLLHUP))) usleep(200000);
+    for (;;) {
+        const int r = poll(&p, 1, 500);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 || (p.revents & (POLLERR | POLLHUP))) break;
+        usleep(200000);
+    }
     _exit(0);
 }
 static void *game_run(void *x)
@@ -216,7 +252,9 @@ static void *game_run(void *x)
 }
 
 /* ---------------------------------------------------------------- the launcher's activity */
-static volatile int g_shown;                                       /* Android has this activity in front */
+static int g_shown;                                                /* Android has this activity in front */
+static pthread_mutex_t g_shown_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_shown_cv = PTHREAD_COND_INITIALIZER;
 static struct { pthread_mutex_t lock; char say[600]; int percent, done; } g_work = {.lock = PTHREAD_MUTEX_INITIALIZER, .percent = -1};
 static void tell(const char *say, int percent, int done)
 {
@@ -235,7 +273,7 @@ static void *prepare(void *x)
     char from[600], kit[600], part[620], p[700], q[700], log[600];
     snprintf(from, sizeof from, "%s/kit", g_out); snprintf(kit, sizeof kit, "%s/kit", g_in); snprintf(part, sizeof part, "%s.part", kit); snprintf(log, sizeof log, "%s/translate.log", g_out);
     unlink(log);
-    if (!have(kit, "walk_window.exe") && have(from, "walk_window.exe")) {
+    if (access(kit, F_OK) && errno == ENOENT && have(from, "walk_window.exe")) {
         tell("Copying the game", -1, 0);
         run((char *[]){"/system/bin/rm", "-rf", part, NULL}, log, NULL);
         if (run((char *[]){"/system/bin/cp", "-r", from, part, NULL}, log, NULL) || rename(part, kit)) { tell("The game could not be copied. Is there room?", -1, -1); return NULL; }
@@ -244,7 +282,8 @@ static void *prepare(void *x)
     if (unpack_dev()) { tell("The app's tools could not be unpacked. Is there room?", -1, -1); return NULL; }
     tell(have(kit, "walk_window.exe") ? "Looking at the game" : "Fetching Tango's release from tangos.dev", have(kit, "walk_window.exe") ? -1 : 0, 0);
     for (int r; (r = make("fetch.py", kit, g_out));) {
-        if (r != 3) { tell("Tango's release could not be fetched.\nIs there a connection? See translate.log\nTrying again soon.", -1, 0); sleep(20); }
+        if (r != 2 && r != 3) { tell("The game files could not be installed. Check free space and translate.log.", -1, -1); return NULL; }
+        if (r == 2) { tell("Tango's release could not be fetched.\nIs there a connection? See translate.log\nTrying again soon.", -1, 0); sleep(20); }
         else tell("Your own copy of the game is missing: the cartridge dump\n(.nds, European). Connect the headset to a PC and put it into\nAndroid/data/io.github.mitch030504.sm64dsvr/files", -1, 0), sleep(3);
     }
     unlink(log);
@@ -344,7 +383,25 @@ static void intent(const char *class, const char *url)
     (*e)->PopLocalFrame(e, NULL);
 }
 
-static void intent_front(void) { g_shown = 1; }                    /* the game's activity never came: this one is still in front */
+static void wake_shown(void)
+{
+    pthread_mutex_lock(&g_shown_lock); g_shown = 1; pthread_cond_signal(&g_shown_cv); pthread_mutex_unlock(&g_shown_lock);
+}
+static void intent_front(void) { wake_shown(); }                   /* the game's activity never came: this one is still in front */
+static void wait_shown(void)
+{
+    pthread_mutex_lock(&g_shown_lock);
+    while (!g_shown) {
+        struct timespec t;
+        clock_gettime(CLOCK_REALTIME, &t); t.tv_sec += 3;
+        if (pthread_cond_timedwait(&g_shown_cv, &g_shown_lock, &t) == ETIMEDOUT) {
+            pthread_mutex_unlock(&g_shown_lock);
+            intent("android.app.NativeActivity", NULL);             /* Android did not come back by itself */
+            pthread_mutex_lock(&g_shown_lock);
+        }
+    }
+    pthread_mutex_unlock(&g_shown_lock);
+}
 
 static struct { void *so; int (*open)(void *, void *, const char *), (*step)(const char *, int); void (*close)(void); } g_panel;
 static int panel(int on)
@@ -393,39 +450,63 @@ static void *launcher_run(void *x)
     for (;;) {
         pthread_t t;
         tell("", -1, 0);
-        pthread_create(&t, NULL, prepare, NULL); pthread_detach(t);
+        const int started = !pthread_create(&t, NULL, prepare, NULL);
+        if (!started) tell("The setup thread could not be started.", -1, -1);
+        int retry = 0;
         char say[600];
-        for (int done = 0, i = 0, far = 0, testing = 0; done != 1; ++i) {
+        for (int done = 0, i = 0, far = 0, testing = 0; done == 0; ++i) {
             pthread_mutex_lock(&g_work.lock);
             snprintf(say, sizeof say, "%s", g_work.say); done = g_work.done;
             const int bar = g_work.percent >= 0;
             pthread_mutex_unlock(&g_work.lock);
+            if (done < 0) {
+                snprintf(say + strlen(say), sizeof say - strlen(say), "\nPress A to retry.");
+                int action;
+                while (!(action = g_panel.step(say, -2))) {}
+                if (action != 2) _exit(0);
+                retry = 1;
+                break;
+            }
             if (bar && i % 100 == 0) far = percent(&testing);
             if (g_panel.step(bar && testing ? "Testing compiler settings. About half a minute." : say, bar ? far : -1)) _exit(0);
         }
+        if (started) pthread_join(t, NULL);
+        if (retry) continue;
         const long long was = changed();
         const pid_t child = launcher_start();
-        int st = 0, first = 1;
+        int st = 0, first = 1, tick = 0;
+        if (child <= 0) {
+            while (!g_panel.step("Tango's launcher could not be started.\nStart the app again to retry.", -1)) {}
+            _exit(0);
+        }
+        pid_t r;
         SAY("the launcher starts");
-        while (waitpid(child, &st, WNOHANG) == 0) {
-            snprintf(p, sizeof p, "%s/screen", dir);
-            if (g_panel.step(first && !drawn(p) ? "Tango's launcher starts" : (first = 0, NULL), -1)) { kill(child, SIGTERM); usleep(300000); _exit(0); }
-            snprintf(p, sizeof p, "%s/open", dir);
-            FILE *f = fopen(p, "r");
-            if (f) { if (fgets(url, sizeof url, f)) { if (!strcmp(url, "update")) intent("io.github.mitch030504.sm64ds.Install", NULL); else intent(NULL, url); } fclose(f); unlink(p); }
+        while ((r = wait_for(child, &st, WNOHANG)) == 0) {
+            if (first) snprintf(p, sizeof p, "%s/screen", dir);
+            if (g_panel.step(first && !drawn(p) ? "Tango's launcher starts" : (first = 0, NULL), -1)) { stop(child, &st); _exit(0); }
+            if (tick++ % 4 == 0) {
+                snprintf(p, sizeof p, "%s/open", dir);
+                FILE *f = fopen(p, "r");
+                if (f) { if (fgets(url, sizeof url, f)) { if (!strcmp(url, "update")) intent("io.github.mitch030504.sm64ds.Install", NULL); else intent(NULL, url); } fclose(f); unlink(p); }
+            }
             snprintf(p, sizeof p, "%s/play", dir);
             if (access(p, F_OK)) continue;
             /* the game: it gets the headset, and this waits */
             panel(0);
-            g_shown = 0;
+            pthread_mutex_lock(&g_shown_lock); g_shown = 0; pthread_mutex_unlock(&g_shown_lock);
             intent(ID ".Game", NULL);
             snprintf(out, sizeof out, "%s/out", dir);
             for (int i = 0; !access(out, F_OK); ++i) {
                 usleep(100000);
                 if (i == 200 && !access(p, F_OK)) { unlink(p); const int o = open(out, O_WRONLY | O_NONBLOCK); if (o >= 0) close(o); intent_front(); fprintf(stderr, "[app] the game did not start\n"); break; }
             }
-            for (int i = 1; !g_shown; ++i) { usleep(50000); if (i % 60 == 0) intent("android.app.NativeActivity", NULL); }     /* Android did not come back by itself */
-            if (!panel(1)) { kill(child, SIGTERM); _exit(1); }
+            wait_shown();
+            if (!panel(1)) { stop(child, &st); _exit(1); }
+        }
+        if (r < 0) {
+            stop(child, &st);
+            while (!g_panel.step("The launcher's status could not be read.\nStart the app again.", -1)) {}
+            _exit(0);
         }
         fprintf(stderr, "[app] the launcher ended: %x\n", st);
         if (changed() != was) continue;                             /* an update: all of it again with the new version */
@@ -446,7 +527,7 @@ static void queue_on(ANativeActivity *a, AInputQueue *q) { (void)a; AInputQueue_
 static void queue_off(ANativeActivity *a, AInputQueue *q) { (void)a; AInputQueue_detachLooper(q); }
 static void gone(ANativeActivity *a) { (void)a; _exit(0); }          /* the game holds the process' state: a new start is a new process */
 
-static void shown(ANativeActivity *a) { (void)a; g_shown = 1; }
+static void shown(ANativeActivity *a) { (void)a; wake_shown(); }
 static void begin(ANativeActivity *a, void *(*what)(void *))
 {
     g_activity = a;

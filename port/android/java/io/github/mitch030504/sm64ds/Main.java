@@ -66,6 +66,10 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if ("launcher".equals(getIntent().getAction())) try { Os.setenv("SM64DS_LAUNCHER", "1", true); } catch (ErrnoException e) { }        // res/xml/shortcuts.xml
+        if (!saves().recover()) {
+            new AlertDialog.Builder(this).setMessage("Save recovery could not finish. Check free space and reopen the app. Your saves have been kept.").setPositiveButton("Close", (x, k) -> finish()).setCancelable(false).show();
+            return;
+        }
         App.start(this, false);
         downloads = App.downloads(this, "reports", "application/zip");
         float d = getResources().getDisplayMetrics().density;
@@ -111,6 +115,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
 
     @Override protected void onResume() {
         super.onResume();
+        if (desk == null) return;
         App.whole(this);
         Stay.off(this, Stay.class);
         shown = true;
@@ -118,7 +123,8 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     }
     @Override protected void onPause() {
         shown = false;
-        if (busy()) Stay.on(this, Stay.class, "Getting the game ready");
+        Choreographer.getInstance().removeFrameCallback(this);
+        if (desk != null && busy()) Stay.on(this, Stay.class, "Getting the game ready");
         super.onPause();
     }
     @Override protected void onDestroy() { super.onDestroy(); if (isFinishing()) { stopService(new Intent(this, Stay.class)); System.exit(0); } }
@@ -152,7 +158,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private void obey(String o) {
         if (o.equals("play")) startActivity(new Intent(this, Game.class));
         else if (o.equals("end")) finish();
-        else if (o.startsWith("pick")) pick(MOD);
+        else if (o.startsWith("pick ")) { picker = o.substring(5); pick(MOD); }
         else if (o.equals("open update")) startActivity(new Intent(this, Install.class));
         else if (o.equals("open home")) moveTaskToBack(true);
         else if (o.startsWith("open /")) folder(o.substring(5));
@@ -198,7 +204,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
                 if (saves().empty()) { toast("There are no saves yet"); return; }
                 ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "SM64DS-saves-" + java.time.LocalDate.now() + ".zip"), KEEP);
             } else if (k == 1) zip(BACK);
-            else toast(saves().swap() ? "The saves from before are back" : "That did not work; nothing was changed");
+            else toast(saves().swap() ? "The saves from before are back" : "The swap did not finish. Both save generations are kept; choose Undo again to finish it");
         }).show();
     }
     private void zip(int what) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"}), what); }
@@ -265,6 +271,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     }
 
     // ---- files the player chooses
+    private String picker = "";
     private void pick(int what) {
         Uri at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(DocumentsContract.EXTRA_INITIAL_URI, at), what); }
@@ -336,7 +343,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     /** For launcher/Screen.cs, which waits for it. */
     private void picked(String path) {
         File run = new File(getFilesDir(), "run"), part = new File(run, "picked.part");
-        try (OutputStream o = new FileOutputStream(part)) { o.write(path.getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { return; }
+        try (OutputStream o = new FileOutputStream(part)) { o.write((picker + "\n" + path).getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { return; }
         part.renameTo(new File(run, "picked"));
     }
 

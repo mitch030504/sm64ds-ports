@@ -39,12 +39,14 @@ typedef struct {
     VkResult (*device)(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, VkDevice *out);
 } GxMaker;
 int gx_vk_open(const GxMaker *m);                   /* NULL: Vulkan itself; 1 or 0 */
+void gx_vk_close(void);                             /* final teardown, after every scene and target has stopped */
 void gx_vk_lock(void);                              /* the queue: for OpenXR's calls that use it too */
 void gx_vk_unlock(void);
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL gx_vk_proc(VkInstance i, const char *name);   /* vkGetInstanceProcAddr for the headset's runtime: its use of the queue takes the lock */
 void gx_vk_submit(VkCommandBuffer cb, VkSemaphore wait, VkSemaphore signal, VkFence fence);  /* the queue, one thread at a time */
 
 GxScene *gx_scene_new(void);
+void gx_scene_free(GxScene *s);
 int gx_scene_load(GxScene *s, uint32_t frame, int vr);   /* from a PortGpuFrame in the module's memory, vr: vr_scene's; 0: can't be drawn */
 
 /* The next solid triangle of the world in a PortGpuFrame, in the game camera's space, from *i on; 0: no more. The frame was loaded before. */

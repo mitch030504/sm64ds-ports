@@ -80,7 +80,7 @@ void second_show(const uint32_t *px, int stride, int w, int h)
 #ifdef __ANDROID__
 #include <android/native_window.h>
 static pthread_mutex_t g_win_lock = PTHREAD_MUTEX_INITIALIZER;      /* taken before g_lock */
-static ANativeWindow *g_win; static int g_win_w, g_win_h, g_there, g_scale;
+static ANativeWindow *g_win; static int g_win_w, g_win_h, g_buf_w, g_buf_h, g_there, g_scale;
 int second_there(void) { return __atomic_load_n(&g_there, __ATOMIC_RELAXED); }
 int second_scale(void) { const int k = __atomic_load_n(&g_scale, __ATOMIC_RELAXED); return k < 1 ? 1 : k > 4 ? 4 : k; }
 
@@ -97,8 +97,13 @@ static void draw(void)                                              /* larger by
     pthread_mutex_unlock(&g_lock);
     int k = ok ? g_win_w / w < g_win_h / h ? g_win_w / w : g_win_h / h : 0;
     if (k < 1) k = 1;
+    const int bw = ok ? w * k : 0, bh = ok ? h * k : 0;
+    if (ok && (bw != g_buf_w || bh != g_buf_h)) {
+        if (ANativeWindow_setBuffersGeometry(g_win, bw, bh, WINDOW_FORMAT_RGBX_8888)) ok = 0;
+        else { g_buf_w = bw; g_buf_h = bh; }
+    }
     ANativeWindow_Buffer b;
-    if (ok && !ANativeWindow_setBuffersGeometry(g_win, w * k, h * k, WINDOW_FORMAT_RGBX_8888) && !ANativeWindow_lock(g_win, &b, NULL)) {
+    if (ok && !ANativeWindow_lock(g_win, &b, NULL)) {
         for (int y = 0; y < h && (y + 1) * k <= b.height; ++y) {
             uint32_t *const d = (uint32_t *)b.bits + (size_t)(y * k) * (size_t)b.stride, *p = d;
             for (int x = 0; x < w && (x + 1) * k <= b.width; ++x) {
@@ -126,8 +131,13 @@ void second_surface(void *window, int w, int h)
 {
     static int begun;
     pthread_mutex_lock(&g_win_lock);
+    if (g_win == window && g_win_w == w && g_win_h == h) {
+        pthread_mutex_unlock(&g_win_lock);
+        if (!window) second_touch(0, 0, 0);
+        return;
+    }
     if (g_win) ANativeWindow_release(g_win);
-    g_win = window; g_win_w = w; g_win_h = h;
+    g_win = window; g_win_w = w; g_win_h = h; g_buf_w = g_buf_h = 0;
     if (g_win) ANativeWindow_acquire(g_win);
     __atomic_store_n(&g_scale, w / 256 < h / 192 ? w / 256 : h / 192, __ATOMIC_RELAXED);
     __atomic_store_n(&g_there, g_win != NULL, __ATOMIC_RELAXED);

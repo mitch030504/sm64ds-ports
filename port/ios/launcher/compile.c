@@ -68,19 +68,21 @@ static void give(const struct mach_header_64 *h, intptr_t slide)
 struct Job { int (*main)(int, char **, char **); int n; char **a; };
 extern char **environ;
 static void *work(void *x) { struct Job *const j = x; mine = 1; const int r = j->main(j->n, j->a, environ); ended = r ? r : -1; return NULL; }
-/* 0: done. Once in a process: it is not made to begin again */
+/* 0: done. Once its worker starts, it is not made to begin again; earlier failures can be retried. */
 __attribute__((visibility("default"), used)) int launcher_compile(const char *library, unsigned long at, int n, char **args)
 {
-    static int been; if (been++) return 1;
-    if (!dlopen(library, RTLD_NOW | RTLD_LOCAL)) { fprintf(stderr, "[launcher] %s\n", dlerror()); return 2; }
+    static int been; static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&one); if (been) { pthread_mutex_unlock(&one); return 1; }
+    if (!dlopen(library, RTLD_NOW | RTLD_LOCAL)) { fprintf(stderr, "[launcher] %s\n", dlerror()); pthread_mutex_unlock(&one); return 2; }
     const char *const name = strrchr(library, '/'); const struct mach_header_64 *h = NULL; intptr_t slide = 0;
     for (u32 i = 0; i < _dyld_image_count(); ++i) { const char *const s = _dyld_get_image_name(i), *const e = s ? strrchr(s, '/') : NULL; if (e && !strcmp(e, name)) { h = (const void *)_dyld_get_image_header(i); slide = _dyld_get_image_vmaddr_slide(i); } }
-    if (!h) return 3;
+    if (!h) { pthread_mutex_unlock(&one); return 3; }
     give(h, slide);
     struct sigaction was[32]; for (int i = 1; i < 32; ++i) sigaction(i, NULL, &was[i]);
     struct sigaction a = {.sa_sigaction = by_hand, .sa_flags = SA_SIGINFO | SA_RESTART}; sigaction(SIGILL, &a, NULL);
     struct Job j = {(int (*)(int, char **, char **))((const char *)h + at), n, args}; pthread_t t; pthread_attr_t b; pthread_attr_init(&b); pthread_attr_setstacksize(&b, 64 << 20);
-    const int no = pthread_create(&t, &b, work, &j); if (!no) pthread_join(t, NULL);
-    for (int i = 1; i < 32; ++i) if (i != SIGILL) sigaction(i, &was[i], NULL);                 /* SIGILL stays ours: its threads are still there, and wait */
+    const int no = pthread_create(&t, &b, work, &j); if (!no) { been = 1; pthread_join(t, NULL); }
+    for (int i = 1; i < 32; ++i) if (no || i != SIGILL) sigaction(i, &was[i], NULL);          /* SIGILL stays ours only while its threads may remain. */
+    pthread_mutex_unlock(&one);
     return no ? 4 : ended == -1 ? 0 : ended;
 }

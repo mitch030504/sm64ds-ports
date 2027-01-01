@@ -10,8 +10,8 @@ if [ "${1:-}" = --net-recipe ]; then
 fi
 mkdir -p "$1"; O=$(cd "$1" && pwd); version=${2:-0.0.0}; D=$O/dl d=$O/dev; mkdir -p "$D"
 export ZIG_GLOBAL_CACHE_DIR=$O/zc ZIG_LOCAL_CACHE_DIR=$O/zc
-get() { [ -e "$D/$1" ] || { curl -fsSL -o "$D/$1.part" "$3"; mv "$D/$1.part" "$D/$1"; }; echo "$2  $D/$1" | sha256sum -c --quiet; }
-pypi() { [ -e "$D/$1" ] || python3 -m pip download -q --no-deps --only-binary :all: --python-version 3.13 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --platform manylinux2010_x86_64 -d "$D" "$3"; echo "$2  $D/$1" | sha256sum -c --quiet; }
+get() { if ! echo "$2  $D/$1" | sha256sum -c --quiet > /dev/null 2>&1; then rm -f "$D/$1" "$D/$1.part"; curl -fsSL --retry 3 -o "$D/$1.part" "$3"; echo "$2  $D/$1.part" | sha256sum -c --quiet; mv "$D/$1.part" "$D/$1"; fi; }
+pypi() { if ! echo "$2  $D/$1" | sha256sum -c --quiet > /dev/null 2>&1; then rm -f "$D/$1"; rm -rf "$D/$1.part"; mkdir "$D/$1.part"; python3 -m pip download -q --no-deps --only-binary :all: --python-version 3.13 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --platform manylinux2010_x86_64 -d "$D/$1.part" "$3"; echo "$2  $D/$1.part/$1" | sha256sum -c --quiet; mv "$D/$1.part/$1" "$D/$1"; rmdir "$D/$1.part"; fi; }
 zig=ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl; pypi $zig ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54 ziglang==0.17.1
 cap=capstone-5.0.9-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl; pypi $cap 273fd8d747d2e35c88f91450be51a603ecfaafb00d96d9f315dcb8689c86193e capstone==5.0.9
 sdl=pysdl2_dll-2.32.10-py2.py3-none-manylinux_2_28_x86_64.whl; pypi $sdl 1e6139e3ce832d95d8376b77f4c9288bef34d6b131f844f2a5fcc8873ce8e6da pysdl2-dll==2.32.10
@@ -78,7 +78,7 @@ fi
 "$port/x86/build-ids.sh" linux "$d"
 id() { LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16; }
 (cd "$d"; { find launcher -type f; echo src/port/x86/launcher/unpack.py; } | id > id)
-[ ! -d "$d/ios" ] || (cd "$d"; { echo zig/zig; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} ios/tools/cc.py; } | id > ios/base.id; cp game.id ios/)
+[ ! -d "$d/ios" ] || (cd "$d"; { echo zig/zig; find python/lib/python3.13/site-packages/capstone -type f ! -name '*.pyc' ! -path '*/__pycache__/*'; printf 'src/port/%s\n' x86/{x86c.py,hooks.txt,cpu.h} ios/tools/cc.py; } | id > ios/base.id; cp game.id ios/)
 # ---- the licences of all that is not ours
 part() { printf '\n\n================================================================\n%s\n================================================================\n\n' "$1"; shift; [ $# = 0 ] || cat "$@"; }
 of() { tar xOf "$D/$1" --wildcards "$2"; }

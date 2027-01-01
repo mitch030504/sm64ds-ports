@@ -37,11 +37,11 @@ def write(path, data):
     os.replace(tmp, path)
 
 
-def stats(raw, scenario, config):
+def stats(raw, scenario, config, vr=False):
     gaps = raw.pop('gaps')
     elapsed = raw['elapsed']
-    if not gaps or elapsed <= 0 or raw['hz'] <= 0: raise ValueError('No display samples')
-    # Charge a final stall to the last frame even if nothing else was presented.
+    if not gaps or elapsed <= 0 or raw['hz'] <= 0: raise ValueError('No application samples')
+    # Charge a final stall to the last fresh frame even if nothing else was presented.
     tail = elapsed * 1000 - sum(gaps)
     if tail > 1500 / raw['hz']: gaps[-1] += tail
     ordered = sorted(gaps)
@@ -49,10 +49,15 @@ def stats(raw, scenario, config):
     def percentile(p): return ordered[math.ceil(count * p) - 1]
     def fps(xs): return 1000 * len(xs) / max(.001, sum(xs))
     tenth = max(1, count // 10)
-    return dict(raw, scenario=scenario, settings=config, fps=count / elapsed, ticks=raw['steps'] / elapsed,
-                median=percentile(.5), p95=percentile(.95), p99=percentile(.99),
-                low=fps(ordered[-math.ceil(count / 100):]), first=fps(gaps[:tenth]), last=fps(gaps[-tenth:]),
-                missed=max(0, round(elapsed * raw['hz']) - count - raw['repeats']))
+    app = dict(median=percentile(.5), p95=percentile(.95), p99=percentile(.99),
+               low=fps(ordered[-math.ceil(count / 100):]), first=fps(gaps[:tenth]), last=fps(gaps[-tenth:]))
+    result = dict(raw, scenario=scenario, settings=config, fps=count / elapsed, app_fps=count / elapsed,
+                  display_hz=raw['hz'], display_source='predicted OpenXR' if vr else 'reported display',
+                  ticks=raw['steps'] / elapsed,
+                  missed=max(0, round(elapsed * raw['hz']) - count - raw['repeats']))
+    for name, value in app.items():
+        result[name] = result['app_' + name] = value   # the old names retain their application-gap meaning
+    return result
 
 
 def stable(s, target, vr):
@@ -200,21 +205,33 @@ def report(result):
     if cc.get('unavailable') or cc.get('interrupted'): lines.append('Compiler trial incomplete. Using safe defaults.')
     if cfg:
         target = cfg['FrameRate'] if cfg['FrameRate'] != 'display' else hz
-        lines.append('Validated at %.1f FPS on a %.2f Hz display' % (target, hz))
+        if result.get('vr'):
+            lines.append('Benchmark panel passed with a %.1f FPS application target; OpenXR predicted %.2f Hz' % (target, hz))
+        else:
+            lines.append('Benchmark passed with a %.1f FPS application target on a reported %.2f Hz display' % (target, hz))
         if target < hz: lines.append('Lower frame rate to keep simulation at full speed.')
         if min(cfg.get('Resolution3D', 100), cfg.get('EyeScale', 100)) < 100:
             lines.append('Reduced 3D detail to keep frame delivery stable.')
-    else: lines.append('No complete configuration passed at %.2f Hz. Keeping your settings.' % hz)
+    else:
+        source = 'predicted OpenXR' if result.get('vr') else 'reported display'
+        lines.append('No complete configuration passed at %.2f Hz %s cadence. Keeping your settings.' % (hz, source))
+    lines.append('Application gaps measure completion; display Hz is reported, or predicted for OpenXR, not a scanout measurement.')
+    if result.get('vr'):
+        lines.append('VR benchmarking substitutes a panel for normal game layers; predicted OpenXR cadence is not normal-play display validation.')
     for s in result['samples']:
         if cfg and s['settings'] != cfg: continue
-        lines.append('%s  %.1f FPS  %.1f ticks/s  1%% low %.1f' % (NAMES[s['scenario']], s['fps'], s['ticks'], s['low']))
+        source = s.get('display_source', 'predicted OpenXR' if result.get('vr') else 'reported display')
+        lines.append('%s  app %.1f FPS  display %.2f Hz (%s)  %.1f ticks/s  app 1%% low %.1f' %
+                     (NAMES[s['scenario']], s['fps'], s.get('display_hz', s['hz']), source, s['ticks'], s['low']))
     if result['samples']:
         s = result['samples'][-1]
         gpu = '%.2f ms' % s['gpu'] if s['gpu'] else 'unavailable'
+        if 'gpu_samples' in s:
+            gpu += ' [%d samples, %d dropped, %d invalid]' % (s['gpu_samples'], s.get('gpu_dropped', 0), s.get('gpu_invalid', 0))
         lines += ['CPU %.2f ms  Interpolation %.2f ms  GPU %s' % (s['cpu'], s['between'], gpu),
-                  'Median %.1f ms  P95 %.1f  P99 %.1f  Missed %d' % (s['median'], s['p95'], s['p99'], s['missed']),
+                  'App gap median %.1f ms  P95 %.1f  P99 %.1f  Missed display deadlines %d' % (s['median'], s['p95'], s['p99'], s['missed']),
                   '%d x %d   Drops %d  Repeats %d  Skipped %d' % (s.get('width', 0), s['height'], s.get('drops', 0), s['repeats'], s['skipped']),
-                  'Start %.1f FPS  End %.1f FPS' % (s['first'], s['last']),
+                  'Start %.1f app FPS  End %.1f app FPS' % (s['first'], s['last']),
                   'Limit: ' + ('thermal' if s.get('thermal', 0) >= 3 else 'simulation' if s['ticks'] < 29.4 else 'GPU' if s['gpu'] * hz > 950 else 'display or pacing')]
     lines.append('Current -> recommended')
     for k, why in OPTIONS.items():
@@ -234,7 +251,7 @@ def run(kit, game, vr, play, display=None):
     old = read(settings)
     old = {k: old[k] for k in OPTIONS if k in old and isinstance(old[k], (int, float, str))}
     old[key] = resolution(kit, vr)
-    result = dict(version=VERSION, compiler=read(game / 'compiler.json'), samples=[], current=old)
+    result = dict(version=VERSION, compiler=read(game / 'compiler.json'), samples=[], current=old, vr=vr)
     start = time.monotonic()
     def left(): return 145 - (time.monotonic() - start)
     with tempfile.TemporaryDirectory(dir=game) as tmp:
@@ -249,7 +266,7 @@ def run(kit, game, vr, play, display=None):
             label += ' %s at %s%%\n%d%% complete, about %d s left' % (NAMES[n], cfg[key], 100 - eta*100/145, eta)
             if result['compiler']:
                 label += '\nCompiler %s, %d workers' % (result['compiler']['opt'], result['compiler']['jobs'])
-            if result['samples']: label += '\nLast sample %.1f FPS' % result['samples'][-1]['fps']
+            if result['samples']: label += '\nLast sample %.1f app FPS' % result['samples'][-1]['fps']
             (folder / 'progress').write_text(label)
             raw = folder / 'sample.json'
             if raw.exists(): raw.unlink()
@@ -259,7 +276,7 @@ def run(kit, game, vr, play, display=None):
             if (folder / 'skip').exists(): raise InterruptedError()
             if not result['samples'] and (folder / 'legacy-3d').exists() and not (kit / 'port-video.json').exists():
                 old[key] = int((folder / 'legacy-3d').read_text())
-            s = stats(read(raw), n, cfg)
+            s = stats(read(raw), n, cfg, vr)
             s['launch_exit_s'] = max(0, wall - s['elapsed'] - s.get('warmup_s', 0))
             if (folder / 'thermal').exists(): s['thermal'] = int((folder / 'thermal').read_text())
             if s['elapsed'] < sec - .1: raise ValueError('Short sample')
@@ -368,7 +385,7 @@ def launch(platform, kit, game, exe):
                     time.sleep(.15)
             finally:
                 if p.poll() is None: p.kill()
-            if p.returncode and not (folder / 'skip').exists(): raise RuntimeError('Workload stopped')
+            if p.returncode and not (folder / 'skip').exists(): raise RuntimeError('Workload stopped with exit status %d' % p.returncode)
     try: run(kit, game, vr, play, show)
     finally:
         if window: window.destroy()

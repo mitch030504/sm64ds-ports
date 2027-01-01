@@ -34,6 +34,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
     static string before = "";
     static RawInputModifiers held;
     static long drawn;
+    static bool visible;
 
     public static AppBuilder UseX11(this AppBuilder b)
     {
@@ -55,17 +56,19 @@ public static unsafe class AvaloniaX11PlatformExtensions
     static Timer? clock;
     static int due, every = 5;
 
-    // Avalonia draws and moves things on when this ticks: when the app has the last picture, up to 60 times a second; while nobody looks only so that nothing waits forever
+    // Avalonia draws and moves things on when this ticks: when the app has the last picture, up to 60 times a second, and only while somebody looks
     sealed class Beat : IRenderTimer { public Action<TimeSpan>? Tick { get; set; } public bool RunsInBackground => false; }
     static readonly Beat beat = new();
     static long ticked;
     static void Turn()
     {
         due = 0;
-        Step();
         var seen = Seen();
+        visible = seen;
+        if (!seen) { shown = null; Chip.New = true; drawn = 0; } // the next look must publish a picture, even if nothing changed
+        Step();
         if (every != (seen ? 5 : 100)) clock?.Change(0, every = seen ? 5 : 100);
-        if (Environment.TickCount64 - ticked < (seen ? 15 : 500) || seen && !Taken()) return;
+        if (!seen || Environment.TickCount64 - ticked < 15 || !Taken()) return;
         ticked = Environment.TickCount64;
         beat.Tick?.Invoke(TimeSpan.FromMilliseconds(ticked));
         if (Chip.New) Step();
@@ -161,7 +164,7 @@ public static unsafe class AvaloniaX11PlatformExtensions
     static bool Taken() => Volatile.Read(ref link[2]) == link[1] || Environment.TickCount64 - drawn >= 200;       // the panel has the last one
     static void Draw(List<Window> all)
     {
-        if (!Taken()) return;
+        if (!visible || !Taken()) return;
         if (Chip.On)
         {
             if (!Chip.New && all.Count == count) return;
@@ -330,12 +333,25 @@ sealed class Phone : BclStorageProvider
     {
         var dir = Environment.GetEnvironmentVariable("SM64DS_SCREEN")!;
         string ask = dir + "/pick", got = dir + "/picked";
+        string token = Guid.NewGuid().ToString("N");
         File.Delete(got);
-        File.WriteAllText(ask + ".part", "file"); File.Move(ask + ".part", ask, true);
-        while (!File.Exists(got)) await Task.Delay(200);
-        var path = await File.ReadAllTextAsync(got);
-        File.Delete(got);
-        return new OpenFilePickerResult { Files = path == "" ? Array.Empty<IStorageFile>() : new IStorageFile[] { new BclStorageFile(new FileInfo(path)) } };
+        File.WriteAllText(ask + ".part", token); File.Move(ask + ".part", ask, true);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            string reply;
+            do {
+                await Task.Delay(200, timeout.Token);
+                reply = File.Exists(got) ? await File.ReadAllTextAsync(got, timeout.Token) : "";
+            } while (!reply.StartsWith(token + "\n", StringComparison.Ordinal));
+            var path = reply.Substring(token.Length + 1);
+            return new OpenFilePickerResult { Files = path == "" ? Array.Empty<IStorageFile>() : new IStorageFile[] { new BclStorageFile(new FileInfo(path)) } };
+        }
+        catch (OperationCanceledException)
+        {
+            return new OpenFilePickerResult { Files = Array.Empty<IStorageFile>() };
+        }
+        finally { File.Delete(ask); File.Delete(got); }
     }
     public override Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => Task.FromResult(new SaveFilePickerResult());
     public override Task<IReadOnlyList<IStorageFolder>> OpenFolderPickerAsync(FolderPickerOpenOptions options) => Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());

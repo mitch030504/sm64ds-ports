@@ -97,22 +97,27 @@ static VkPipelineLayout g_layout;
 static VkSampler g_sampler[2][9];
 static VkShaderModule g_mod[2][2], g_full;
 static Tex *g_tex[TEX_MAX], *g_white;
-static uint32_t g_ntex, g_gen;
+static uint32_t g_ntex, g_gen, g_scenes;
 static float g_aniso;
 
 static inline float f32at(uint32_t a) { float v; memcpy(&v, mem_at(a, 4), 4); return v; }
 
 /* --------------------------------------------------------------------- small things */
-static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want)
+static uint32_t mem_type_cached(uint32_t bits, VkMemoryPropertyFlags want, int *cached)
 {
+    if (cached) *cached = 0;
     VkPhysicalDeviceMemoryProperties m;
     vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &m);
     for (uint32_t i = 0; i < m.memoryTypeCount; ++i)
-        if (bits >> i & 1 && (m.memoryTypes[i].propertyFlags & want) == want) return i;
-    return want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ? mem_type(bits, want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) : 0;
+        if (bits >> i & 1 && (m.memoryTypes[i].propertyFlags & want) == want) {
+            if (cached) *cached = (m.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0;
+            return i;
+        }
+    return want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ? mem_type_cached(bits, want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT, cached) : 0;
 }
+static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want) { return mem_type_cached(bits, want, NULL); }
 
-int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
+static int buffer_make(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u, int *cached)
 {
     VkBufferCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = u};
     VkMemoryRequirements r;
@@ -121,13 +126,14 @@ int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
     vkGetBufferMemoryRequirements(g_vk.dev, b->buf, &r);
     VkMemoryPropertyFlags p = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     if (u & VK_BUFFER_USAGE_TRANSFER_DST_BIT) p |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;   /* read back */
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size, .memoryTypeIndex = mem_type(r.memoryTypeBits, p)};
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size, .memoryTypeIndex = mem_type_cached(r.memoryTypeBits, p, cached)};
     VK(vkAllocateMemory(g_vk.dev, &ai, NULL, &b->mem));
     VK(vkBindBufferMemory(g_vk.dev, b->buf, b->mem, 0));
     VK(vkMapMemory(g_vk.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &b->at));
     b->size = size;
     return 1;
 }
+int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u) { return buffer_make(b, size, u, NULL); }
 
 void gx_buffer_free(GxBuffer *b)
 {
@@ -297,6 +303,14 @@ static int later(void)
 static int later(void) { return 1; }
 #endif
 
+static int open_failed(void)
+{
+    if (g_vk.dev) vkDestroyDevice(g_vk.dev, NULL);
+    if (g_vk.inst) vkDestroyInstance(g_vk.inst, NULL);
+    memset(&g_vk, 0, sizeof g_vk);
+    return 0;
+}
+
 int gx_vk_open(const GxMaker *m)
 {
     static const GxMaker own = {own_instance, own_pick, own_device};
@@ -308,7 +322,8 @@ int gx_vk_open(const GxMaker *m)
 #endif
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "SM64DS", .apiVersion = pretend ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3};
     VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
-    if (m->instance(&ii, &g_vk.inst) != VK_SUCCESS || m->pick(g_vk.inst, &g_vk.phys) != VK_SUCCESS) return 0;
+    if (m->instance(&ii, &g_vk.inst) != VK_SUCCESS) { g_vk.inst = VK_NULL_HANDLE; return 0; }
+    if (m->pick(g_vk.inst, &g_vk.phys) != VK_SUCCESS) return open_failed();
     VkPhysicalDeviceProperties pr;
     vkGetPhysicalDeviceProperties(g_vk.phys, &pr);
     fprintf(stderr, "[gx] %s, Vulkan %u.%u.%u\n", pr.deviceName, VK_API_VERSION_MAJOR(pr.apiVersion), VK_API_VERSION_MINOR(pr.apiVersion), VK_API_VERSION_PATCH(pr.apiVersion));
@@ -338,7 +353,9 @@ int gx_vk_open(const GxMaker *m)
     if (g_vk.density) { *end = &fd; ext[ne++] = density; }
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &fm, .queueCreateInfoCount = 1, .pQueueCreateInfos = &q, .pEnabledFeatures = &f,
                              .enabledExtensionCount = ne, .ppEnabledExtensionNames = ext};
-    if (m->device(g_vk.phys, &di, &g_vk.dev) != VK_SUCCESS || !later()) { fprintf(stderr, "[gx] the chip or its driver lacks something of Vulkan\n"); return 0; }
+    const int made = m->device(g_vk.phys, &di, &g_vk.dev) == VK_SUCCESS;
+    if (!made) g_vk.dev = VK_NULL_HANDLE;
+    if (!made || !later()) { fprintf(stderr, "[gx] the chip or its driver lacks something of Vulkan\n"); return open_failed(); }
     vkGetDeviceQueue(g_vk.dev, 0, 0, &g_vk.queue);
     vk_start();
     return 1;
@@ -530,12 +547,12 @@ static void up_tidy(void)
 {
     for (size_t i = 0; i < sizeof g_up / sizeof *g_up; ++i) if (g_up[i].sent && vkGetFenceStatus(g_vk.dev, g_up[i].fence) == VK_SUCCESS) up_done(&g_up[i]);
 }
-static GxBuffer *up_from(Up *u, VkDeviceSize size)
+static GxBuffer *up_from(Up *u, VkDeviceSize size, int *cached)
 {
     if (u->n == u->room) { u->room = u->room ? 2 * u->room : 32; u->from = realloc(u->from, u->room * sizeof *u->from); if (!u->from) host_fatal("out of memory"); }
     GxBuffer *b = &u->from[u->n++];
     *b = (GxBuffer){0};
-    gx_buffer(b, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    buffer_make(b, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, cached);
     return b;
 }
 
@@ -547,12 +564,26 @@ static Tex *tex_make(uint32_t id, const uint32_t *px, uint32_t w, uint32_t h)
     t->id = id; t->w = w; t->h = h; t->refs = 1;
     Up *u = t->up = up_begin();
     const VkCommandBuffer cb = u->cb;
-    const GxBuffer up = *up_from(u, 4ull * w * h);
-    uint32_t *mine = malloc(4ull * w * h);
-    memcpy(mine, px, 4ull * w * h);
-    bleed(mine, w, h);
-    memcpy(up.at, mine, 4ull * w * h);
-    free(mine);
+    const size_t bytes = 4ull * w * h;
+    int cached;
+    const GxBuffer up = *up_from(u, bytes, &cached);
+    /* Cached staging can be repaired in place; never read back write-combined memory. Opaque textures need no repair. */
+    if (cached) {
+        memcpy(up.at, px, bytes);
+        bleed(up.at, w, h);
+    } else {
+        uint8_t clear = 0;
+        for (size_t i = 0; i < (size_t)w * h; ++i) clear |= px[i] >> 24 == 0;
+        if (!clear) memcpy(up.at, px, bytes);
+        else {
+            uint32_t *mine = malloc(bytes);
+            if (!mine) host_fatal("out of memory");
+            memcpy(mine, px, bytes);
+            bleed(mine, w, h);
+            memcpy(up.at, mine, bytes);
+            free(mine);
+        }
+    }
     gx_image(&t->img, w, h, mips, 1, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     gx_barrier(cb, t->img.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -612,7 +643,22 @@ GxScene *gx_scene_new(void)
                                            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi[k]};
         vkUpdateDescriptorSets(g_vk.dev, 2, wr, 0, NULL);
     }
+    ++g_scenes;
     return s;
+}
+
+void gx_scene_free(GxScene *s)
+{
+    if (!s) return;
+    for (uint32_t i = 0; i < s->ntex; ++i) tex_drop(s->tex[i]);
+    vkDestroyDescriptorPool(g_vk.dev, s->pool, NULL);
+    gx_buffer_free(&s->vtx);
+    gx_buffer_free(&s->tables);
+    for (int i = 0; i < GX_FRAMES; ++i) gx_buffer_free(&s->view[i]);
+    free(s->draw);
+    free(s->tex);
+    free(s);
+    --g_scenes;
 }
 
 /* the tolerance of the "equal" depth test: hal/gpu_raster.cpp, eq_w_step */
@@ -918,36 +964,36 @@ void gx_scene_draw(GxScene *s, VkCommandBuffer cb, const GxTarget *t)
 }
 
 /* the scene drawn now, waited for and read back */
+static GxImage g_read_col, g_read_ms, g_read_zs;
+static GxBuffer g_read_back;
+static uint32_t g_read_w, g_read_h, g_read_views;
 static const uint32_t *drawn(GxScene *s, uint32_t w, uint32_t h, uint32_t views, VkSampleCountFlagBits samples, const float *clip)
 {
-    static GxImage col, ms, zs;
-    static GxBuffer back;
-    static uint32_t mw, mh, mv;
     const VkImageAspectFlags both = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
     const int soft = samples != VK_SAMPLE_COUNT_1_BIT;
-    if (mw != w || mh != h || mv != views) {
-        gx_image_free(&col);
-        gx_image_free(&ms);
-        gx_image_free(&zs);
-        gx_buffer_free(&back);
-        mw = w; mh = h; mv = views;
-        if (!gx_image(&col, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT) ||
-            (soft && !gx_image(&ms, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) ||
-            !gx_image(&zs, w, h, 1, views, GX_DEPTH, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, both)) host_fatal("Cannot allocate the offscreen target");
-        gx_buffer(&back, 4ull * w * h * views, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    if (g_read_w != w || g_read_h != h || g_read_views != views) {
+        gx_image_free(&g_read_col);
+        gx_image_free(&g_read_ms);
+        gx_image_free(&g_read_zs);
+        gx_buffer_free(&g_read_back);
+        g_read_w = w; g_read_h = h; g_read_views = views;
+        if (!gx_image(&g_read_col, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT) ||
+            (soft && !gx_image(&g_read_ms, w, h, 1, views, VK_FORMAT_B8G8R8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) ||
+            !gx_image(&g_read_zs, w, h, 1, views, GX_DEPTH, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, both)) host_fatal("Cannot allocate the offscreen target");
+        gx_buffer(&g_read_back, 4ull * w * h * views, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     now_begin();
-    gx_barrier(g_cb, col.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    if (soft) gx_barrier(g_cb, ms.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    gx_barrier(g_cb, zs.img, both, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    GxTarget t = {.colour = soft ? ms.view : col.view, .resolve = soft ? col.view : VK_NULL_HANDLE, .depth = zs.view, .format = VK_FORMAT_B8G8R8A8_UNORM,
+    gx_barrier(g_cb, g_read_col.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    if (soft) gx_barrier(g_cb, g_read_ms.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    gx_barrier(g_cb, g_read_zs.img, both, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    GxTarget t = {.colour = soft ? g_read_ms.view : g_read_col.view, .resolve = soft ? g_read_col.view : VK_NULL_HANDLE, .depth = g_read_zs.view, .format = VK_FORMAT_B8G8R8A8_UNORM,
                   .samples = samples, .w = w, .h = h, .views = views, .clip = clip};
     gx_scene_draw(s, g_cb, &t);
-    gx_barrier(g_cb, col.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    gx_barrier(g_cb, g_read_col.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy c = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, views}, .imageExtent = {w, h, 1}};
-    vkCmdCopyImageToBuffer(g_cb, col.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back.buf, 1, &c);
+    vkCmdCopyImageToBuffer(g_cb, g_read_col.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_read_back.buf, 1, &c);
     now_end();
-    return back.at;
+    return g_read_back.at;
 }
 
 const uint32_t *gx_scene_flat(GxScene *s, int *w, int *h)
@@ -960,3 +1006,59 @@ const uint32_t *gx_scene_eyes(GxScene *s, uint32_t w, uint32_t h, const float *c
 
 int gx_scene_stride(const GxScene *s) { return s->stride; }
 uint32_t gx_scene_clear(const GxScene *s) { return s->clear & 0xFFFFFFu; }
+
+void gx_vk_close(void)
+{
+    if (g_scenes) host_fatal("Vulkan scenes still live");
+    if (g_vk.dev) vkDeviceWaitIdle(g_vk.dev);
+    if (g_vk.dev) {
+        gx_image_free(&g_read_col);
+        gx_image_free(&g_read_ms);
+        gx_image_free(&g_read_zs);
+        gx_buffer_free(&g_read_back);
+        g_read_w = g_read_h = g_read_views = 0;
+        tex_forget_all();
+        if (g_white) { tex_drop(g_white); g_white = NULL; }
+        if (g_up_open) up_send();
+        vkDeviceWaitIdle(g_vk.dev);
+        for (size_t i = 0; i < sizeof g_up / sizeof *g_up; ++i) {
+            up_done(&g_up[i]);
+            for (uint32_t j = 0; j < g_up[i].n; ++j) gx_buffer_free(&g_up[i].from[j]);
+            free(g_up[i].from);
+            if (g_up[i].fence) vkDestroyFence(g_vk.dev, g_up[i].fence, NULL);
+            memset(&g_up[i], 0, sizeof g_up[i]);
+        }
+        g_up_open = NULL;
+        for (int i = 0; i < g_npipe; ++i) vkDestroyPipeline(g_vk.dev, g_pipe[i].p, NULL);
+        g_npipe = 0;
+        for (int vr = 0; vr < 2; ++vr) {
+            for (int i = 0; i < 9; ++i) if (g_sampler[vr][i]) vkDestroySampler(g_vk.dev, g_sampler[vr][i], NULL);
+            for (int i = 0; i < 2; ++i) if (g_mod[vr][i]) vkDestroyShaderModule(g_vk.dev, g_mod[vr][i], NULL);
+        }
+        memset(g_sampler, 0, sizeof g_sampler);
+        memset(g_mod, 0, sizeof g_mod);
+        if (g_full) vkDestroyShaderModule(g_vk.dev, g_full, NULL);
+        g_full = VK_NULL_HANDLE;
+        if (g_layout) vkDestroyPipelineLayout(g_vk.dev, g_layout, NULL);
+        g_layout = VK_NULL_HANDLE;
+        if (g_set_scene) vkDestroyDescriptorSetLayout(g_vk.dev, g_set_scene, NULL);
+        if (g_set_tex) vkDestroyDescriptorSetLayout(g_vk.dev, g_set_tex, NULL);
+        g_set_scene = g_set_tex = VK_NULL_HANDLE;
+        if (g_fence) vkDestroyFence(g_vk.dev, g_fence, NULL);
+        g_fence = VK_NULL_HANDLE;
+        g_cb = VK_NULL_HANDLE;
+        if (g_pool) vkDestroyCommandPool(g_vk.dev, g_pool, NULL);
+        g_pool = VK_NULL_HANDLE;
+        vkDestroyDevice(g_vk.dev, NULL);
+        g_vk.dev = VK_NULL_HANDLE;
+    }
+    if (g_vk.inst) vkDestroyInstance(g_vk.inst, NULL);
+    memset(&g_vk, 0, sizeof g_vk);
+    g_ntex = g_gen = 0;
+    g_aniso = 0;
+#ifdef __ANDROID__
+#define X(f) gx_vk##f = NULL;
+    GX_LATER(X)
+#undef X
+#endif
+}

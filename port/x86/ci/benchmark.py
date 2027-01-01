@@ -1,11 +1,23 @@
 """Standalone policy, safety and first-run checks. No game files or GPU required."""
-import io, sys, tempfile, threading, time
+import io, os, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import benchmark as b
 import tune
+
+
+def c_check(source, *args):
+    with tempfile.TemporaryDirectory() as d:
+        src, exe = Path(d)/'check.c', Path(d)/'check'
+        src.write_text(source)
+        built = subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-I', str(Path(__file__).resolve().parents[1]),
+                                str(src), '-o', str(exe), '-lm', '-pthread'], capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+        run = subprocess.run([str(exe), *args], cwd=d, capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        return run
 
 
 def device(hz, *, vr=False, capacity=999, gpu=1, ticks=30, ceiling=200, hot=False, changed=False, resized=False, menu=False, geometry=False):
@@ -60,7 +72,100 @@ for override in (dict(result=7), dict(seconds=.96)):
 assert tune.select(a, [dict(x, compile=1.16) for x in fast]) == '-O2'
 assert tune.select(a[:1], fast[:1]) == '-O2'
 s = b.stats(dict(elapsed=1, steps=30, gaps=[10]*90+[100], hz=120, repeats=10), 6, {})
-assert s['fps'] == 91 and s['p99'] == 100 and s['low'] == 10 and s['missed'] == 19
+assert s['fps'] == s['app_fps'] == 91 and s['display_hz'] == 120 and s['display_source'] == 'reported display'
+assert s['p99'] == s['app_p99'] == 100 and s['low'] == 10 and s['missed'] == 19
+delayed = b.stats(dict(elapsed=1, steps=30, gaps=[20]*45+[200], hz=120, repeats=10), 6, {})
+assert delayed['app_fps'] == 46 and delayed['app_p99'] == 200 and delayed['missed'] == 64
+assert delayed['display_hz'] == s['display_hz'] == 120       # submission changed; display cadence did not
+predicted = b.stats(dict(elapsed=1, steps=30, gaps=[10]*90, hz=90, repeats=0), 6, {}, True)
+assert predicted['display_source'] == 'predicted OpenXR'
+reported = dict(s, display_source='predicted OpenXR', cpu=1, between=1, gpu=2, gpu_samples=2, gpu_dropped=1, gpu_invalid=0,
+                width=640, height=480, drops=0, repeats=10, skipped=0, thermal=0)
+text = b.report(dict(recommended=None, current={}, hz=120, compiler={}, samples=[reported], vr=True))
+assert 'VR benchmarking substitutes a panel for normal game layers' in text
+assert 'predicted OpenXR cadence is not normal-play display validation' in text
+assert 'App gap median' in text and 'display 120.00 Hz (predicted OpenXR)' in text and '1 dropped' in text
+
+speed_check = r'''
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef uint64_t u64; typedef uint32_t u32;
+static u64 clock_now;
+u64 win_now(void) { return clock_now; }
+u64 win_row_wait = 1;
+void win_benchmark_end(void) {}
+#define L8(at) 0
+#define L32(at) 0
+#define AT_me 0
+#define AT_players 0
+#define AT_actors 0
+#include "speed.h"
+int main(void)
+{
+    trial.active = 1;
+    trial.start = trial.last = 10000;
+    clock_now = 20000;
+    bench_present(1, 0, 60, 2, 640, 480, 100, 1280, 720);
+    clock_now = 30000;
+    bench_present(0, 0, 60, 0, 0, 0, 0, 0, 0);
+    clock_now = 45000;
+    bench_present(1, 0, 60, 0, 640, 480, 100, 1280, 720);
+    bench_gpu_sample(4, BENCH_GPU_OK);
+    bench_gpu_sample(1000, BENCH_GPU_DROPPED);
+    bench_gpu_sample(NAN, BENCH_GPU_OK);
+    bench_gpu_sample(0, BENCH_GPU_INVALID);
+    if (trial.frames != 2 || trial.repeats != 1 || trial.hz != 60) return 1;
+    if (trial.gaps[0] != 1 || trial.gaps[1] != 2.5) return 2;   /* completion varies at stable display Hz */
+    if (trial.gpu_n != 2 || trial.gpu != 6 || trial.gpu_dropped != 1 || trial.gpu_invalid != 2) return 3;
+    trial_save(.004);
+    char json[4096] = {0};
+    FILE *f = fopen("sample.json", "r");
+    if (!f) return 4;
+    fread(json, 1, sizeof json - 1, f); fclose(f);
+    if (!strstr(json, "\"gaps_metric\":\"application_completion\"")) return 5;
+    if (!strstr(json, "\"hz_metric\":\"reported_display_or_predicted_openxr\"")) return 6;
+    if (!strstr(json, "\"gpu_samples\":2,\"gpu_dropped\":1,\"gpu_invalid\":2")) return 7;
+    if (!strstr(json, "\"gaps\":[1.0000,2.5000]")) return 8;
+    return 0;
+}
+'''
+c_check(speed_check)
+
+coordinator_check = r'''
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static int waits;
+static pid_t fake_fork(void) { return 44; }
+static pid_t fake_waitpid(pid_t pid, int *st, int options) { ++waits; *st = 7 << 8; return pid; }
+#define fork fake_fork
+#define waitpid fake_waitpid
+#include "bench_play.h"
+int main(int argc, char **argv)
+{
+    if (argc != 2 || setenv("SM64DS_KIT", argv[1], 1)) return 2;
+    char marker[1024]; snprintf(marker, sizeof marker, "%s/../game/benchmark.json", argv[1]);
+    benchmark("android", "/unused");
+    if (waits != 1 || access(marker, F_OK)) return 3;
+    benchmark("android", "/unused");
+    if (waits != 1) return 4;                       /* a failure does not auto-retry */
+    if (unlink(marker)) return 5;
+    benchmark("android", "/unused");                /* deleting the marker remains a manual retry */
+    if (waits != 2 || access(marker, F_OK)) return 6;
+    return 0;
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+    kit, game = Path(d)/'kit', Path(d)/'game'
+    kit.mkdir(); game.mkdir()
+    logged = c_check(coordinator_check, str(kit))
+    assert 'coordinator exited 7' in logged.stderr
+    assert b.read(game/'benchmark.json')['status'] == 'failed'
 
 with tempfile.TemporaryDirectory() as d:
     root = Path(d)
@@ -124,7 +229,6 @@ with tempfile.TemporaryDirectory() as d:
         assert tune.tune(CC, d, 'upgrade', []) == ('-O3', 1)
         assert m.call_count == 1
     # A slow external compiler must not hold setup past the trial deadline.
-    import subprocess
     class Slow:
         x86 = d
         clang = [sys.executable, '-c', 'import time; time.sleep(5)']
@@ -133,6 +237,35 @@ with tempfile.TemporaryDirectory() as d:
     try: tune.measure(Slow, d, d, [], 1, budget=.1)
     except subprocess.TimeoutExpired: pass
     else: raise AssertionError('compiler timeout ignored')
+
+    # In-process iOS calls cannot be interrupted, but their completion is a scheduling boundary.
+    class Sync:
+        x86 = d
+        clang = []
+        calls = []
+        now = [0.]
+        expire = ''
+        @classmethod
+        def run(cls, args):
+            cls.calls.append('compile')
+            cls.now[0] += .01
+            if cls.expire == 'compile': cls.now[0] = 2
+        @classmethod
+        def library(cls, *args):
+            cls.calls.append('link')
+            if cls.expire == 'link': cls.now[0] = 2
+        @classmethod
+        def open_probe(cls, *args):
+            cls.calls.append('open')
+            raise AssertionError('stage scheduled after deadline')
+    for stage, expected in (('compile', ['compile']),
+                            ('link', ['compile', 'compile', 'compile', 'link'])):
+        Sync.calls, Sync.expire, Sync.now[0] = [], stage, 0
+        with patch.object(tune.time, 'monotonic', lambda: Sync.now[0]):
+            try: tune.measure(Sync, d, d, [], 1, budget=1)
+            except TimeoutError: pass
+            else: raise AssertionError('synchronous %s deadline ignored' % stage)
+        assert Sync.calls == expected and 'open' not in Sync.calls
 
     class Cached:
         x86 = zig = d

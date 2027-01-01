@@ -41,17 +41,19 @@
 #define FUNCTIONS(X) X(xrEnumerateInstanceExtensionProperties) X(xrCreateInstance)
 #define INSTANCE_FUNCTIONS(X) X(xrDestroyInstance) X(xrGetInstanceProperties) X(xrPollEvent) X(xrResultToString) X(xrStringToPath) X(xrGetSystem) \
     X(xrGetSystemProperties) X(xrEnumerateEnvironmentBlendModes) X(xrCreateSession) X(xrDestroySession) X(xrBeginSession) X(xrEndSession) X(xrRequestExitSession) \
-    X(xrCreateReferenceSpace) X(xrEnumerateViewConfigurationViews) X(xrLocateViews) X(xrCreateActionSpace) X(xrLocateSpace) X(xrWaitFrame) X(xrBeginFrame) X(xrEndFrame) \
+    X(xrCreateReferenceSpace) X(xrDestroySpace) X(xrEnumerateViewConfigurationViews) X(xrLocateViews) X(xrCreateActionSpace) X(xrLocateSpace) X(xrWaitFrame) X(xrBeginFrame) X(xrEndFrame) \
     X(xrEnumerateSwapchainFormats) X(xrCreateSwapchain) X(xrDestroySwapchain) X(xrEnumerateSwapchainImages) \
-    X(xrAcquireSwapchainImage) X(xrWaitSwapchainImage) X(xrReleaseSwapchainImage) X(xrCreateActionSet) X(xrCreateAction) \
+    X(xrAcquireSwapchainImage) X(xrWaitSwapchainImage) X(xrReleaseSwapchainImage) X(xrCreateActionSet) X(xrDestroyActionSet) X(xrCreateAction) X(xrDestroyAction) \
     X(xrSuggestInteractionProfileBindings) X(xrGetCurrentInteractionProfile) X(xrPathToString) X(xrAttachSessionActionSets) X(xrSyncActions) X(xrGetActionStateBoolean) \
     X(xrGetActionStateFloat) X(xrGetActionStateVector2f) X(xrGetActionStatePose) X(xrApplyHapticFeedback) \
     X(xrGetVulkanGraphicsRequirements2KHR) X(xrCreateVulkanInstanceKHR) X(xrGetVulkanGraphicsDevice2KHR) X(xrCreateVulkanDeviceKHR)
 #define OPTIONAL_FUNCTIONS(X) X(xrEnumerateDisplayRefreshRatesFB) X(xrRequestDisplayRefreshRateFB) X(xrGetDisplayRefreshRateFB) \
-    X(xrCreateFoveationProfileFB) X(xrUpdateSwapchainFB) X(xrGetFoveationEyeTrackedStateMETA)
+    X(xrCreateFoveationProfileFB) X(xrDestroyFoveationProfileFB) X(xrUpdateSwapchainFB) X(xrGetFoveationEyeTrackedStateMETA)
 #define DECLARE(f) static PFN_##f f;
 FUNCTIONS(DECLARE) INSTANCE_FUNCTIONS(DECLARE) OPTIONAL_FUNCTIONS(DECLARE)
 static PFN_xrGetInstanceProcAddr get_proc;
+static void *g_loader;
+void vr_close(void);
 
 static XrInstance g_inst_xr;
 static XrSystemId g_sys;
@@ -59,6 +61,7 @@ static XrSession g_session;
 static XrSpace g_local, g_head;
 static int g_state;                /* 0 not tried, 1 on, -1 none */
 static pthread_t g_thread;
+static int g_thread_live;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;     /* everything the two threads share, below */
 
 static int g_quit, g_running, g_focused, g_was_focused;
@@ -327,6 +330,7 @@ static int chain_make_maps(Chain *c, uint32_t w, uint32_t h, uint32_t layers, Vk
     if (maps) ci.next = &fi;
     gx_vk_lock();                                      /* the runtime uses the queue in all three */
     XrResult r = xrCreateSwapchain(g_session, &ci, &c->sc);
+    if (XR_FAILED(r)) c->sc = XR_NULL_HANDLE;
     if (XR_SUCCEEDED(r)) r = xrEnumerateSwapchainImages(c->sc, 0, &c->n, NULL);
     c->img = calloc(c->n + 1, sizeof *c->img);
     for (uint32_t i = 0; i < c->n; ++i) c->img[i].type = XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR;
@@ -566,7 +570,7 @@ static void fov_make(void)
     XrFoveationProfileCreateInfoFB pi = {XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, .next = &li};
     for (int i = 1; i >= 0; --i) {
         li.level = i ? XR_FOVEATION_LEVEL_HIGH_FB : XR_FOVEATION_LEVEL_MEDIUM_FB;
-        if (!OK(xrCreateFoveationProfileFB(g_session, &pi, &g_fov[i]))) { g_fov[0] = XR_NULL_HANDLE; return; }
+        if (!OK(xrCreateFoveationProfileFB(g_session, &pi, &g_fov[i]))) { g_fov[i] = XR_NULL_HANDLE; g_fov[0] = XR_NULL_HANDLE; return; }
     }
 }
 
@@ -602,6 +606,18 @@ static int eyes_make(Eyes *e, uint32_t w, uint32_t h)
         !gx_image(&e->depth, w, h, 1, 2, GX_DEPTH, EYE_SAMPLES, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return 0;
     host_log("[xr] eyes: %ux%u each\n", w, h);
     return 1;
+}
+
+static void eyes_free(Eyes *e)
+{
+    for (size_t i = 0; i < sizeof e->view / sizeof *e->view; ++i) {
+        if (e->view[i]) vkDestroyImageView(g_vk.dev, e->view[i], NULL);
+        if (e->map[i]) vkDestroyImageView(g_vk.dev, e->map[i], NULL);
+    }
+    gx_image_free(&e->soft);
+    gx_image_free(&e->depth);
+    chain_free(&e->c);
+    memset(e, 0, sizeof *e);
 }
 
 /* SM64_HOST_XR_SHOT=SECONDS:FILE.ppm: what the eyes get so long after the first level picture, left and right, at half size. For tests and reports: not every headset lets others look */
@@ -731,14 +747,14 @@ static XrAction action(const char *name, XrActionType type)
     XrAction a = XR_NULL_HANDLE;
     snprintf(ci.actionName, sizeof ci.actionName, "%s", name);
     snprintf(ci.localizedActionName, sizeof ci.localizedActionName, "%s", name);
-    OK(xrCreateAction(g_set, &ci, &a));
+    if (!OK(xrCreateAction(g_set, &ci, &a))) return XR_NULL_HANDLE;
     return a;
 }
 
 static int actions_make(void)
 {
     XrActionSetCreateInfo si = {XR_TYPE_ACTION_SET_CREATE_INFO, .actionSetName = "game", .localizedActionSetName = "Game"};
-    if (!OK(xrCreateActionSet(g_inst_xr, &si, &g_set))) return 0;
+    if (!OK(xrCreateActionSet(g_inst_xr, &si, &g_set))) { g_set = XR_NULL_HANDLE; return 0; }
     XrActionSuggestedBinding b[B_N + F_N + 8];
     uint32_t n = 0;
 #define BIND(a, p) (b[n++] = (XrActionSuggestedBinding){a, path_of(p)})
@@ -769,7 +785,7 @@ static int actions_make(void)
     known |= OK(xrSuggestInteractionProfileBindings(g_inst_xr, &sb));
     if (!known) return 0;
     XrActionSpaceCreateInfo pi = {XR_TYPE_ACTION_SPACE_CREATE_INFO, .poseInActionSpace = NOWHERE};
-    for (int i = 0; i < 2; ++i) { pi.action = g_aaim[i]; if (!OK(xrCreateActionSpace(g_session, &pi, &g_aim[i]))) return 0; }
+    for (int i = 0; i < 2; ++i) { pi.action = g_aaim[i]; if (!OK(xrCreateActionSpace(g_session, &pi, &g_aim[i]))) { g_aim[i] = XR_NULL_HANDLE; return 0; } }
     XrSessionActionSetsAttachInfo ai = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO, .countActionSets = 1, .actionSets = &g_set};
     return OK(xrAttachSessionActionSets(g_session, &ai));
 }
@@ -1372,11 +1388,12 @@ static void frame(void)
         XrViewLocateInfo li = {XR_TYPE_VIEW_LOCATE_INFO, .viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, .displayTime = fs.predictedDisplayTime, .space = g_local};
         XrViewState vs = {XR_TYPE_VIEW_STATE};
         uint32_t nv = 2;
-        int eyes = OK(xrLocateViews(g_session, &li, &vs, 2, &nv, view));
+        const XrViewStateFlags valid = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+        int eyes = OK(xrLocateViews(g_session, &li, &vs, 2, &nv, view)) && nv == 2 && (vs.viewStateFlags & valid) == valid;
         /* from one kind of picture to another through black */
         const float veil = fminf(1, fmaxf(0, 1 - (float)(t0 - g_veil) / 0.25f));
         vr_fade(clip + 32, pic.fade, pic.white, 1 - (1 - pic.dark) * (1 - veil));
-        if (pic.kind == VR_CUTSCENE) {
+        if (eyes && pic.kind == VR_CUTSCENE) {
             const float ipd = hypotf(hypotf(view[1].pose.position.x - view[0].pose.position.x, view[1].pose.position.y - view[0].pose.position.y), view[1].pose.position.z - view[0].pose.position.z);
             for (int i = 0; i < 2; ++i) vr_screen_clip(clip + 16 * i, pic.proj, i ? 1 : -1, ipd, SCREEN_WIDE, VR_SCREEN);
             cinema = (g_cinema.c.sc || eyes_make(&g_cinema, SCREEN_W, SCREEN_H)) && eyes_draw(cb, &g_cinema, pic.scene, clip);
@@ -1515,12 +1532,7 @@ static void *headset(void *arg)
         float factor = g_fov[0] ? FOV_SIZE : 1;
         if ((eye_percent <= 100 || (w * factor <= v[0].maxImageRectWidth && h * factor <= v[0].maxImageRectHeight &&
              (double)w * h * factor * factor * 96 <= heap / 3)) && eyes_make(&g_eyes, w, h)) break;
-        gx_image_free(&g_eyes.soft); gx_image_free(&g_eyes.depth);
-        for (size_t j = 0; j < sizeof g_eyes.view / sizeof *g_eyes.view; ++j) {
-            if (g_eyes.view[j]) vkDestroyImageView(g_vk.dev, g_eyes.view[j], NULL);
-            if (g_eyes.map[j]) vkDestroyImageView(g_vk.dev, g_eyes.map[j], NULL);
-        }
-        chain_free(&g_eyes.c); memset(&g_eyes, 0, sizeof g_eyes);
+        eyes_free(&g_eyes);
         if (eye_percent <= 50) host_fatal("no picture for the eyes");
         eye_percent = eye_percent > 100 ? 100 : 50;
     }
@@ -1592,6 +1604,7 @@ static int loader_open(void)
     const char *const at[] = {getenv("SM64_HOST_OPENXR"), "libopenxr_loader.so.1", "/opt/steamvr/bin/linuxarm64/libopenxr_loader.so"};
     void *so = NULL;
     for (size_t i = 0; i < 3 && !so; ++i) if (at[i]) so = dlopen(at[i], RTLD_NOW | RTLD_LOCAL);
+    g_loader = so;
     if (so) *(void **)&get_proc = dlsym(so, "xrGetInstanceProcAddr");
     if (!get_proc) { host_log("[xr] no OpenXR loader\n"); return 0; }
 #ifdef __ANDROID__
@@ -1633,7 +1646,7 @@ static int instance_make(void)
     const XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, .applicationVM = g_vm, .applicationActivity = g_activity};
     ci.next = &ai;
 #endif
-    if (!OK(xrCreateInstance(&ci, &g_inst_xr))) return 0;
+    if (!OK(xrCreateInstance(&ci, &g_inst_xr))) { g_inst_xr = XR_NULL_HANDLE; return 0; }
 #define LOAD_I(f) if (XR_FAILED(get_proc(g_inst_xr, #f, (PFN_xrVoidFunction *)&f))) { host_log("[xr] no " #f "\n"); return 0; }
 #define LOAD_O(f) if (XR_FAILED(get_proc(g_inst_xr, #f, (PFN_xrVoidFunction *)&f))) f = NULL;
     INSTANCE_FUNCTIONS(LOAD_I)
@@ -1675,55 +1688,130 @@ static int start(void)
     XrGraphicsBindingVulkanKHR gb = {XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR, .instance = g_vk.inst, .physicalDevice = g_vk.phys, .device = g_vk.dev, .queueFamilyIndex = g_vk.family};
     XrSessionCreateInfo si = {XR_TYPE_SESSION_CREATE_INFO, .next = &gb, .systemId = g_sys};
     XrReferenceSpaceCreateInfo ri = {XR_TYPE_REFERENCE_SPACE_CREATE_INFO, .referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL, .poseInReferenceSpace = NOWHERE};
-    if (!OK(xrCreateSession(g_inst_xr, &si, &g_session)) || !OK(xrCreateReferenceSpace(g_session, &ri, &g_local))) return 0;
+    if (!OK(xrCreateSession(g_inst_xr, &si, &g_session))) { g_session = XR_NULL_HANDLE; return 0; }
+    if (!OK(xrCreateReferenceSpace(g_session, &ri, &g_local))) { g_local = XR_NULL_HANDLE; return 0; }
     ri.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-    if (!OK(xrCreateReferenceSpace(g_session, &ri, &g_head)) || !actions_make()) return 0;
+    if (!OK(xrCreateReferenceSpace(g_session, &ri, &g_head))) { g_head = XR_NULL_HANDLE; return 0; }
+    if (!actions_make()) return 0;
     refresh_pick();
     order_pick();
     VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = g_vk.family};
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
-    if (vkCreateCommandPool(g_vk.dev, &pi, NULL, &g_pool)) return 0;
+    if (vkCreateCommandPool(g_vk.dev, &pi, NULL, &g_pool)) { g_pool = VK_NULL_HANDLE; return 0; }
     VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_pool, .commandBufferCount = GX_FRAMES};
-    if (vkAllocateCommandBuffers(g_vk.dev, &ai, g_cb)) return 0;
+    if (vkAllocateCommandBuffers(g_vk.dev, &ai, g_cb)) { memset(g_cb, 0, sizeof g_cb); return 0; }
     VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 3 * GX_FRAMES};
     VkPhysicalDeviceProperties pr;
     vkGetPhysicalDeviceProperties(g_vk.phys, &pr);
     g_tick_ms = pr.limits.timestampPeriod * 1e-6;
-    if (vkCreateQueryPool(g_vk.dev, &qi, NULL, &g_ticks)) return 0;
+    if (vkCreateQueryPool(g_vk.dev, &qi, NULL, &g_ticks)) { g_ticks = VK_NULL_HANDLE; return 0; }
     height_load();
     XrEnvironmentBlendMode modes[8];
     uint32_t nm = 0;
     if (OK(xrEnumerateEnvironmentBlendModes(g_inst_xr, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 8, &nm, modes)))
         for (uint32_t i = 0; i < nm; ++i) g_room |= modes[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
     host_log("[xr] %s, %s, %s, %s; the room behind the picture: %s\n", keys_say[0], keys_say[1], keys_say[2], keys_say[3], g_room ? "yes" : "no");
-    for (int i = 0; i < GX_FRAMES; ++i) if (vkCreateFence(g_vk.dev, &fi, NULL, &g_fence[i])) return 0;
+    for (int i = 0; i < GX_FRAMES; ++i) if (vkCreateFence(g_vk.dev, &fi, NULL, &g_fence[i])) { g_fence[i] = VK_NULL_HANDLE; return 0; }
     setenv("SDL_VIDEODRIVER", "dummy", 1);     /* the headset is the window; SDL still does the sound */
-    return pthread_create(&g_thread, NULL, headset, NULL) == 0;
+    if (pthread_create(&g_thread, NULL, headset, NULL)) return 0;
+    g_thread_live = 1;
+    return 1;
+}
+
+static void panel_free(void)
+{
+    vr_close();
+    eyes_free(&g_eyes);
+    eyes_free(&g_cinema);
+    Chain *chains[] = {&g_screen, &g_over, &g_dot, &g_beam, &g_keys, &test_panel};
+    for (size_t i = 0; i < sizeof chains / sizeof *chains; ++i) chain_free(chains[i]);
+    for (size_t i = 0; i < sizeof g_shot / sizeof *g_shot; ++i) { gx_buffer_free(&g_shot[i].buf); memset(&g_shot[i], 0, sizeof g_shot[i]); }
+    for (int i = 0; i < GX_FRAMES; ++i) {
+        gx_buffer_free(&g_keys_px[i]);
+        gx_buffer_free(&test_text[i]);
+        if (g_fence[i]) vkDestroyFence(g_vk.dev, g_fence[i], NULL);
+    }
+    gx_buffer_free(&g_look);
+    if (g_ticks) vkDestroyQueryPool(g_vk.dev, g_ticks, NULL);
+    if (g_pool) vkDestroyCommandPool(g_vk.dev, g_pool, NULL);
+    g_ticks = VK_NULL_HANDLE;
+    g_pool = VK_NULL_HANDLE;
+    memset(g_cb, 0, sizeof g_cb);
+    memset(g_fence, 0, sizeof g_fence);
+    for (int i = 0; i < 2; ++i) if (g_fov[i] && xrDestroyFoveationProfileFB) xrDestroyFoveationProfileFB(g_fov[i]);
+    memset(g_fov, 0, sizeof g_fov);
+    if (xrDestroySpace) {
+        for (int i = 0; i < 2; ++i) if (g_aim[i]) xrDestroySpace(g_aim[i]);
+        if (g_head) xrDestroySpace(g_head);
+        if (g_local) xrDestroySpace(g_local);
+    }
+    memset(g_aim, 0, sizeof g_aim);
+    g_head = g_local = XR_NULL_HANDLE;
+    if (g_session && xrDestroySession) xrDestroySession(g_session);
+    g_session = XR_NULL_HANDLE;
+    if (xrDestroyAction) {
+        for (size_t i = 0; i < B_N; ++i) if (g_abtn[i]) xrDestroyAction(g_abtn[i]);
+        for (size_t i = 0; i < F_N; ++i) if (g_aflt[i]) xrDestroyAction(g_aflt[i]);
+        for (int i = 0; i < 2; ++i) {
+            if (g_astick[i]) xrDestroyAction(g_astick[i]);
+            if (g_aaim[i]) xrDestroyAction(g_aaim[i]);
+            if (g_ahaptic[i]) xrDestroyAction(g_ahaptic[i]);
+        }
+        if (g_ashake) xrDestroyAction(g_ashake);
+        if (g_amenu) xrDestroyAction(g_amenu);
+    }
+    memset(g_abtn, 0, sizeof g_abtn);
+    memset(g_aflt, 0, sizeof g_aflt);
+    memset(g_astick, 0, sizeof g_astick);
+    memset(g_aaim, 0, sizeof g_aaim);
+    memset(g_ahaptic, 0, sizeof g_ahaptic);
+    g_ashake = g_amenu = XR_NULL_HANDLE;
+    if (g_set && xrDestroyActionSet) xrDestroyActionSet(g_set);
+    g_set = XR_NULL_HANDLE;
+    if (g_inst_xr && xrDestroyInstance) xrDestroyInstance(g_inst_xr);
+    g_inst_xr = XR_NULL_HANDLE;
+    gx_vk_close();
+    if (g_loader) { dlclose(g_loader); g_loader = NULL; }
+    get_proc = NULL;
+#define CLEAR(f) f = NULL;
+    FUNCTIONS(CLEAR) INSTANCE_FUNCTIONS(CLEAR) OPTIONAL_FUNCTIONS(CLEAR)
+#undef CLEAR
+}
+
+static void stop(int full)
+{
+    if (g_state <= 0 && !full) return;
+    if (g_state <= 0 && !g_thread_live && !g_inst_xr && !g_vk.inst && !g_vk.dev && !g_loader) return;
+    g_state = -1;
+    if (g_thread_live) {
+        pthread_mutex_lock(&g_lock);
+        g_quit = 1;
+        pthread_mutex_unlock(&g_lock);
+        pthread_join(g_thread, NULL);
+        g_thread_live = 0;
+    }
+    place_leave();
+    if (g_vk.dev) vkDeviceWaitIdle(g_vk.dev);
+    if (full) { panel_free(); return; }
+    if (g_session) xrDestroySession(g_session);
+    g_session = XR_NULL_HANDLE;
+    if (g_inst_xr) xrDestroyInstance(g_inst_xr);
+    g_inst_xr = XR_NULL_HANDLE;
 }
 
 int xr_start(void)
 {
     if (!g_state) {
         g_state = -1;                          /* asked again from inside: no */
-        g_state = start() ? 1 : -1;
+        if (start()) g_state = 1;
+        else stop(1);
     }
     return g_state > 0;
 }
 int xr_on(void) { return g_state > 0; }
 
-void xr_stop(void)
-{
-    if (g_state <= 0) return;
-    g_state = -1;
-    pthread_mutex_lock(&g_lock);
-    g_quit = 1;
-    pthread_mutex_unlock(&g_lock);
-    pthread_join(g_thread, NULL);
-    place_leave();
-    vkDeviceWaitIdle(g_vk.dev);
-    xrDestroySession(g_session);
-    xrDestroyInstance(g_inst_xr);
-}
+void xr_stop(void) { stop(0); }
+void xr_panel_stop(void) { stop(1); }
 
 /* ------------------------------------------------------------------- for the module's thread */
 void xr_window(int *w, int *h) { *w = SCREEN_W; *h = SCREEN_H; }

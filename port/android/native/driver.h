@@ -40,5 +40,6 @@ VK_ALL(X)
 void driver_open(void);             /* before anything of Vulkan is called */
 const char *driver_is(void);        /* for the log, once the chip was asked for */
 void driver_shown(void);            /* a picture is on the screen */
+void driver_clean(void);            /* an orderly shutdown: even a short session has not crashed */
 void driver_tell(void);             /* the player, if the chosen driver was switched off. From the game's thread: app.c holds its lock while it gives the first window */
 #endif

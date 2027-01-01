@@ -71,13 +71,16 @@ static pthread_cond_t g_c;
 static u32 g_next, g_now;
 static int g_held, g_first, g_let, g_main_has;     /* the turn is taken; the main thread wants it; the next one goes before the main thread; it has the turn */
 /* The program's end in an app that goes on (win_stays): each of its threads ends where it next wants the turn. Its memory and what it had open go after that, in main. */
-int win_stays; volatile int win_over; static int g_threads, g_code;
+static _Thread_local Thread *me;
+int win_stays; _Atomic int win_over; static int g_threads, g_code;
 static void count(int by) { __atomic_add_fetch(&g_threads, by, __ATOMIC_SEQ_CST); }
 static void gone(void) __attribute__((noreturn));
 static void signal_stack_end(void);
 static void gone(void)
 {
     signal_stack_end();
+    if (!win_loose()) free(me);  /* helpers belong to help_join, guest pages to the whole mapping */
+    me = NULL;
     count(-1);
 #ifdef __APPLE__
     pthread_exit(NULL);
@@ -415,7 +418,6 @@ W(LocalFree, 1) { heap_put(a[0]); return 0; }
 
 /* ---------------------------------------------------------------- threads */
 struct Thread { Cpu cpu, *now; u32 teb, id, start, arg, handle, slots[128], fls[128]; int main, loose; pthread_t p; };
-static _Thread_local Thread *me;
 static int win_main(void) { return me && me->main; }
 static int win_loose(void) { return me && me->loose; }
 Cpu *win_cpu(void) { return me ? me->now : NULL; }
@@ -679,7 +681,9 @@ static u32 thread_start(u32 stack, u32 f, u32 arg, u32 id)
     pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, STACK); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     const u32 h = t->handle;
     count(1);
-    if (pthread_create(&t->p, &at, thread_main, t)) { count(-1); win_close(h); win_close(h); thread_free(t); return win_error(8); }
+    const int err = pthread_create(&t->p, &at, thread_main, t);
+    pthread_attr_destroy(&at);
+    if (err) { count(-1); win_close(h); win_close(h); thread_free(t); return win_error(8); }
     return h;
 }
 u32 win_start(u32 f, u32 arg) { return thread_start(0, f, arg, 0); }
@@ -986,7 +990,9 @@ static void *run(void *p)
     g_peb = win_alloc(0, 0x10000, 0x3000, 4); S32(g_peb + 8, x86_base); S32(g_peb + 0x10, g_peb + 0x1000); S32(g_peb + 0x64, 1); S32(g_peb + 0xA4, 10);
     if (g_tls) S32(L32(g_tls + 8), 0);
     win_imports(x86_base);
-    me = thread_new(stack > 0x800000u ? stack : 0x800000u); me->main = 1; me->handle = object(H_THREAD); ++OB(me->handle)->refs;
+    me = thread_new(stack > 0x800000u ? stack : 0x800000u);
+    if (!me) done(1);
+    me->main = 1; me->handle = object(H_THREAD); ++OB(me->handle)->refs;
     x86_guard(x86_base);
 #ifdef NET_TEST                              /* X=-DNET_TEST build-lib.sh DIR; then as always: win_net.c checks itself and stops */
     watch_test(me->now); page_test(me->now); call_test();
@@ -1085,6 +1091,7 @@ void HOOK_bright_rows(Cpu *c)
 #endif
 
 static int start(char **argv, int argc);
+static int session(char **argv, int argc);
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage: %s TRANSLATED-DIR GAME-DIR [ARGUMENTS]\n", argv[0]); return 2; }
@@ -1097,7 +1104,19 @@ int main(int argc, char **argv)
     if (x86_map()) { perror("the program's 4 GB"); return 1; }
     return start(argv, argc);
 }
-static __attribute__((noinline)) int start(char **argv, int argc)        /* on its own: where X86_AT is found out while running, nothing may read it before x86_map */
+static __attribute__((noinline)) int start(char **argv, int argc)
+{
+    const int result = session(argv, argc);
+    if (win_stays >= 0) {
+        pthread_cond_destroy(&g_c);
+#ifdef PLAIN
+        pthread_cond_destroy(&g_change_c);
+#endif
+        munmap(AT(0), 1ull << 32);
+    }
+    return result;
+}
+static __attribute__((noinline)) int session(char **argv, int argc)        /* on its own: where X86_AT is found out while running, nothing may read it before x86_map */
 {
     char p[8192]; snprintf(p, sizeof p, "%s/names.txt", argv[1]); x86_names(p);
     snprintf(p, sizeof p, "%s/image.bin", argv[1]);
@@ -1143,15 +1162,23 @@ static __attribute__((noinline)) int start(char **argv, int argc)        /* on i
     sigaction(SIGSEGV, &sa, &g_before[0]); sigaction(SIGBUS, &sa, &g_before[1]); signal(SIGPIPE, SIG_IGN);
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, MAIN_STACK);
     count(1);
-    if (pthread_create(&t, &at, run, NULL)) { count(-1); perror("thread"); return 1; }
-    pthread_join(t, NULL);
+    const int err = pthread_create(&t, &at, run, NULL);
+    pthread_attr_destroy(&at);
+    if (err) { count(-1); fprintf(stderr, "thread: %s\n", strerror(err)); g_code = 1; }
+    else pthread_join(t, NULL);
     /* only with win_stays: a program that ends otherwise takes the process with it */
     int left = 0; for (int k = 0; (left = __atomic_load_n(&g_threads, __ATOMIC_SEQ_CST)) > 0 && k < 500; ++k) nanosleep(&(struct timespec){0, 10000000}, NULL);
+    if (left) {
+        fprintf(stderr, "[win] %d threads still active, restart the app\n", left);
+        win_stays = -1;  /* the host must not restore the snapshot over these workers */
+        return 1;
+    }
+    help_join();
     if (win_end) win_end();
+    else host_audio_stop();
     win_files_close(); win_net_close(1);
     sigaction(SIGSEGV, &g_before[0], NULL); sigaction(SIGBUS, &g_before[1], NULL);
-    if (!left) for (u32 k = 1; k < 1024; ++k) if (g_fiber[k]) { if (g_fiber[k]->stack) munmap(g_fiber[k]->stack, FIBER_STACK); free(g_fiber[k]); }
-    if (left) fprintf(stderr, "[win] %d threads did not come home: their memory stays\n", left); else { help_join(); munmap(AT(0), 1ull << 32); }
+    for (u32 k = 1; k < 1024; ++k) if (g_fiber[k]) { if (g_fiber[k]->stack) munmap(g_fiber[k]->stack, FIBER_STACK); free(g_fiber[k]); }
     fflush(NULL);
     return g_code;
 }

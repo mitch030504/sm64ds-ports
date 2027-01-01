@@ -7,10 +7,12 @@ here=$(cd "$(dirname "$0")" && pwd); port=${here%/ios/*}; mkdir -p "$2"; cd "$2"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 case $1 in
 il)
+    rm -rf o  # local AOT objects belong to the previous managed inputs
     t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; mkdir -p pkg net/{bcl,l,w} lib cross "$t/av"
     while read -r sum name v; do                                    # PACKAGE.VERSION.nupkg as $t/PACKAGE
-        [ -e "pkg/$name" ] || { curl -fsSL --retry 3 -m 300 -o "pkg/part" "https://api.nuget.org/v3-flatcontainer/$name/$v/$name.$v.nupkg"; echo "$sum  pkg/part" | shasum -a 256 -c - > /dev/null || { echo "$name $v: $(shasum -a 256 pkg/part)"; exit 1; }; mv pkg/part "pkg/$name"; }
-        mkdir -p "$t/$name"; unzip -qo "pkg/$name" -d "$t/$name"
+        p=pkg/$name.$v.nupkg
+        if ! echo "$sum  $p" | shasum -a 256 -c - > /dev/null 2>&1; then rm -f "$p" "$p.part"; curl -fsSL --retry 3 -m 300 -o "$p.part" "https://api.nuget.org/v3-flatcontainer/$name/$v/$name.$v.nupkg"; echo "$sum  $p.part" | shasum -a 256 -c - > /dev/null || { echo "$name $v: $(shasum -a 256 "$p.part")"; exit 1; }; mv "$p.part" "$p"; fi
+        mkdir -p "$t/$name"; unzip -qo "$p" -d "$t/$name"
     done < "$here/packages.txt"
     cp "$t"/avalonia*/lib/net10.0/*.dll "$t/av/"; cp "$t"/skiasharp/lib/net10.0/SkiaSharp.dll "$t"/harfbuzzsharp/lib/net8.0/HarfBuzzSharp.dll "$t"/microcom.runtime/lib/net8.0/MicroCom.Runtime.dll "$t/av/"
     ours() { (cd "$t/$1"; AVALONIA=$t/av AVALONIA_VERSION=$A nice dotnet build -nodeReuse:false -p:UseSharedCompilation=false -c Release -v q "${@:3}" -o out "$2.csproj" > log 2>&1 || { grep -E "error" log | sort -u; exit 1; }); }
@@ -27,7 +29,7 @@ for n in "Microsoft.Win32.SystemEvents System.Drawing.Common System.Private.Wind
 P
     cp "$r"/native/libSystem.*.dylib lib/; cp "$r"/native/libmonosgen-2.0.a "$r"/native/libmono-component-{marshal-ilgen,debugger-stub,diagnostics_tracing-stub,hot_reload-stub}-static.a cross/
     for n in SkiaSharp HarfBuzzSharp; do cp "$t/$(tr A-Z a-z <<< $n).nativeassets.ios/runtimes/ios/native/lib$n.framework/lib$n" "lib/lib$n.dylib"; done
-    python3 "$here/aot.py" "$t/microsoft.netcore.app.runtime.aot.osx-arm64.cross.ios-arm64/tools/mono-aot-cross" lib/libaot.dylib; mv lib/libaot.dylib.main net/aot.main; cp "$t/microsoft.netcore.app.runtime.aot.osx-x64.cross.ios-arm64/tools/mono-aot-cross" cross/
+    python3 "$here/aot.py" "$t/microsoft.netcore.app.runtime.aot.osx-arm64.cross.ios-arm64/tools/mono-aot-cross" lib/libaot.dylib; mv lib/libaot.dylib.main net/aot.main; for arch in arm64 x64; do cp "$t/microsoft.netcore.app.runtime.aot.osx-$arch.cross.ios-arm64/tools/mono-aot-cross" "cross/mono-$arch"; done
     cp "$r/../../LICENSE.TXT" net/NET-LICENSE.txt; cp "$r/../../THIRD-PARTY-NOTICES.TXT" net/NET-THIRD-PARTY.txt; for n in skiasharp harfbuzzsharp; do cp "$t/$n/LICENSE.txt" "net/$n-LICENSE.txt"; done
     # what the launcher uses all the time; the rest of .NET is interpreted
     printf '%s\n' bcl/System.{Private.CoreLib,Private.Uri,Runtime,Collections,Collections.Concurrent,Collections.Immutable,Collections.Specialized,ComponentModel,ComponentModel.Primitives,ComponentModel.TypeConverter,Console,Diagnostics.Process,IO.MemoryMappedFiles,Linq,Memory,Net.Http,Net.Primitives,Net.Security,Net.Sockets,ObjectModel,Runtime.InteropServices,Security.Cryptography,Text.Encodings.Web,Text.Json,Threading} \
@@ -36,8 +38,10 @@ P
 native)
     mkdir -p o; [ -s cross/list ] || { echo "cross/list is empty"; exit 1; }
     sed 's#.*/##' cross/list > o/names; cmp -s o/names net/names || { echo "net/names does not match cross/list"; exit 1; }
-    chmod +x cross/mono-aot-cross
-    one() { n=${1#*/}; [ -s "o/$n.o" ] || { MONO_PATH=net/bcl:net/l:net/w cross/mono-aot-cross "--aot=asmonly,full,interp,static,nodebug,outfile=o/$n.s" "net/$1.dll" && xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -c "o/$n.s" -o "o/$n.part" && mv "o/$n.part" "o/$n.o" && rm "o/$n.s"; } > "o/$n.log" 2>&1 || { tail -5 "o/$n.log"; exit 255; }; }
+    export compiler=cross/mono-x64
+    if [ "$(uname -m)" = arm64 ]; then compiler=cross/mono-arm64; fi
+    chmod +x "$compiler"
+    one() { n=${1#*/}; [ -s "o/$n.o" ] || { MONO_PATH=net/bcl:net/l:net/w "$compiler" "--aot=asmonly,full,interp,static,nodebug,outfile=o/$n.s" "net/$1.dll" && xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -c "o/$n.s" -o "o/$n.part" && mv "o/$n.part" "o/$n.o" && rm "o/$n.s"; } > "o/$n.log" 2>&1 || { tail -5 "o/$n.log"; exit 255; }; }
     export -f one; xargs -P "$(sysctl -n hw.ncpu)" -I{} bash -c 'one {}' < cross/list
     link() { xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -dynamiclib -nostdlib++ -Wl,-undefined,dynamic_lookup -Wl,-x -install_name "@rpath/$1" -o "lib/$1" "${@:2}"; }
     objs=(); while read -r x; do n=${x#*/}; [ -s "o/$n.o" ] || { echo "$n.o is not there"; exit 1; }; objs+=("o/$n.o"); done < cross/list

@@ -67,6 +67,9 @@ jobs:
         run: |
           python3 port/x86/ci/translation.py
           python3 port/x86/ci/setup_test.py
+          python3 port/x86/ci/build_ids.py
+          python3 port/x86/ci/saves_test.py
+          python3 port/x86/ci/fetch_test.py
           bash port/x86/ci/packaging.sh
       - name: Benchmark decisions and settings preservation
         run: python3 port/x86/ci/benchmark.py

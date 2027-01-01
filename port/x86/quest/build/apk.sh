@@ -1,11 +1,7 @@
 #!/bin/bash
 # quest/apk.sh: the app for the Quest (repo/port/x86/quest) packed and signed: quest/sm64dsvr.apk. The translated game is not in it; what makes it on the headset is (dev.sh). Khronos' loader comes from Maven, once, as quest/loader; signed with a key for tests, made here. For a release: VERSION=0.3.0 KEY=FILE.jks (its password in FILE.jks.pass, alias release); everybody's next version needs the same key.
-set -e; cd "$(dirname "$0")"; if [ ! -e assets/dev.tgz ]; then ./dev.sh > /dev/null; set -- --built; fi; NDK=${NDK:-$HOME/Android/Sdk/ndk/27.2.12479018}; SDK=${SDK:-$HOME/Android/Sdk}; B=$SDK/build-tools/36.1.0; q=${PORT:-../repo/port}/x86/quest; rm -rf pack; [ -s assets/LICENSES.txt ] || ./licences.sh > /dev/null; mkdir -p pack/lib/arm64-v8a
-if [ "${1:-}" = --built ]; then cp app/lib{main,panel}.so pack/lib/arm64-v8a/
-else
-    ./native.sh pack/lib/arm64-v8a dev > /dev/null
-    ./dev.sh --pack > /dev/null
-fi
+set -e; cd "$(dirname "$0")"; if [ "${1:-}" != --built ] || [ ! -e assets/dev.tgz ]; then ./dev.sh > /dev/null; fi; NDK=${NDK:-$HOME/Android/Sdk/ndk/27.2.12479018}; SDK=${SDK:-$HOME/Android/Sdk}; B=$SDK/build-tools/36.1.0; q=${PORT:-../repo/port}/x86/quest; rm -rf pack; [ -s assets/LICENSES.txt ] || ./licences.sh > /dev/null; mkdir -p pack/lib/arm64-v8a
+cp app/lib{main,panel}.so pack/lib/arm64-v8a/
 mkdir -p pack/java; javac -nowarn -source 11 -target 11 -cp "$SDK/platforms/android-36/android.jar" -d pack/java $q/java/Game.java $q/../../android/java/io/github/mitch030504/sm64ds/Install.java 2> pack/javac.log || { cat pack/javac.log; exit 1; }; "$B/d8" --release --min-api 29 --lib "$SDK/platforms/android-36/android.jar" --output pack $(find pack/java -name '*.class')
 cp loader/jni/arm64-v8a/libopenxr_loader.so pack/lib/arm64-v8a/
 printf %s "${VERSION:-0.0.1}" > assets/version

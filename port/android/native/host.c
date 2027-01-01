@@ -29,9 +29,8 @@ w2c_sm64 g_inst = {{(uint8_t *)X86_AT, 1ull << 32}};
 int g_trace;
 
 /* ---------------------------------------------------------------- what the shared files ask for (host.h) */
-static void sound_stop(void);
 void host_log(const char *f, ...) { va_list v; va_start(v, f); vfprintf(stderr, f, v); va_end(v); }
-void host_exit(int code) { sound_stop(); pic_stop(); fflush(NULL); _exit(code); }
+void host_exit(int code) { host_audio_stop(); pic_stop(); fflush(NULL); _exit(code); }
 void host_fatal(const char *f, ...) { va_list v; va_start(v, f); fprintf(stderr, "\n[host] fatal: "); vfprintf(stderr, f, v); fputc('\n', stderr); va_end(v); fflush(NULL); _exit(71); }
 uint64_t host_clock_ns(int real) { struct timespec t; clock_gettime(real ? CLOCK_REALTIME : CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
 void host_sleep_ns(uint64_t ns) { struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)}; while (nanosleep(&t, &t) && errno == EINTR) { } }
@@ -166,7 +165,7 @@ void host_away(int on)
     }
     pthread_mutex_unlock(&g_lock);
 #ifdef __ANDROID__
-    if (on) gx_vk_keep();
+    if (on) gx_vk_keep(0);
 #endif
 }
 void host_quit(void) { host_post(0x10, 0, 0); }
@@ -238,7 +237,8 @@ int host_vk_by_name(const char *n)
 void (*host_leave)(void);
 static void ends(void)
 {
-    sound_stop(); pic_stop(); if (win_over) pic_close();
+    host_audio_stop(); pic_stop(); if (win_over) pic_close();
+    driver_clean();
 #ifdef HOST_WINDOW
     window_close();
 #endif
@@ -378,29 +378,42 @@ static void out_close(void) { SDL_CloseAudioDevice(g_dev); g_dev = 0; }
 static void hush(int on) { if (g_dev) SDL_PauseAudioDevice(g_dev, on); }
 static struct { u32 h; u64 end; } g_wave[64]; static u32 g_wave_in, g_wave_out; static u64 g_wave_sent; static int g_wave_open;
 static pthread_mutex_t g_wave_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wave_cond = PTHREAD_COND_INITIALIZER;
+static pthread_t g_wave_thread; static int g_wave_started, g_wave_stop;
 static void wave_back(u32 h) { S32(h + 16, (L32(h + 16) & ~0x10u) | 1); }              /* dwFlags: WHDR_INQUEUE off, WHDR_DONE on */
 static void *wave_main(void *x)                                                        /* the program looks at the flag without asking anybody */
 {
-    for (; !win_over; host_sleep_ns(2000000)) {
-        pthread_mutex_lock(&g_wave_lock);
-        const u64 at = g_wave_open ? out_played() : 0;
-        while (g_wave_open && g_wave_in != g_wave_out && g_wave[g_wave_out & 63].end <= at) wave_back(g_wave[g_wave_out++ & 63].h);
-        pthread_mutex_unlock(&g_wave_lock);
+    pthread_mutex_lock(&g_wave_lock);
+    for (;;) {
+        while (!g_wave_stop && (!g_wave_open || g_wave_in == g_wave_out)) pthread_cond_wait(&g_wave_cond, &g_wave_lock);
+        if (g_wave_stop) break;
+        const u64 at = out_played();
+        while (g_wave_in != g_wave_out && g_wave[g_wave_out & 63].end <= at) wave_back(g_wave[g_wave_out++ & 63].h);
+        if (g_wave_in != g_wave_out) {
+            const u64 ns = host_clock_ns(1) + 2000000;
+            const struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
+            pthread_cond_timedwait(&g_wave_cond, &g_wave_lock, &t);
+        }
     }
+    pthread_mutex_unlock(&g_wave_lock);
     return x;
 }
 W(waveOutGetNumDevs, 0) { return host_on(); }
 W(waveOutOpen, 6)
 {
-    static pthread_t t;
     if (!host_on()) return 2;
     if (L16(a[2]) != 1 || L16(a[2] + 14) != 16) return 32;
     if (a[5] & 1) return 0;
     if (g_wave_open) return 4;
     if (a[5] >> 16 & 7) fprintf(stderr, "[win] waveOutOpen wants to be called back (%x): not done\n", a[5]);
     if (!out_open(L32(a[2] + 4), L16(a[2] + 2))) return 6;
-    pthread_mutex_lock(&g_wave_lock); g_wave_in = g_wave_out = 0; g_wave_sent = 0; g_wave_open = 1; pthread_mutex_unlock(&g_wave_lock);
-    if (!t) pthread_create(&t, NULL, wave_main, NULL);
+    pthread_mutex_lock(&g_wave_lock);
+    g_wave_in = g_wave_out = 0; g_wave_sent = 0; g_wave_stop = 0; g_wave_open = 1;
+    if (!g_wave_started) {
+        if (pthread_create(&g_wave_thread, NULL, wave_main, NULL)) { g_wave_open = 0; out_close(); pthread_mutex_unlock(&g_wave_lock); return 6; }
+        g_wave_started = 1;
+    }
+    pthread_mutex_unlock(&g_wave_lock);
     if (a[0]) S32(a[0], 0x90001);
     return 0;
 }
@@ -408,20 +421,29 @@ W(waveOutPrepareHeader, 3) { S32(a[1] + 16, L32(a[1] + 16) | 2); return 0; }
 W(waveOutUnprepareHeader, 3) { if (L32(a[1] + 16) & 0x10) return 33; S32(a[1] + 16, L32(a[1] + 16) & ~2u); return 0; }
 W(waveOutWrite, 3)
 {
-    if (!g_wave_open) return 5;
     pthread_mutex_lock(&g_wave_lock);
+    if (!g_wave_open) { pthread_mutex_unlock(&g_wave_lock); return 5; }
     const int room = g_wave_in - g_wave_out < 64;
     if (room) {
         const u32 h = a[1], n = L32(h + 4);
         S32(h + 16, (L32(h + 16) & ~1u) | 0x10);
         out_write(AT(L32(h)), n);
         g_wave_sent += n; g_wave[g_wave_in & 63].h = h; g_wave[g_wave_in++ & 63].end = g_wave_sent;
+        pthread_cond_signal(&g_wave_cond);
     }
     pthread_mutex_unlock(&g_wave_lock);
     return room ? 0 : 7;
 }
-W(waveOutReset, 1) { pthread_mutex_lock(&g_wave_lock); while (g_wave_in != g_wave_out) wave_back(g_wave[g_wave_out++ & 63].h); pthread_mutex_unlock(&g_wave_lock); return 0; }
-W(waveOutClose, 1) { if (g_wave_in != g_wave_out) return 33; pthread_mutex_lock(&g_wave_lock); if (g_wave_open) out_close(); g_wave_open = 0; pthread_mutex_unlock(&g_wave_lock); return 0; }
+W(waveOutReset, 1) { pthread_mutex_lock(&g_wave_lock); while (g_wave_in != g_wave_out) wave_back(g_wave[g_wave_out++ & 63].h); pthread_cond_broadcast(&g_wave_cond); pthread_mutex_unlock(&g_wave_lock); return 0; }
+W(waveOutClose, 1)
+{
+    pthread_mutex_lock(&g_wave_lock);
+    if (g_wave_in != g_wave_out) { pthread_mutex_unlock(&g_wave_lock); return 33; }
+    if (g_wave_open) out_close();
+    g_wave_open = 0; pthread_cond_broadcast(&g_wave_cond);
+    pthread_mutex_unlock(&g_wave_lock);
+    return 0;
+}
 
 /* ---------------------------------------------------------------- winmm: the microphone, for voice chat. Open only while the program has it open. */
 static SDL_AudioDeviceID g_mic; static u32 g_mic_q[64], g_mic_in, g_mic_out; static int g_mic_on;
@@ -487,10 +509,17 @@ W(waveInReset, 1) { return mic_run(0, 1); }
 W(waveInClose, 1) { if (!g_mic) return 5; if (g_mic_in != g_mic_out) return 33; win_leave(); SDL_CloseAudioDevice(g_mic); win_enter(); g_mic = 0; return 0; }
 
 
-static void sound_stop(void)
+void host_audio_stop(void)
 {
-    pthread_mutex_lock(&g_wave_lock); if (g_dev) out_close(); g_wave_open = 0; pthread_mutex_unlock(&g_wave_lock);
-    if (win_over && g_mic) { SDL_CloseAudioDevice(g_mic); g_mic = 0; }
+    pthread_mutex_lock(&g_wave_lock);
+    g_wave_stop = 1;
+    if (g_dev) out_close();
+    g_wave_open = 0; pthread_cond_broadcast(&g_wave_cond);
+    const pthread_t t = g_wave_thread; const int join = g_wave_started; g_wave_started = 0;
+    pthread_mutex_unlock(&g_wave_lock);
+    if (join) pthread_join(t, NULL);
+    if (g_mic) { SDL_CloseAudioDevice(g_mic); g_mic = 0; }
+    pthread_mutex_lock(&g_wave_lock); g_wave_stop = 0; pthread_mutex_unlock(&g_wave_lock);
 }
 
 /* ---------------------------------------------------------------- dwmapi: when the screen takes a picture */

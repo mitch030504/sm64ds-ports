@@ -7,7 +7,7 @@ on:
   push:
     branches: [main, ios]
     tags: ['v*']
-    paths: ['port/ios/**', 'port/android/native/**', '.github/workflows/ios.yml', '.github/check-tag.sh']
+    paths: ['port/ios/**', 'port/android/native/**', 'port/x86/cpu.h', 'port/x86/host/**', 'port/x86/launcher/version', '.github/workflows/ios.yml', '.github/check-tag.sh']
   workflow_dispatch:
 
 permissions:

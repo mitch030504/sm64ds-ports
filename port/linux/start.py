@@ -15,11 +15,20 @@ if certs: os.environ.setdefault("SSL_CERT_FILE", certs)
 class Failed(Exception): pass
 
 
-def stamp(*files): return " ".join("%d %d" % (os.stat(f).st_size, os.stat(f).st_mtime_ns) for f in files)
+def stamp(*files): return " ".join("%d %d %d" % (s.st_size, s.st_mtime_ns, s.st_ctime_ns) for s in map(os.stat, files))
 def read(p):
     try:
         with open(p) as f: return f.read()
     except OSError: return None
+
+
+def lock():
+    import fcntl
+    f = open(root + "/.setup.lock", "a")
+    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close(); raise Failed("Another game or setup is already running. Wait for it to finish.")
+    return f
 
 
 class Setup:
@@ -29,15 +38,13 @@ class Setup:
         self.closed = False
 
     def run(self, job, rom):
-        import fcntl
-        with open(root + "/.setup.lock", "a") as f:
-            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError: raise Failed("Another setup is already running. Wait for it to finish.")
+        with lock():
             try: return job(self, rom)
             finally:
-                if self.child and self.child.poll() is None:
+                if self.child and (not self.child.stdout.closed or self.child.poll() is None):
                     self.cancel()
-                    self.child.wait(timeout=2)
+                    self.child.stdout.close()
+                    self.child.wait()
 
     def start(self, command, env):
         with self.lock:
@@ -51,7 +58,8 @@ class Setup:
         with self.lock:
             self.closed = True
             p = self.child
-            if p is None or p.poll() is not None: return
+            # Descendants may still hold the pipe after the leader exits.
+            if p is None or (p.stdout.closed and p.poll() is not None): return
             try:
                 os.killpg(p.pid, signal.SIGTERM)
                 time.sleep(.2)
@@ -69,14 +77,20 @@ class Setup:
             if len(w) == 6 and w[0] == "profile": self.say("Testing compiler " + w[1], int(w[3]), int(w[5]))
             elif len(w) >= 4 and w[0] == "at" and w[2] == "of": self.say(what, int(w[1]), int(w[3]))
             else: last = (last + [l])[-40:]
-        if p.wait() and not (name == "fetch" and p.returncode == 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
+        p.stdout.close()
+        p.wait()
+        with self.lock:
+            if self.closed: raise Failed("Setup cancelled")
+        if p.returncode and not (name == "fetch" and p.returncode == 3): raise Failed(what + " did not work.\n\n" + "".join(last)[-1500:])
         return p.returncode
 
 
 def fit(setup):
     """Tango's launcher, made ready for Linux: as android/tools/fit.py, but with its own window, and the drawing libraries it was built with"""
     made = read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe")
-    if read(launcher + "/made") == made: return
+    previous = launcher + ".previous"
+    if not os.path.exists(launcher) and os.path.isdir(previous): os.replace(previous, launcher)
+    if read(launcher + "/made") == made and os.path.isfile(launcher + "/SM64DSLauncher.Ava.dll"): return
     new = launcher + ".new"; shutil.rmtree(new, ignore_errors=True)
     setup.tool("Preparing the launcher", dev + "/src/port/x86/launcher/unpack", kit + "/SM64DSLauncher.exe", new, cache)
     for f in os.listdir(dev + "/launcher"): shutil.copy(dev + "/launcher/" + f, new)
@@ -84,7 +98,13 @@ def fit(setup):
     output = r.communicate()[0]
     if r.returncode: raise Failed("This version of Tango's launcher is not known yet.\n\n" + output[-1500:])
     with open(new + "/made", "w") as f: f.write(made)
-    shutil.rmtree(launcher, ignore_errors=True); os.rename(new, launcher)
+    if os.path.isdir(previous): shutil.rmtree(previous)
+    if os.path.isdir(launcher): os.replace(launcher, previous)
+    try: os.replace(new, launcher)
+    except OSError:
+        if os.path.isdir(previous): os.replace(previous, launcher)
+        raise
+    shutil.rmtree(previous, ignore_errors=True)
 
 
 def settings():
@@ -96,8 +116,10 @@ def settings():
     if old.get("GameExeRelativePath") != "sm64ds":
         with open(p + ".part", "w") as f: json.dump({**old, "GameExeRelativePath": "sm64ds"}, f, indent=2)
         os.replace(p + ".part", p)
-    with open(kit + "/sm64ds.part", "w") as f: f.write('#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" play "$@"\n')
-    os.chmod(kit + "/sm64ds.part", 0o755); os.replace(kit + "/sm64ds.part", kit + "/sm64ds")
+    shim = '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" play "$@"\n'
+    if read(kit + "/sm64ds") != shim or not os.access(kit + "/sm64ds", os.X_OK):
+        with open(kit + "/sm64ds.part", "w") as f: f.write(shim)
+        os.chmod(kit + "/sm64ds.part", 0o755); os.replace(kit + "/sm64ds.part", kit + "/sm64ds")
 
 
 def prepare(setup, rom=None):
@@ -134,8 +156,14 @@ def has_rom():
 
 def ready():
     """nothing to do, as nearly always"""
-    try: return has_rom() and read(launcher + "/made") == read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe") and \
-            os.path.isfile(game + "/walk_window") and not os.path.exists(game + "/benchmark-both") and read(game + "/made") == read(dev + "/base.id").strip() + " " + stamp(kit + "/walk_window.exe", kit + "/walk_window.symtab") + "\n" + read(dev + "/game.id").strip()
+    if not has_rom() or not os.path.isfile(launcher + "/SM64DSLauncher.Ava.dll"): return False
+    if not all(os.path.isfile(game + "/" + f) for f in ("walk_window", "image.bin", "hooks.h", "funcs.h")): return False
+    if os.path.exists(game + "/benchmark-both") or read(game + "/mod.id") != read(dev + "/mod.id"): return False
+    try:
+        fitted = read(dev + "/id") + " " + stamp(kit + "/SM64DSLauncher.exe")
+        inputs = stamp(kit + "/walk_window.exe", kit + "/walk_window.symtab")
+        translated = read(dev + "/base.id").strip() + " " + inputs + "\n" + read(dev + "/game.id").strip()
+        return read(launcher + "/made") == fitted and read(game + "/made") == translated
     except OSError: return False
 
 
@@ -233,18 +261,43 @@ def shortcuts():
 
 
 def play():
-    env = {k: v for k, v in os.environ.items() if not k.startswith("DOTNET_") and k != "SM64DS_KIT"}
-    env.update(SM64DS_DEV=dev, LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
-    if certs: env.setdefault("CURL_CA_BUNDLE", certs)
-    log = os.open(root + "/last-game.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(log, 2)
-    if len(sys.argv) == 2 and not os.getenv("SM64DS_LEVEL"):
-        sys.path.insert(0, dev + "/src/port/x86")
-        try:
-            import benchmark
-            os.environ["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH"]
-            benchmark.launch("linux", kit, game, game + "/walk_window")
-        except Exception as e: print("Benchmark unavailable:", e, file=sys.stderr)
-    os.chdir(kit); os.execve(game + "/walk_window", [game + "/walk_window", game, kit], env)
+    try: held = lock()
+    except Failed as e: sys.exit(str(e))
+    with held:
+        sys.path.insert(0, dev + "/src/port/linux"); sys.dont_write_bytecode = True
+        import saves
+        try: saves.recover(kit)
+        except (saves.Bad, OSError) as e: sys.exit(str(e))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("DOTNET_") and k != "SM64DS_KIT"}
+        env.update(SM64DS_DEV=dev, LD_LIBRARY_PATH=dev + "/lib", X86_MOD_SH=dev + "/bin/mod", ZIG_GLOBAL_CACHE_DIR=cache + "/zig", ZIG_LOCAL_CACHE_DIR=cache + "/zig")
+        if certs: env.setdefault("CURL_CA_BUNDLE", certs)
+        log = os.open(root + "/last-game.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(log, 2)
+        if len(sys.argv) == 2 and not os.getenv("SM64DS_LEVEL"):
+            sys.path.insert(0, dev + "/src/port/x86")
+            try:
+                import benchmark
+                os.environ["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH"]
+                benchmark.launch("linux", kit, game, game + "/walk_window")
+            except Exception as e: print("Benchmark unavailable:", e, file=sys.stderr)
+        os.chdir(kit); os.set_inheritable(held.fileno(), True); env["SM64DS_LOCK_FD"] = str(held.fileno())
+        os.execve(game + "/walk_window", [game + "/walk_window", game, kit], env)
+
+
+def run_launcher(args, env):
+    import signal
+    p = subprocess.Popen([dev + "/dotnet/dotnet", launcher + "/SM64DSLauncher.Ava.dll", *args], env=env, start_new_session=True)
+    caught = []
+    def forward(sig, frame):
+        caught.append(sig)
+        try: os.killpg(p.pid, sig)
+        except ProcessLookupError: pass
+    old = {}
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): old[sig] = signal.signal(sig, forward)
+    try: rc = p.wait()
+    finally:
+        for sig, handler in old.items(): signal.signal(sig, handler)
+    if caught: os.kill(os.getpid(), caught[-1])                            # leave with the same status as a directly terminated launcher
+    return rc
 
 
 def main(args):
@@ -275,9 +328,11 @@ def main(args):
     if os.path.exists(again): os.remove(again)
     while True:
         if not ready() and not window(): return 1
-        settings()
+        try:
+            with lock(): settings()
+        except Failed as e: sys.exit(str(e))
         was = stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe")
-        rc = subprocess.run([dev + "/dotnet/dotnet", launcher + "/SM64DSLauncher.Ava.dll", *args], env=env).returncode
+        rc = run_launcher(args, env)
         if me and os.path.exists(again): os.execv(me, [me, *args])
         if was == stamp(kit + "/SM64DSLauncher.exe", kit + "/walk_window.exe"): return rc      # updated: the same again with the new version
 

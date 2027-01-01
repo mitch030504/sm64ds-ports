@@ -3,7 +3,8 @@
 set -e; . "$(dirname "$0")/env.sh"; d=$A/dev
 if [ "${1:-}" = --pack ]; then bash "$PORT/x86/pack-dev.sh" android "$d" "$A/assets"; exit; fi
 rm -rf "$d"; mkdir -p $d/{inc,lib,spv,launcher,ssl,src/port/{x86/host,x86/launcher,android/native/sdl,android/tools,third_party}}
-[ -d $A/tools/usr ] || "$PORT/android/build/tools.sh"; [ -d $A/net/out/lib ] || "$PORT/android/build/net.sh"
+[ -f $A/tools/complete ] && [ -x $A/tools/usr/bin/clang ] && [ -x $A/tools/usr/bin/ld.lld ] && [ -x $A/tools/usr/bin/python3 ] || "$PORT/android/build/tools.sh"
+[ -s $A/net/out/lib/libcurl.a ] && [ -s $A/net/out/lib/libssl.a ] && [ -s $A/net/out/lib/libcrypto.a ] || "$PORT/android/build/net.sh"
 cp -r $A/tools/usr $d/; rm -r $d/usr/bin; s=$T/sysroot/usr; cp -r $s/include/. $d/inc/; rm -rf $d/inc/c++ $d/inc/{arm-linux-androideabi,i686-linux-android,riscv64-linux-android}; for x in aarch64 x86_64; do [ $x = $A ] || rm -rf $d/inc/$x-linux-android; done; cp -r $A/net/out/include/. $d/inc/
 k=$s/lib/$A-linux-android; cp $k/29/{crtbegin_so.o,crtend_so.o,lib{vulkan,android,log,aaudio,z,m,dl,c}.so} $k/lib{c++_static,c++abi}.a $A/net/out/lib/*.a $d/lib/; r=$(find $T/lib/clang -name libclang_rt.builtins-$A-android.a | head -1); cp "$r" "$(dirname "$r")/$A/libunwind.a" $d/lib/
 "$T/bin/llvm-strip" --strip-debug $d/lib/*.a $d/lib/*.o

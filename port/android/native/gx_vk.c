@@ -103,17 +103,22 @@ static float g_aniso;
 static inline float f32at(uint32_t a) { float v; memcpy(&v, mem_at(a, 4), 4); return v; }
 
 /* --------------------------------------------------------------------- small things */
-static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want)
+static uint32_t mem_type_cached(uint32_t bits, VkMemoryPropertyFlags want, int *cached)
 {
+    if (cached) *cached = 0;
     VkPhysicalDeviceMemoryProperties m;
     vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &m);
     for (uint32_t i = 0; i < m.memoryTypeCount; ++i)
-        if (bits >> i & 1 && (m.memoryTypes[i].propertyFlags & want) == want) return i;
-    if (want & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) return mem_type(bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (bits >> i & 1 && (m.memoryTypes[i].propertyFlags & want) == want) {
+            if (cached) *cached = (m.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0;
+            return i;
+        }
+    if (want & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) return mem_type_cached(bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, cached);
     /* Mali has memory that is cached or coherent, never both. To read from it has to be the cached one: without a cache the title ran at 8 pictures a second (Oppo Find X9 Pro) */
-    if (want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) return mem_type(bits, want & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ? want & ~VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : (want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (want & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) return mem_type_cached(bits, want & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ? want & ~VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : (want & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT) | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, cached);
     return 0;
 }
+static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want) { return mem_type_cached(bits, want, NULL); }
 
 /* everything large that is there, for gx_vk_close: many places keep their own */
 static struct Live { VkDeviceMemory mem; VkBuffer buf; VkImage img; VkImageView view; } *g_live; static size_t g_lives, g_live_room;
@@ -132,7 +137,7 @@ static void dead(VkDeviceMemory mem)
     pthread_mutex_unlock(&g_live_lock);
 }
 
-int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
+static int buffer_make(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u, int *cached)
 {
     VkBufferCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = u};
     VkMemoryRequirements r;
@@ -141,13 +146,14 @@ int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u)
     vkGetBufferMemoryRequirements(g_vk.dev, b->buf, &r);
     VkMemoryPropertyFlags p = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     if (u & VK_BUFFER_USAGE_TRANSFER_DST_BIT) p |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;   /* read back */
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size, .memoryTypeIndex = mem_type(r.memoryTypeBits, p)};
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size, .memoryTypeIndex = mem_type_cached(r.memoryTypeBits, p, cached)};
     VK(vkAllocateMemory(g_vk.dev, &ai, NULL, &b->mem));
     VK(vkBindBufferMemory(g_vk.dev, b->buf, b->mem, 0));
     VK(vkMapMemory(g_vk.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &b->at));
     b->size = size; live((struct Live){.mem = b->mem, .buf = b->buf});
     return 1;
 }
+int gx_buffer(GxBuffer *b, VkDeviceSize size, VkBufferUsageFlags u) { return buffer_make(b, size, u, NULL); }
 
 void gx_to_host(VkCommandBuffer cb)
 {
@@ -506,10 +512,54 @@ static VkPipeline pipe_get(int pass, int prog, int fog, int filter, int soft, co
     return p;
 }
 
+#ifdef __ANDROID__
+typedef struct { size_t size; int pipes; uint64_t ns; uint8_t data[]; } CacheData;
+static pthread_mutex_t g_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cache_idle = PTHREAD_COND_INITIALIZER;
+static CacheData *g_cache_pending;
+static int g_cache_busy, g_cache_closing, g_cache_kept;
+
+static CacheData *cache_capture(void)                              /* g_pipe_lock and g_cache_lock held */
+{
+    size_t n = 0;
+    if (!g_cache || g_npipe == g_cache_kept || vkGetPipelineCacheData(g_vk.dev, g_cache, &n, NULL) || !n) return NULL;
+    CacheData *d = malloc(sizeof *d + n);
+    if (!d) return NULL;
+    d->size = n; d->pipes = g_npipe; d->ns = g_pipe_ns;
+    if (vkGetPipelineCacheData(g_vk.dev, g_cache, &n, d->data)) { free(d); return NULL; }
+    d->size = n;
+    return d;
+}
+static void *cache_write(void *arg)
+{
+    CacheData *d = arg;
+    for (;;) {
+        char p[600], q[600];
+        FILE *f = fopen(cache_file(p, ".part"), "wb");
+        int kept = 0;
+        if (f) { const int ok = fwrite(d->data, 1, d->size, f) == d->size; if (!fclose(f) && ok && !rename(p, cache_file(q, ""))) kept = 1; }
+        if (kept) { pthread_mutex_lock(&g_cache_lock); g_cache_kept = d->pipes; pthread_mutex_unlock(&g_cache_lock); }
+        host_log("[gx] %d pipelines made in %.0f ms, %zu bytes kept\n", d->pipes, d->ns / 1e6, kept ? d->size : 0);
+        free(d);
+        pthread_mutex_lock(&g_cache_lock);
+        d = g_cache_pending;
+        g_cache_pending = NULL;
+        if (!d) { g_cache_busy = 0; pthread_cond_broadcast(&g_cache_idle); pthread_mutex_unlock(&g_cache_lock); return NULL; }
+        pthread_mutex_unlock(&g_cache_lock);
+    }
+}
+#endif
+
 /* The game has ended and its process goes on (win_stays, x86/win.c). shortcut: the small things (layouts, passes, samplers, fences) are left to the driver */
 void gx_vk_close(void)
 {
     if (!g_vk.dev) return;
+#ifdef __ANDROID__
+    pthread_mutex_lock(&g_cache_lock);
+    g_cache_closing = 1;
+    while (g_cache_busy) pthread_cond_wait(&g_cache_idle, &g_cache_lock);
+    pthread_mutex_unlock(&g_cache_lock);
+#endif
     vkDeviceWaitIdle(g_vk.dev);
     for (int i = 0; i < g_npipe; ++i) vkDestroyPipeline(g_vk.dev, g_pipe[i].p, NULL);
     for (size_t k = 0; k < g_lives; ++k) {
@@ -517,24 +567,34 @@ void gx_vk_close(void)
         vkDestroyImageView(g_vk.dev, l.view, NULL); vkDestroyImage(g_vk.dev, l.img, NULL); vkDestroyBuffer(g_vk.dev, l.buf, NULL); vkFreeMemory(g_vk.dev, l.mem, NULL);
     }
     free(g_live); g_live = NULL; g_lives = g_live_room = 0; g_npipe = 0;
-    vkDestroyPipelineCache(g_vk.dev, g_cache, NULL); vkDestroyCommandPool(g_vk.dev, g_pool, NULL);
+    vkDestroyPipelineCache(g_vk.dev, g_cache, NULL); g_cache = VK_NULL_HANDLE; vkDestroyCommandPool(g_vk.dev, g_pool, NULL);
     vkDestroyDevice(g_vk.dev, NULL); vkDestroyInstance(g_vk.inst, NULL); g_vk.dev = VK_NULL_HANDLE;
+#ifdef __ANDROID__
+    pthread_mutex_lock(&g_cache_lock); g_cache_closing = g_cache_kept = 0; pthread_mutex_unlock(&g_cache_lock);
+#endif
 }
 
 #ifdef __ANDROID__
-/* when the game goes to the background or ends: the next start need not make the pipelines anew, which holds up the picture they are first in */
-void gx_vk_keep(void)
+/* when the game goes to the background or ends: the next start need not make the pipelines anew, which holds up the picture they are first in.
+   Capture here, but let one short-lived writer do the file work; close waits for it and prevents new captures. */
+void gx_vk_keep(int finish)
 {
-    static int kept;
-    char p[600], q[600]; size_t n = 0; void *b;
+    pthread_mutex_lock(&g_cache_lock);
+    if (g_cache_closing) { pthread_mutex_unlock(&g_cache_lock); return; }
     pthread_mutex_lock(&g_pipe_lock);
-    if (g_cache && g_npipe != kept && !vkGetPipelineCacheData(g_vk.dev, g_cache, &n, NULL) && n && (b = malloc(n))) {
-        FILE *f = vkGetPipelineCacheData(g_vk.dev, g_cache, &n, b) ? NULL : fopen(cache_file(p, ".part"), "wb");
-        if (f) { const int ok = fwrite(b, 1, n, f) == n; if (!fclose(f) && ok && !rename(p, cache_file(q, ""))) kept = g_npipe; }
-        host_log("[gx] %d pipelines made in %.0f ms, %zu bytes kept\n", g_npipe, g_pipe_ns / 1e6, n);
-        free(b);
-    }
+    CacheData *d = cache_capture();
     pthread_mutex_unlock(&g_pipe_lock);
+    if (d) {
+        if (g_cache_busy) { free(g_cache_pending); g_cache_pending = d; }       /* only the newest waiting capture is needed */
+        else {
+            pthread_t writer;
+            g_cache_busy = 1;
+            if (pthread_create(&writer, NULL, cache_write, d)) { g_cache_busy = 0; free(d); host_log("[gx] no pipeline cache writer\n"); }
+            else pthread_detach(writer);
+        }
+    }
+    while (finish && g_cache_busy) pthread_cond_wait(&g_cache_idle, &g_cache_lock);
+    pthread_mutex_unlock(&g_cache_lock);
 }
 #endif
 
@@ -623,12 +683,12 @@ static void up_tidy(void)
 {
     for (size_t i = 0; i < sizeof g_up / sizeof *g_up; ++i) if (g_up[i].sent && vkGetFenceStatus(g_vk.dev, g_up[i].fence) == VK_SUCCESS) up_done(&g_up[i]);
 }
-static GxBuffer *up_from(Up *u, VkDeviceSize size)
+static GxBuffer *up_from(Up *u, VkDeviceSize size, int *cached)
 {
     if (u->n == u->room) { u->room = u->room ? 2 * u->room : 32; u->from = realloc(u->from, u->room * sizeof *u->from); if (!u->from) host_fatal("out of memory"); }
     GxBuffer *b = &u->from[u->n++];
     *b = (GxBuffer){0};
-    gx_buffer(b, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    buffer_make(b, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, cached);
     return b;
 }
 
@@ -640,12 +700,26 @@ static Tex *tex_make(uint32_t id, const uint32_t *px, uint32_t w, uint32_t h)
     t->id = id; t->w = w; t->h = h; t->refs = 1;
     Up *u = t->up = up_begin();
     const VkCommandBuffer cb = u->cb;
-    const GxBuffer up = *up_from(u, 4ull * w * h);
-    uint32_t *mine = malloc(4ull * w * h);
-    memcpy(mine, px, 4ull * w * h);
-    bleed(mine, w, h);
-    memcpy(up.at, mine, 4ull * w * h);
-    free(mine);
+    const size_t bytes = 4ull * w * h;
+    int cached;
+    const GxBuffer up = *up_from(u, bytes, &cached);
+    /* Cached staging can be repaired in place; never read back write-combined memory. Opaque textures need no repair. */
+    if (cached) {
+        memcpy(up.at, px, bytes);
+        bleed(up.at, w, h);
+    } else {
+        uint8_t clear = 0;
+        for (size_t i = 0; i < (size_t)w * h; ++i) clear |= px[i] >> 24 == 0;
+        if (!clear) memcpy(up.at, px, bytes);
+        else {
+            uint32_t *mine = malloc(bytes);
+            if (!mine) host_fatal("out of memory");
+            memcpy(mine, px, bytes);
+            bleed(mine, w, h);
+            memcpy(up.at, mine, bytes);
+            free(mine);
+        }
+    }
     gx_image(&t->img, w, h, mips, VK_FORMAT_B8G8R8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     barrier_mips(cb, t->img.img, VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

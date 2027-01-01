@@ -165,7 +165,9 @@ so poll luck cannot be what wins it), a fresh arrival will not barge a free lock
 past an older live ticket, a stale ticket does not block a younger live waiter,
 a timed-out waiter removes its ticket, and the no-ticket path is untouched.
 port/tools/test_build_lock.py is the same coverage as unit tests (pytest, or
-standalone where pytest is absent).
+standalone where pytest is absent). The built-in selftest also SIGTERMs a
+wrapper whose grandchild is still writing, then reuses the lock only after that
+writer has stopped.
 """
 
 import contextlib
@@ -804,6 +806,241 @@ def build(label="", root=None, timeout=None, poll=POLL_SECONDS):
         release(path)
 
 
+# --- child process ownership --------------------------------------------
+
+_TREE_STOP_SECONDS = 5.0
+
+
+class _WinJob:
+    """A best-effort Windows job object, using only the standard library."""
+
+    def __init__(self):
+        import ctypes
+
+        self._ctypes = ctypes
+        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.handle = None
+        k = self._kernel32
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        k.CloseHandle.restype = ctypes.c_int
+        k.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        k.TerminateJobObject.restype = ctypes.c_int
+        k.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        k.AssignProcessToJobObject.restype = ctypes.c_int
+        k.SetInformationJobObject.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_ulong]
+        k.SetInformationJobObject.restype = ctypes.c_int
+        k.QueryInformationJobObject.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong)]
+        k.QueryInformationJobObject.restype = ctypes.c_int
+
+        class BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("LimitFlags", ctypes.c_ulong),
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("ActiveProcessLimit", ctypes.c_ulong),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", ctypes.c_ulong),
+                ("SchedulingClass", ctypes.c_ulong),
+            ]
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_uint64),
+                ("WriteOperationCount", ctypes.c_uint64),
+                ("OtherOperationCount", ctypes.c_uint64),
+                ("ReadTransferCount", ctypes.c_uint64),
+                ("WriteTransferCount", ctypes.c_uint64),
+                ("OtherTransferCount", ctypes.c_uint64),
+            ]
+
+        class EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        class BASIC_PROCESS_ID_LIST(ctypes.Structure):
+            _fields_ = [
+                ("NumberOfAssignedProcesses", ctypes.c_ulong),
+                ("NumberOfProcessIdsInList", ctypes.c_ulong),
+                ("ProcessIdList", ctypes.c_size_t * 1),
+            ]
+
+        self._pid_list = BASIC_PROCESS_ID_LIST
+        self.handle = k.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+        info = EXTENDED_LIMIT_INFORMATION()
+        # Also contain the tree if this wrapper itself is killed and Windows
+        # closes our last job handle.
+        info.BasicLimitInformation.LimitFlags = 0x00002000  # KILL_ON_JOB_CLOSE
+        if not k.SetInformationJobObject(
+                self.handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            self.close()
+
+    def assign(self, proc):
+        if self.handle is None:
+            return False
+        if not self._kernel32.AssignProcessToJobObject(self.handle, proc.handle):
+            self.close()
+            return False
+        return True
+
+    def terminate(self):
+        if self.handle is None:
+            return False
+        return bool(self._kernel32.TerminateJobObject(self.handle, 1))
+
+    def wait_empty(self):
+        """Wait briefly for TerminateJobObject to drain every assigned process."""
+        ctypes = self._ctypes
+        deadline = time.monotonic() + _TREE_STOP_SECONDS
+        while self.handle is not None:
+            required = ctypes.c_ulong()
+            self._kernel32.QueryInformationJobObject(
+                self.handle, 3, None, 0, ctypes.byref(required))
+            size = max(required.value, 4096)
+            count = None
+            for _ in range(4):
+                buf = ctypes.create_string_buffer(size)
+                if self._kernel32.QueryInformationJobObject(
+                        self.handle, 3, buf, size, ctypes.byref(required)):
+                    info = ctypes.cast(
+                        buf, ctypes.POINTER(self._pid_list)).contents
+                    count = info.NumberOfAssignedProcesses
+                    break
+                if ctypes.get_last_error() != 122:  # ERROR_MORE_DATA
+                    break
+                size = max(required.value, size * 2)
+            if count == 0 or count is None:
+                return
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.05)
+
+    def close(self):
+        handle, self.handle = self.handle, None
+        if handle is not None:
+            self._kernel32.CloseHandle(handle)
+
+
+def _popen_tree(child):
+    """Start a command in an owned process group/job and return (proc, job)."""
+    import subprocess
+
+    if os.name == "posix":
+        return subprocess.Popen(child, start_new_session=True), None
+    if os.name == "nt":
+        try:
+            job = _WinJob()
+        except (OSError, AttributeError):
+            job = None
+        try:
+            proc = subprocess.Popen(
+                child, creationflags=getattr(
+                    subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        except BaseException:
+            if job is not None:
+                job.close()
+            raise
+        if job is not None and not job.assign(proc):
+            job = None
+        return proc, job
+    return subprocess.Popen(child), None
+
+
+def _signal_group(proc, sig):
+    import signal
+
+    try:
+        os.killpg(proc.pid, sig)
+    except OSError:
+        if proc.poll() is None:
+            try:
+                proc.terminate() if sig == signal.SIGTERM else proc.kill()
+            except OSError:
+                pass
+
+
+def _wait_group(proc):
+    """Reap the leader while waiting for its owned group to disappear."""
+    deadline = time.monotonic() + _TREE_STOP_SECONDS
+    while True:
+        proc.poll()
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        except OSError:
+            return False
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def _stop_tree(proc, job):
+    """Stop the owned tree and reap its leader before the lock is released."""
+    import signal
+    import subprocess
+
+    if proc is None:
+        return
+    if job is not None:
+        if not job.terminate() and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+    elif os.name == "posix":
+        _signal_group(proc, signal.SIGTERM)
+        if not _wait_group(proc):
+            _signal_group(proc, signal.SIGKILL)
+            _wait_group(proc)
+    elif proc.poll() is None:
+        # Fallback for Windows versions/configuration where a job cannot be
+        # assigned. CTRL_BREAK reaches the new console process group.
+        try:
+            proc.send_signal(signal.CTRL_BREAK_EVENT)
+        except (OSError, ValueError):
+            pass
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=_TREE_STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        if job is not None:
+            if not job.terminate():
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        elif os.name == "posix":
+            _signal_group(proc, signal.SIGKILL)
+        else:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        proc.wait()
+    except OSError:
+        pass
+    if job is not None:
+        job.wait_empty()
+
+
 # --- CLI -----------------------------------------------------------------
 
 def _print_queue(path):
@@ -850,7 +1087,7 @@ def _cli_status():
 
 
 def _cli_run(argv, head, opt):
-    """Hold the lock for the whole lifetime of a child command."""
+    """Hold the lock until the owned child process tree has exited."""
     import signal
     import subprocess
     if "--" not in argv:
@@ -867,16 +1104,20 @@ def _cli_run(argv, head, opt):
     if "--if-enabled" in head and not enabled():
         return subprocess.run(child).returncode
 
-    proc = None
+    tree = None
+    stopping = spawning = False
+    pending = None
 
     def _bail(signum, _frame):
-        # Kill the child, then unwind through the context manager's finally so
-        # the lock is released rather than left for the stale-break to clean up.
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
+        nonlocal stopping, pending
+        if spawning:
+            pending = signum  # first take ownership of the child, then cancel
+            return
+        # The run finally stops and reaps the tree before the context manager
+        # unlocks. Repeated signals must not interrupt that cleanup.
+        if stopping:
+            return
+        stopping = True
         raise KeyboardInterrupt(f"build_lock: signal {signum}")
 
     installed = {}
@@ -892,8 +1133,21 @@ def _cli_run(argv, head, opt):
         with build(label=opt("--label", "cli run"),
                    root=opt("--root", None),
                    timeout=float(opt("--timeout", acquire_timeout()))):
-            proc = subprocess.Popen(child)
-            return proc.wait()
+            try:
+                spawning = True
+                tree = _popen_tree(child)
+                spawning = False
+                if pending is not None:
+                    _bail(pending, None)
+                return tree[0].wait()
+            finally:
+                stopping = True
+                try:
+                    if tree is not None:
+                        _stop_tree(tree[0], tree[1])
+                finally:
+                    if tree is not None and tree[1] is not None:
+                        tree[1].close()
     except BuildLockTimeout as e:
         print(f"build: TIMEOUT -- {e}", file=sys.stderr)
         return 1
@@ -946,10 +1200,12 @@ def selftest():
     root; TWO PROCESSES CONTEND -- a child holds the lock through `run` while
     this process (a) is refused by a short timeout whose message names the
     holder's pid, label and root, and (b) then waits on a long timeout and
-    proceeds only after the child exits; the FAIRNESS QUEUE -- the no-ticket
-    path never creates a ticket, a fresh arrival will not barge a free lock past
-    an older live ticket, THREE REAL WAITERS acquire in arrival order (the first
-    arrival polls slowest, so poll luck cannot be what wins it), a stale ticket
+    proceeds only after the child exits; CANCELLATION -- SIGTERM stops a
+    wrapper's writing grandchild before the lock can be reused; the FAIRNESS
+    QUEUE -- the no-ticket path never creates a ticket, a fresh arrival will not
+    barge a free lock past an older live ticket, THREE REAL WAITERS acquire in
+    arrival order (the first arrival polls slowest, so poll luck cannot be what
+    wins it), a stale ticket
     does not block a younger live waiter, and a timed-out waiter removes its own
     ticket; both STALE rules break a lock (a dead holder pid, and an age past
     the cap) with a loud line; release never removes a foreign live lock; the
@@ -958,6 +1214,7 @@ def selftest():
     """
     import io
     import pathlib
+    import signal
     import subprocess
     import tempfile
 
@@ -1073,6 +1330,95 @@ def selftest():
                 if holder.poll() is None:
                     holder.terminate()
                     holder.wait()
+
+            # --- CANCELLATION: the whole tree stops before unlock ------------
+            # Signal ONLY the wrapper. Its direct child owns a grandchild that
+            # keeps appending; reusing the lock must not overlap that writer.
+            if os.name == "posix":
+                cancel_lf = str(pathlib.Path(td) / "cancel" / "port_build.lock")
+                os.environ["SM64DS_BUILD_LOCK_PATH"] = cancel_lf
+                cancel_env = dict(os.environ)
+                out = str(pathlib.Path(td) / "cancel_writes.txt")
+                ready = str(pathlib.Path(td) / "cancel_ready.txt")
+                writer = pathlib.Path(td) / "cancel_writer.py"
+                writer.write_text(
+                    "import sys, time\n"
+                    "with open(sys.argv[1], 'a', encoding='utf-8') as f:\n"
+                    "    for _ in range(400):\n"
+                    "        f.write('x\\n')\n"
+                    "        f.flush()\n"
+                    "        time.sleep(0.02)\n", encoding="utf-8")
+                parent = pathlib.Path(td) / "cancel_parent.py"
+                parent.write_text(
+                    "import os, subprocess, sys\n"
+                    "g = subprocess.Popen([sys.executable, sys.argv[1], "
+                    "sys.argv[2]])\n"
+                    "with open(sys.argv[3], 'w', encoding='utf-8') as f:\n"
+                    "    f.write(f'{os.getpid()} {g.pid}')\n"
+                    "g.wait()\n", encoding="utf-8")
+
+                def read_child_pids():
+                    try:
+                        with open(ready, encoding="utf-8") as f:
+                            pids = [int(v) for v in f.read().split()]
+                        return pids if len(pids) == 2 else []
+                    except (OSError, ValueError):
+                        return []
+
+                wrapper = subprocess.Popen(
+                    [sys.executable, me, "run", "--label", "cancel-tree", "--",
+                     sys.executable, str(parent), str(writer), out, ready],
+                    env=cancel_env, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+                child_pids, p = [], None
+                try:
+                    waited = 0.0
+                    while waited < 10:
+                        if not child_pids:
+                            child_pids = read_child_pids()
+                        if (len(child_pids) == 2 and os.path.exists(out)
+                                and os.path.getsize(out) > 0):
+                            break
+                        time.sleep(0.05)
+                        waited += 0.05
+                    started = (len(child_pids) == 2 and os.path.exists(out)
+                               and os.path.getsize(out) > 0)
+                    expect(started, "the cancellation grandchild is writing")
+                    if started:
+                        wrapper.send_signal(signal.SIGTERM)
+                        try:
+                            rc = wrapper.wait(timeout=20)
+                        except subprocess.TimeoutExpired:
+                            expect(False, "SIGTERM wrapper exits after reaping its tree",
+                                   "it did not exit")
+                        else:
+                            expect(rc == 130, "SIGTERM keeps the CLI exit status", rc)
+                            p = acquire(label="after-cancel", timeout=2, poll=0.05)
+                            before = open(out, "rb").read()
+                            time.sleep(0.25)
+                            after = open(out, "rb").read()
+                            expect(before == after,
+                                   "no grandchild writes after another build is admitted",
+                                   (len(before), len(after)))
+                            release(p)
+                            p = None
+                finally:
+                    if wrapper.poll() is None:
+                        wrapper.kill()
+                        wrapper.wait()
+                    if not child_pids:
+                        child_pids = read_child_pids()
+                    for pid in child_pids:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except OSError:
+                            pass
+                    if p is not None:
+                        release(p)
+                    release(cancel_lf)
+                    if os.path.exists(cancel_lf):
+                        os.remove(cancel_lf)
+                    os.environ["SM64DS_BUILD_LOCK_PATH"] = lf
 
             # --- FAIRNESS: the no-ticket path is untouched -------------------
             # Nobody waiting: the lock is taken on the first attempt and the

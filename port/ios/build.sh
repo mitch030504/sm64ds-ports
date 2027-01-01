@@ -4,6 +4,7 @@
 #   app OUT SHADERS LIBS MOLTENVK             on a Mac: OUT/simulator/Trial.app, and OUT/SM64DS-iphone-TEST.ipa for a device, not signed
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); port=${here%/*}; n=$port/android/native; min=15.0
+id() { LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-16; }
 case $1 in
 shaders) mkdir -p "$2"; for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$2/$x.inc" "$n/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o "$2/gx_z.frag.inc" "$n/gx.frag";;
 reference)
@@ -32,7 +33,7 @@ app)
 # ---- the app for the game (app.m): it has nothing of the game either
 net)                                                            # net OUT: curl and OpenSSL for both, in OUT/iphoneos and OUT/iphonesimulator; sources and versions as port/linux/build.sh. With OpenSSL's old algorithms: AltStore's certificate file is in RC2 (phone/sign.cpp)
     mkdir -p "$2"; cd "$2"; O=$PWD; j=$(sysctl -n hw.ncpu)
-    get() { [ -e "$1" ] || { read -r _ _ sum url _ <<< "$(grep "^get $1 " "$port/linux/build.sh")"; curl -sSfL --retry 3 -o "$1.part" "$url"; echo "$sum  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
+    get() { read -r _ _ sum url _ <<< "$(grep "^get $1 " "$port/linux/build.sh")"; if ! echo "$sum  $1" | shasum -a 256 -c - > /dev/null 2>&1; then rm -f "$1" "$1.part"; curl -sSfL --retry 3 -o "$1.part" "$url"; echo "$sum  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; fi; }
     for k in iphoneos:ios64-xcrun iphonesimulator:iossimulator-arm64-xcrun; do IFS=: read -r sdk target <<< "$k"; n=$O/$sdk; v=-mios-version-min=$min; [ $sdk = iphoneos ] || v=-mios-simulator-version-min=$min; [ ! -e "$n/lib/libcurl.a" ] || continue; get openssl.tar.gz; get curl.tar.xz
         (mkdir -p "$O/src/$sdk/o" "$O/src/$sdk/c"; tar -xf openssl.tar.gz -C "$O/src/$sdk/o" --strip-components 1; tar -xf curl.tar.xz -C "$O/src/$sdk/c" --strip-components 1
         cd "$O/src/$sdk/o"; ./Configure "$target" $v no-shared no-tests no-apps no-docs no-engine no-ssl3 no-dtls no-comp no-module no-async --prefix="$n" --libdir=lib; make -j"$j" build_libs; make install_dev
@@ -42,8 +43,16 @@ net)                                                            # net OUT: curl 
     done;;
 tools)                                                          # tools OUT SDK [MINUTES]: Clang and its linker for an iPhone (iphoneos) or the simulator: OUT/SDK/libmaker.dylib (make/tools.cpp), clang's own headers and its licence. An hour or two; stops after MINUTES and goes on the next time
     mkdir -p "$2"; cd "$2"; O=$PWD sdk=$3 v=23.1.8; t=arm64-apple-ios$min; [ "$sdk" = iphoneos ] || t=$t-simulator
-    [ -d src/llvm ] || { curl -sSfL --retry 3 -o l.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/llvm-project-$v.src.tar.xz"; echo "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433  l.tar.xz" | shasum -a 256 -c -
-        mkdir -p src; tar xJf l.tar.xz -C src --strip-components 1 "llvm-project-$v.src"/{llvm,clang,lld,cmake,third-party,libunwind,libc}; rm l.tar.xz; }
+    sum=3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
+    if [ ! -f src/.llvm-id ] || [ "$(cat src/.llvm-id)" != "$v $sum" ]; then
+        if ! echo "$sum  l.tar.xz" | shasum -a 256 -c - > /dev/null 2>&1; then
+            rm -f l.tar.xz l.tar.xz.part; curl -sSfL --retry 3 -o l.tar.xz.part "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/llvm-project-$v.src.tar.xz"
+            echo "$sum  l.tar.xz.part" | shasum -a 256 -c -; mv l.tar.xz.part l.tar.xz
+        fi
+        rm -rf src src.part; mkdir -p src.part
+        tar xJf l.tar.xz -C src.part --strip-components 1 "llvm-project-$v.src"/{llvm,clang,lld,cmake,third-party,libunwind,libc}
+        echo "$v $sum" > src.part/.llvm-id; mv src.part src; rm l.tar.xz
+    fi
     set -- "$2" "$3" "${4:-600}"; end=$((SECONDS + $3 * 60))
     c="-DCMAKE_BUILD_TYPE=MinSizeRel -DLLVM_TARGETS_TO_BUILD=AArch64 -DLLVM_ENABLE_PROJECTS=clang;lld -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_OBJC_REWRITER=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON"          # ccache keeps nothing that was made with those headers
     cc=(); ! command -v ccache > /dev/null || cc=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
@@ -57,7 +66,7 @@ tools)                                                          # tools OUT SDK 
     ls -la "$sdk"; xcrun otool -L "$sdk/libmaker.dylib"; xcrun nm -gU "$sdk/libmaker.dylib" | grep _tool_;;
 maker)                                                          # maker OUT: what else the app needs to make and sign the game: Python (OUT/Python.xcframework), capstone (OUT/SDK/libcapstone.dylib), zsign's source
     mkdir -p "$2"; cd "$2"; O=$PWD
-    get() { [ -e "$1" ] || { curl -sSfL --retry 3 -o "$1.part" "$3"; echo "$2  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; }; }
+    get() { if ! echo "$2  $1" | shasum -a 256 -c - > /dev/null 2>&1; then rm -f "$1" "$1.part"; curl -sSfL --retry 3 -o "$1.part" "$3"; echo "$2  $1.part" | shasum -a 256 -c -; mv "$1.part" "$1"; fi; }
     get python.tar.gz 6325ff19b7ec06d0d90b882903d24000ff6935f1e8936674a100c6115cca26f2 https://github.com/beeware/Python-Apple-support/releases/download/3.14-b16/Python-3.14-iOS-support.b16.tar.gz
     get capstone.tar.gz 0429af292ddc604d3c9344696807e281d5e728db029f00e6a4ea9e3bff1aac9e "$(curl -sSf https://pypi.org/pypi/capstone/5.0.9/json | python3 -c 'import json, sys; print(next(u["url"] for u in json.load(sys.stdin)["urls"] if u["packagetype"] == "sdist"))')"
     [ -d zsign ] || { git init -q zsign; git -C zsign fetch -q --depth 1 https://github.com/zhlynn/zsign 9299685bab7ef99827e06e5dfda93af747386590; git -C zsign checkout -q FETCH_HEAD; }          # v1.1.3
@@ -76,11 +85,14 @@ shell)                                                          # shell OUT NEED
             -lc++ -Wl,-export_dynamic -Wl,-rpath,@executable_path/Frameworks -o "$4/SM64DS"
         # ---- what makes the game: our C and the translator, Python with its binary modules as libraries (an .fwork file says where each is), the compiler
         cp -r "$dev" "$4/dev"; cp -r "$tools/$1/clang" "$4/dev/clang"; cp "$tools/$1/libmaker.dylib" "$k/$1/libcapstone.dylib" "$4/Frameworks/"; cp -r "$py/Python.framework" "$4/Frameworks/"; rm -rf "$4/Frameworks/Python.framework/Headers"
-        cat "$dev/base.id" "$tools/$1/libmaker.dylib" | shasum -a 256 | cut -c1-16 > "$4/dev/base.id"
+        base=$(cd "$4/dev"; { echo base.id; find clang -type f; echo ../Frameworks/libmaker.dylib; echo ../Frameworks/libcapstone.dylib; } | id); echo "$base" > "$4/dev/base.id"
         l=$py/lib-arm64/python3.14; (cd "$l"; find . -type f ! -name '*.so' ! -name '*.pyc' ! -path '*/config-*') | while read -r x; do mkdir -p "$4/dev/python/$(dirname "$x")"; cp "$l/$x" "$4/dev/python/$x"; done; mkdir -p "$4/dev/python/lib-dynload"
         for x in "$l"/lib-dynload/*.so; do m=$(basename "$x" .so); b=${m%%.*}; case $b in _test* | xx* | _xx* | _codecs_* | _sqlite3 | _dbm | _ctypes_test) continue;; esac; cp "$x" "$4/Frameworks/py$b.dylib"; echo "Frameworks/py$b.dylib" > "$4/dev/python/lib-dynload/$m.fwork"; done
         if [ "$1" = iphoneos ]; then                            # what Tango's launcher needs (launch.m), and Windows' functions it calls, under their names there
-            cp -r "$launcher/net" "$4/dev/net"; mv "$4"/dev/net/*.txt "$4/"; cp "$launcher"/lib/*.dylib "$4/Frameworks/"; id=$(cd "$launcher/net"; { find . -type f; ls "$dev"/src/port/{x86/launcher/unpack,android/tools/launcher}.py; } | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cat | shasum -a 256 | cut -c1-16); echo "$id" > "$4/dev/net/id"
+            cp -r "$launcher/net" "$4/dev/net"; mv "$4"/dev/net/*.txt "$4/"; cp "$launcher"/lib/*.dylib "$4/Frameworks/"
+            stamp=$(l=$(cd "$launcher" && pwd); cd "$4/dev"; { find net -type f ! -name id; printf '%s\n' src/port/x86/launcher/unpack.py src/port/android/tools/launcher.py src/port/android/tools/cc.py src/port/x86/cpu.h ../Frameworks/libmaker.dylib; find clang -type f; for x in "$l"/lib/*.dylib; do echo "../Frameworks/${x##*/}"; done; } | id)
+            recipe=$(cd "$here"; { shasum -a 256 launcher/compile.c; sed -n '/^shell)/,/^    make iphonesimulator/p' build.sh; } | shasum -a 256 | cut -d' ' -f1)
+            stamp=$(printf '%s\n%s\n' "$recipe" "$stamp" | shasum -a 256 | cut -c1-16); echo "$stamp" > "$4/dev/net/id"
             for x in crypt32 kernel32 winmm xinput1_4; do xcrun -sdk "$1" clang -target "$2" -std=gnu11 -O2 -Wall -Wextra -dynamiclib -Wl,-undefined,dynamic_lookup -install_name "@rpath/$x.dll.dylib" -I"$n/sdl" "$port/x86/launcher/winlibs.c" -o "$4/Frameworks/$x.dll.dylib"; done
         fi
         cp "$tools/$1/LLVM-LICENSE.txt" "$4/"; cp "$k/zsign/LICENSE" "$4/zsign-LICENSE.txt"; cp "$k/capstone/LICENSE.TXT" "$4/capstone-LICENSE.txt"; cp "$dev/python/LICENSE.txt" "$4/Python-LICENSE.txt"

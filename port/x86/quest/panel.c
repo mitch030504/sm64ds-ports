@@ -9,29 +9,39 @@
 #include "link.h"
 
 void xr_android(void *vm, void *activity);
+void xr_panel_stop(void);
 void SDL_SetMainReady(void) { }                             /* xr.c calls it for the game; there is no SDL here */
 static Link *g_link;
 static int g_pads = -1, g_said;
+
+static void files_close(void)
+{
+    if (g_link) { munmap(g_link, LINK_SIZE); g_link = NULL; }
+    if (g_pads >= 0) { close(g_pads); g_pads = -1; }
+}
 
 __attribute__((visibility("default"))) int panel_open(void *vm, void *activity, const char *dir)
 {
     char p[700];
     snprintf(p, sizeof p, "%s/screen", dir);
     const int f = open(p, O_RDWR | O_CREAT, 0600);
-    if (f < 0 || ftruncate(f, LINK_SIZE)) return 0;
+    if (f < 0) return 0;
+    if (ftruncate(f, LINK_SIZE)) { close(f); return 0; }
     g_link = mmap(NULL, LINK_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0);
     close(f);
-    if (g_link == MAP_FAILED) return 0;
+    if (g_link == MAP_FAILED) { g_link = NULL; return 0; }
     snprintf(p, sizeof p, "%s/pad", dir);
     g_pads = open(p, O_WRONLY | O_CREAT, 0600);              /* the controllers, for the page where buttons are chosen: winlibs.c */
     unsetenv("SDL_VIDEODRIVER");                              /* set by the last time; to xr.c it means: no headset */
     xr_android(vm, activity);
-    return xr_start();
+    if (xr_start()) return 1;
+    files_close();
+    return 0;
 }
 __attribute__((visibility("default"))) void panel_close(void)
 {
-    xr_stop();
-    munmap(g_link, LINK_SIZE); close(g_pads);
+    xr_panel_stop();
+    files_close();
 }
 
 /* lines of words, and how far it is: 0 to 100, or -1 */
@@ -51,7 +61,7 @@ static void words(const char *say, int percent)
     xr_picture((const uint8_t *)px, LINK_W * 4, LINK_W, LINK_H, (const int[]){0, 0, LINK_W, LINK_H});
 }
 
-/* one round, some milliseconds. say: these words instead of the launcher. 1: the headset wants the app gone */
+/* one round, some milliseconds. say: these words instead of the launcher. 1: quit, 2: retry setup on A at an error (-2) */
 __attribute__((visibility("default"))) int panel_step(const char *say, int percent)
 {
     static char said[600];
@@ -77,6 +87,7 @@ __attribute__((visibility("default"))) int panel_step(const char *say, int perce
     static struct { uint32_t packet; uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; } pad, old;     /* winlibs.c, XState */
     CoopPad p = {0};
     const int on = xr_pad(&p);
+    if (!end && percent == -2 && on && (p.buttons & 0x1000) && !(old.buttons & 0x1000)) end = 2;
     pad.buttons = (uint16_t)p.buttons; pad.lt = p.lt; pad.rt = p.rt; pad.lx = p.lx; pad.ly = p.ly; pad.rx = p.rx; pad.ry = p.ry;
     if (on && (!pad.packet || memcmp(&pad, &old, sizeof pad))) { ++pad.packet; if (pwrite(g_pads, &pad, sizeof pad, 0) < 0) {} old = pad; }
     host_sleep_ns(5000000);

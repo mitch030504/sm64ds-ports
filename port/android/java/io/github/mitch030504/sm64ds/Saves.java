@@ -13,13 +13,21 @@ import java.util.zip.ZipOutputStream;
 /** The game's folder "save" as one .zip and back. A backup is first read whole into save.new; only then it changes places with the present one, which stays as save.before. */
 final class Saves {
     private static final long MOST = 64L << 20;
-    private final File save, fresh, before;
-    Saves(File kit) { save = new File(kit, "save"); fresh = new File(kit, "save.new"); before = new File(kit, "save.before"); }
+    private final File save, fresh, before, swapping;
+    private final Rename renamer;
+    interface Rename { boolean move(File from, File to); }
+    Saves(File kit) { this(kit, File::renameTo); }
+    Saves(File kit, Rename renamer) { save = new File(kit, "save"); fresh = new File(kit, "save.new"); before = new File(kit, "save.before"); swapping = new File(kit, "save.swap"); this.renamer = renamer; }
 
     /** Who this phone is for Tango's server: neither in a backup, which may be given away, nor taken from one. */
     private static boolean own(String name) { return name.equals("account.dat") || name.equals("lobby_install.txt"); }
+    boolean recover() {
+        if (swapping.exists()) return swap();
+        if (!save.exists() && before.isDirectory()) return before.renameTo(save);
+        return true;
+    }
     boolean empty() { return count(save) == 0; }
-    boolean undo() { return before.isDirectory(); }
+    boolean undo() { return before.isDirectory() || swapping.isDirectory(); }
     private static int count(File dir) {
         int n = 0;
         File[] all = dir.listFiles();
@@ -28,6 +36,7 @@ final class Saves {
     }
 
     void write(OutputStream to) throws IOException {
+        if (!recover()) throw new IOException("Finish Undo before making a backup");
         try (ZipOutputStream z = new ZipOutputStream(to)) { add(z, save, "save/"); }
     }
     private static void add(ZipOutputStream z, File dir, String at) throws IOException {
@@ -50,6 +59,7 @@ final class Saves {
 
     /** Reads a backup into save.new: how many files. Changes nothing yet. */
     int read(InputStream from) throws IOException {
+        if (!recover()) throw new IOException("Finish Undo before restoring");
         away(fresh);
         String root = fresh.getCanonicalPath() + "/";
         int n = 0; long room = MOST;
@@ -69,6 +79,7 @@ final class Saves {
     }
     /** What read() read takes the place of the saves. */
     boolean put() {
+        if (swapping.exists()) return false;
         try {
             for (String s : new String[]{"account.dat", "lobby_install.txt"}) {
                 File f = new File(save, s);
@@ -81,12 +92,25 @@ final class Saves {
         before.renameTo(save);
         return false;
     }
-    /** The saves and those from before the last restore change places. */
+    /** The saves and those from before the last restore change places. An interrupted swap is finished, never cleaned away. */
     boolean swap() {
-        away(fresh);
-        if (!undo() || !save.renameTo(fresh)) return false;
-        if (!before.renameTo(save)) { fresh.renameTo(save); return false; }
-        return fresh.renameTo(before);
+        /* Disk state is authoritative: a process can die after a rename but before its caller sees the result. */
+        if (!swapping.exists()) {
+            if (!before.isDirectory() || !save.isDirectory()) return false;
+            renamer.move(save, swapping);
+            if (!swapping.isDirectory()) return false;
+        }
+        if (save.exists() && before.exists()) return false;                 // not a state of this swap: leave every generation where it is
+        if (!save.exists()) {
+            if (!before.isDirectory()) return false;
+            renamer.move(before, save);
+            if (!save.isDirectory()) return false;
+        }
+        if (!before.exists()) {
+            renamer.move(swapping, before);
+            if (!before.isDirectory()) return false;
+        }
+        return !swapping.exists() && save.isDirectory() && before.isDirectory();
     }
     static void away(File f) {
         File[] in = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
@@ -112,8 +136,45 @@ final class Saves {
             try (ZipOutputStream o = new ZipOutputStream(z)) { o.putNextEntry(new ZipEntry(bad)); o.write(1); }
             try { s.read(new java.io.ByteArrayInputStream(z.toByteArray())); assert false : bad; } catch (IOException right) { assert text(new File(kit, "save/two")).equals("2") && !new File(kit, "save.new").exists(); }
         }
+        File faults = new File(kit, "faults");
+        for (int fail : new int[]{1, 2, 3}) {
+            File k = new File(faults, "rename" + fail);
+            text(new File(k, "save/value"), "current"); text(new File(k, "save.before/value"), "previous");
+            int[] calls = {0};
+            Saves interrupted = new Saves(k, (from, to) -> { if (++calls[0] == fail) return false; return from.renameTo(to); });
+            assert !interrupted.swap() && interrupted.undo();
+            both(k, "current", "previous");
+            if (fail > 1) { assert !new Saves(k).put(); both(k, "current", "previous"); }
+            assert new Saves(k).swap();
+            assert text(new File(k, "save/value")).equals("previous") && text(new File(k, "save.before/value")).equals("current") && !new File(k, "save.swap").exists();
+        }
+        for (int fail : new int[]{1, 2, 3}) {
+            File k = new File(faults, "crash" + fail);
+            text(new File(k, "save/value"), "current"); text(new File(k, "save.before/value"), "previous");
+            int[] calls = {0};
+            Saves interrupted = new Saves(k, (from, to) -> {
+                if (++calls[0] != fail) return from.renameTo(to);
+                if (!from.renameTo(to)) throw new AssertionError("rename " + fail);
+                throw new Crash();
+            });
+            try { interrupted.swap(); assert false : "crash " + fail; } catch (Crash expected) { }
+            both(k, "current", "previous");
+            assert new Saves(k).recover();
+            assert text(new File(k, "save/value")).equals("previous") && text(new File(k, "save.before/value")).equals("current");
+        }
         System.out.println("saves: ok");
     }
+    private static void both(File kit, String current, String previous) throws IOException {
+        int now = 0, old = 0;
+        for (String name : new String[]{"save", "save.before", "save.swap", "save.new"}) {
+            File f = new File(kit, name + "/value");
+            if (!f.exists()) continue;
+            String value = text(f);
+            if (value.equals(current)) ++now; else if (value.equals(previous)) ++old; else throw new AssertionError(value);
+        }
+        assert now == 1 && old == 1;
+    }
+    private static final class Crash extends RuntimeException { }
     private static void text(File f, String s) throws IOException { f.getParentFile().mkdirs(); try (OutputStream o = new FileOutputStream(f)) { o.write(s.getBytes()); } }
     private static String text(File f) throws IOException { return new String(java.nio.file.Files.readAllBytes(f.toPath())); }
 }

@@ -81,14 +81,18 @@ def measure(cc, part, tmp, flags, jobs, budget=35):
         if hasattr(cc, 'library'):  # iOS calls Clang in-process
             remaining()
             cc.run(cmd)
+            remaining()             # a synchronous call cannot be interrupted; stop before the next stage
         else:
             cc.run(cmd, timeout=remaining())
+            remaining()
 
     def batch(n):
+        remaining()
         sources = [unit() for _ in range(n)]
         start = time.monotonic()
         with ThreadPoolExecutor(n) as pool:
             list(pool.map(lambda i: build(sources[i], '-O2', tmp + '/%d.o' % i), range(n)))
+        remaining()
         return n / (time.monotonic() - start)
 
     if hasattr(cc, 'zig'): build(unit(), '-O2', tmp + '/warm.o')
@@ -101,23 +105,32 @@ def measure(cc, part, tmp, flags, jobs, budget=35):
         build(cc.x86 + '/probe.c', opt, obj)
         if hasattr(cc, 'library'):
             name = opt + '.dylib'
+            remaining()
             cc.library(tmp, name, [obj])
+            remaining()
             lib = cc.open_probe(tmp + '/' + name)
+            remaining()
         else:
             name = tmp + '/' + opt + '.so'
             cc.link([obj], name, timeout=remaining())
+            remaining()
             lib = ctypes.CDLL(name)
+            remaining()
         funcs[opt] = lib.tune_probe
         funcs[opt].restype = ctypes.c_uint
+        remaining()
         funcs[opt](1)
+        remaining()
     for i in range(3):
         for opt in list(runs)[::1 if i != 1 else -1]:
+            remaining()
             obj, src = tmp + '/sample.o', unit()
             start = time.monotonic()
             build(src, opt, obj)
             cost = time.monotonic() - start
             start = time.monotonic()
             result = funcs[opt](i + 2)
+            remaining()
             runs[opt].append(dict(result=result, seconds=time.monotonic() - start, compile=cost,
                                   size=os.path.getsize(obj), peak_kib=peak()))
             print('profile %s at %d of 6' % (opt, sum(map(len, runs.values()))), flush=True)

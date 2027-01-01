@@ -155,12 +155,14 @@ static void said(const char *all, size_t n, char **argv, int *argc)
     char line[4096]; NSData *next = nil; size_t n = 0; while (variables && variables[n]) n += strlen(variables + n) + 1;
     NSString *const run = [NSTemporaryDirectory() stringByAppendingPathComponent:@"run"], *const again = [run stringByAppendingPathComponent:@"again"], *const z = [@"Z:" stringByAppendingString:here];
     [NSFileManager.defaultManager createDirectoryAtPath:run withIntermediateDirectories:YES attributes:nil error:nil]; unlink(again.fileSystemRepresentation);
+    int *const stays = dlsym(game, "win_stays");
     for (;;) {
+        if (*stays < 0) { [self fail:@"Close and reopen the app before playing again."]; return 1; }
         char *argv[70] = {"walk_window", strdup(made.fileSystemRepresentation), strdup(here.fileSystemRepresentation)}; int argc = 3;
         if (next || variables) said(next ? next.bytes : variables, next ? next.length : n, argv, &argc);
         __block int wide, high;
         dispatch_sync(dispatch_get_main_queue(), ^{ again_put(); wide = self->w; high = self->h; });       // there, for this thread calls the game too
-        *(int *)dlsym(game, "win_stays") = 1; *(void (**)(const char *, const char *))dlsym(game, "host_ask") = order;
+        *stays = 1; *(void (**)(const char *, const char *))dlsym(game, "host_ask") = order;
         setenv("SM64DS_ASSET_ROOT", z.UTF8String, 1); setenv("SM64DS_SHOT_DIR", [z stringByAppendingString:@"/screenshots"].UTF8String, 1); setenv("X86_DIR", made.UTF8String, 1); setenv("HOME", NSHomeDirectory().UTF8String, 1); setenv("SM64DS_SCREEN", run.UTF8String, 1);
         setenv("SM64DS_SCREEN_HZ", [NSString stringWithFormat:@"%d", hz].UTF8String, 1);
         setenv("SM64DS_ASPECT", [NSString stringWithFormat:@"%.4f", (double)wide / high].UTF8String, 1);              // the whole screen: more of the world, nothing stretched
@@ -212,6 +214,7 @@ static void said(const char *all, size_t n, char **argv, int *argc)
                 [self dismissViewControllerAnimated:NO completion:nil]; [cover removeFromSuperview];
             });
         }
+        if (*stays < 0) { [self fail:@"Close and reopen the app before playing again."]; return 1; }
         for (int i = 1; i < argc; ++i) free(argv[i]);
         next = [NSData dataWithContentsOfFile:again]; unlink(again.fileSystemRepresentation);
         fprintf(stderr, "[app] the game ended: %d%s\n", r, next ? ", and starts again" : ""); fflush(stderr);

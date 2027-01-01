@@ -82,12 +82,42 @@ static void trust(const char *to)
 /* a file for messages that adb may read too: the app's umask forbids that */
 static int messages(const char *log, int flags) { const int o = open(log, O_WRONLY | flags, 0660); if (o >= 0) fchmod(o, 0660); return o; }
 
+static int write_all(int fd, const char *b, size_t n)
+{
+    while (n) {
+        const ssize_t w = write(fd, b, n);
+        if (w > 0) { b += w; n -= (size_t)w; }
+        else if (w < 0 && errno == EINTR) {}
+        else return -1;
+    }
+    return 0;
+}
+static pid_t wait_for(pid_t p, int *st, int options)
+{
+    pid_t r;
+    if (p <= 0) return -1;
+    do r = waitpid(p, st, options); while (r < 0 && errno == EINTR);
+    return r;
+}
+static void stop(pid_t p, int *st)
+{
+    if (p <= 0) return;
+    kill(p, SIGTERM);
+    for (int i = 0; i < 30; ++i) {
+        if (wait_for(p, st, WNOHANG) != 0) return;
+        usleep(10000);
+    }
+    kill(p, SIGKILL);
+    wait_for(p, st, 0);
+}
+
 /* a program, its output into LOG, until it ends; FEED: what it reads */
 static int run(char *const *argv, const char *log, AAsset *feed)
 {
     int in[2] = {-1, -1}, st = -1;
     if (feed && pipe(in)) return -1;
     const pid_t p = fork();
+    if (p < 0) { if (feed) { close(in[0]); close(in[1]); } return -1; }
     if (!p) {
         sigset_t none; sigemptyset(&none); sigprocmask(SIG_SETMASK, &none, NULL);
         const int o = messages(log, O_CREAT | O_APPEND);
@@ -99,10 +129,10 @@ static int run(char *const *argv, const char *log, AAsset *feed)
     if (feed) {
         static char b[1 << 16];
         close(in[0]);
-        for (int n; p > 0 && (n = AAsset_read(feed, b, sizeof b)) > 0;) if (write(in[1], b, (size_t)n) != n) break;
+        for (int n; (n = AAsset_read(feed, b, sizeof b)) > 0;) if (write_all(in[1], b, (size_t)n)) break;
         close(in[1]);
     }
-    return p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    return wait_for(p, &st, 0) == p && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 /* the tools out of the package (assets/dev.tgz, dev.id says which): the translator, headers, .NET. Its programs stand in LIBS, whose place is new after each update */
@@ -194,7 +224,12 @@ static void *leave(void *x)                                       /* the launche
 {
     struct pollfd p = {.fd = 1};
     (void)x;
-    while (poll(&p, 1, 500) >= 0 && !(p.revents & (POLLERR | POLLHUP))) usleep(200000);
+    for (;;) {
+        const int r = poll(&p, 1, 500);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 || (p.revents & (POLLERR | POLLHUP))) break;
+        usleep(200000);
+    }
     ended(); _exit(0);
 }
 static void start(const char *game, const char *kit, char **more, int n)
@@ -281,7 +316,7 @@ static int prepare(void)
     char from[600], kit[600], part[620], p[700], q[700], log[600];
     snprintf(from, sizeof from, "%s/kit", g_out); snprintf(kit, sizeof kit, "%s/kit", g_in); snprintf(part, sizeof part, "%s.part", kit); snprintf(log, sizeof log, "%s/translate.log", g_out);
     unlink(log);
-    if (!have(kit, "walk_window.exe") && have(from, "walk_window.exe")) {
+    if (access(kit, F_OK) && errno == ENOENT && have(from, "walk_window.exe")) {
         tell("Copying the game", -1, 0);
         run((char *[]){"/system/bin/rm", "-rf", part, NULL}, log, NULL);
         if (run((char *[]){"/system/bin/cp", "-r", from, part, NULL}, log, NULL) || rename(part, kit)) { tell("The game could not be copied. Is there enough free space?", -3, 0); return -1; }
@@ -292,7 +327,8 @@ static int prepare(void)
     const int new = !have(kit, "walk_window.exe");
     tell(new ? "Fetching the newest release from tangos.dev" : "Looking at the game", new ? 0 : -1, 0);
     for (int r; (r = make("fetch.py", kit, g_out));) {
-        if (r != 3) { tell("The release could not be fetched. Is there a connection? Trying again soon.", -1, 0); sleep(20); }
+        if (r != 2 && r != 3) { tell("The game files could not be installed. Check free space and translate.log.", -3, 0); return -1; }
+        if (r == 2) { tell("The release could not be fetched. Is there a connection? Trying again soon.", -1, 0); sleep(20); }
         else { tell("The game needs your own copy of Super Mario 64 DS: the dump of a European cartridge, a .nds file.", -2, 0); while (!have(g_out, "rom.nds")) usleep(300000); }
     }
     unlink(log);
@@ -356,8 +392,15 @@ static int asked(const char *dir, const char *name, char *line, size_t n)
 }
 
 /* after a failure: until the player says "Try again" */
-static volatile int g_retry;
-static void retried(void) { g_retry = 0; while (!g_retry) usleep(100000); }
+static int g_retry;                                           /* g_lock */
+static pthread_cond_t g_retry_cv = PTHREAD_COND_INITIALIZER;
+static void retried(void)
+{
+    pthread_mutex_lock(&g_lock);
+    while (!g_retry) pthread_cond_wait(&g_retry_cv, &g_lock);
+    g_retry = 0;
+    pthread_mutex_unlock(&g_lock);
+}
 
 static void *launcher_run(void *x)
 {
@@ -398,16 +441,20 @@ static void *launcher_run(void *x)
         atomic_store(&link->out, atomic_load(&link->in));
         const pid_t child = launcher_start();
         int st = 0, begun = 0, playing = 0;
+        if (child <= 0) { tell("Tango's launcher could not be started. Try again.", -3, 0); retried(); continue; }
+        pid_t r;
         SAY("the launcher starts");
-        while (waitpid(child, &st, WNOHANG) == 0) {
+        while ((r = wait_for(child, &st, WNOHANG)) == 0) {
             usleep(playing && !begun ? 100000 : 20000);
             if (!g_drawn && atomic_load(&link->serial) != before) g_drawn = 1;
-            if (asked(dir, "open", line, sizeof line)) order("open ", line);
-            if (asked(dir, "pick", line, sizeof line)) order("pick ", line);
+            if (!playing) {
+                if (asked(dir, "open", line, sizeof line)) order("open ", line);
+                if (asked(dir, "pick", line, sizeof line)) order("pick ", line);
+            }
             /* the game: its activity takes the screen, and here this only waits. A file that stays: the game was started anew for another world, or Android was asked too early */
             snprintf(p, sizeof p, "%s/play", dir);
             const int wanted = !access(p, F_OK);
-            if (wanted && !begun && changed() != was) { unlink(p); kill(child, SIGTERM); waitpid(child, &st, 0); break; }      /* PLAY straight after an update: the new game has to be made first */
+            if (wanted && !begun && changed() != was) { unlink(p); stop(child, &st); break; }      /* PLAY straight after an update: the new game has to be made first */
             if (wanted && begun++ % 100 == 0) order("play", "");
             if (!wanted) begun = 0;
             if (begun > 1000) { unlink(p); snprintf(p, sizeof p, "%s/out", dir); const int o = open(p, O_WRONLY | O_NONBLOCK); if (o >= 0) close(o); fprintf(stderr, "[app] the game did not start\n"); }
@@ -417,6 +464,7 @@ static void *launcher_run(void *x)
             playing = now;
         }
         g_drawn = 0;
+        if (r < 0) { stop(child, &st); tell("The launcher's status could not be read. Try again.", -3, 0); retried(); continue; }
         fprintf(stderr, "[app] the launcher ended: %x\n", st);
         if (changed() != was) continue;                             /* an update: all of it again with the new version */
         if (!st) { order("end", ""); return NULL; }
@@ -484,7 +532,11 @@ static jint aim(JNIEnv *e, jclass c, jintArray to)
     (*e)->SetIntArrayRegion(e, to, 0, 5, (const jint[]){(jint)(at & 0xFFFF), (jint)(at >> 16), (jint)(size & 0xFFFF), (jint)(size >> 16), (jint)atomic_load(&g_link->aim_slides)});
     return (jint)atomic_load(&g_link->aims);
 }
-static void retry(JNIEnv *e, jclass c) { (void)e; (void)c; g_retry = 1; }
+static void retry(JNIEnv *e, jclass c)
+{
+    (void)e; (void)c;
+    pthread_mutex_lock(&g_lock); g_retry = 1; pthread_cond_signal(&g_retry_cv); pthread_mutex_unlock(&g_lock);
+}
 static jint writing(JNIEnv *e, jclass c) { (void)e; (void)c; return g_link && g_drawn ? (jint)atomic_load(&g_link->text) : 0; }
 static void event(JNIEnv *e, jclass c, jint m, jint w, jint l)      /* from one thread only */
 {
