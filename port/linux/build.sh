@@ -2,7 +2,13 @@
 # port/linux/build.sh OUT [VERSION]: the game's Linux AppImage out of this repository, in the folder OUT: OUT/dev is what it brings along, OUT/dl the downloads (kept). Nothing of Tango's or the game's is in it: start.py gets that on the player's computer.
 # Any x86_64 Linux with python3, glslc, cmake, ninja, make, binutils. About five minutes the first time, then seconds. What it makes runs from glibc 2.27 on.
 set -euo pipefail
-port=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; O=$(cd "$1" && pwd); version=${2:-0.0.0}; D=$O/dl d=$O/dev; mkdir -p "$D"
+port=$(cd "$(dirname "$0")/.." && pwd)
+if [ "${1:-}" = --net-recipe ]; then
+    # Hash the whole script so evolving compile commands cannot leave incomplete cache keys.
+    sha256sum "$port/linux/build.sh" | cut -d' ' -f1
+    exit
+fi
+mkdir -p "$1"; O=$(cd "$1" && pwd); version=${2:-0.0.0}; D=$O/dl d=$O/dev; mkdir -p "$D"
 export ZIG_GLOBAL_CACHE_DIR=$O/zc ZIG_LOCAL_CACHE_DIR=$O/zc
 get() { [ -e "$D/$1" ] || { curl -fsSL -o "$D/$1.part" "$3"; mv "$D/$1.part" "$D/$1"; }; echo "$2  $D/$1" | sha256sum -c --quiet; }
 pypi() { [ -e "$D/$1" ] || python3 -m pip download -q --no-deps --only-binary :all: --python-version 3.13 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --platform manylinux2010_x86_64 -d "$D" "$3"; echo "$2  $D/$1" | sha256sum -c --quiet; }
@@ -27,6 +33,15 @@ mkdir -p "$O/tool"; for t in cc ar ranlib; do a=$t; [ $t != cc ] || a="cc -targe
 cc=$O/tool/cc
 # ---- OpenSSL and curl for the game, ffmpeg for the videos of mods in the launcher, all static
 n=$O/net/out; mkdir -p "$O/net"
+recipe=$("$port/linux/build.sh" --net-recipe)
+net_valid() {
+    [ -f "$n/.recipe" ] || return 1
+    [ "$(cat "$n/.recipe")" = "$recipe" ] || return 1
+    for x in lib/lib{curl,ssl,crypto,avformat,avcodec,swresample,avutil}.a include/{curl/curl.h,openssl/ssl.h,libavformat/avformat.h,libavcodec/avcodec.h,libswresample/swresample.h,libavutil/avutil.h}; do
+        [ -s "$n/$x" ] || return 1
+    done
+}
+if ! net_valid; then rm -rf "$n"; fi; mkdir -p "$n"
 unpack() { rm -rf "$O/net/$2"; mkdir "$O/net/$2"; tar xf "$D/$1" -C "$O/net/$2" --strip-components=1; }
 if [ ! -e "$n/lib/libssl.a" ]; then unpack openssl.tar.gz o; (cd "$O/net/o"; ./Configure linux-x86_64 CC="$cc" AR="$O/tool/ar" RANLIB="$O/tool/ranlib" no-shared no-tests no-apps no-docs no-engine no-legacy no-ssl3 no-dtls no-comp --prefix="$n" --libdir=lib; nice make -j"${J:-6}" build_libs; make install_dev) > "$O/net/o.log" 2>&1; fi
 if [ ! -e "$n/lib/libcurl.a" ]; then unpack curl.tar.xz c; rm -rf "$O/net/cb"; (cd "$O/net"; export PKG_CONFIG_LIBDIR="$n/lib/pkgconfig"       # nothing of this computer's own
@@ -35,6 +50,7 @@ if [ ! -e "$n/lib/libcurl.a" ]; then unpack curl.tar.xz c; rm -rf "$O/net/cb"; (
     -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_DISABLE_LDAP=ON -DCMAKE_INSTALL_PREFIX="$n" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_FIND_ROOT_PATH="$n" -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY; nice ninja -C cb -j"${J:-6}" install) > "$O/net/c.log" 2>&1; fi
 if [ ! -e "$n/lib/libavformat.a" ]; then unpack ffmpeg.tar.xz f; (cd "$O/net/f"; ./configure --prefix="$n" --cc="$cc" --ar="$O/tool/ar" --ranlib="$O/tool/ranlib" --nm=nm --strip=strip --enable-cross-compile --target-os=linux --arch=x86_64 --enable-pic --disable-x86asm --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-network --disable-avdevice --disable-avfilter --disable-swscale --disable-debug \
     --enable-protocol=file --enable-demuxer=mov,matroska,avi,asf,mp3,wav,ogg --enable-decoder=h264,hevc,vp8,vp9,mpeg4,wmv3,vc1,aac,mp3,opus,vorbis,wmav2,pcm_s16le --enable-parser=h264,hevc,vp8,vp9,mpeg4video,vc1,aac,mpegaudio,opus,vorbis; sed -i 's|define HAVE_SYSCTL 1|define HAVE_SYSCTL 0|' config.h; nice make -j"${J:-6}"; make install) > "$O/net/f.log" 2>&1; fi
+printf '%s\n' "$recipe" > "$n/.recipe"
 cp "$n"/lib/lib{curl,ssl,crypto}.a "$d/lib/"; cp -r "$n/include/curl" "$n/include/openssl" "$d/inc/"
 unzip -qojp "$D/$sdl" 'sdl2dll/dll/libSDL2-2.0.so' > "$d/lib/libSDL2-2.0.so.0"
 mkdir "$d/inc/SDL2"; tar xzf "$D/SDL2.tar.gz" -C "$d/inc/SDL2" --strip-components=2 --wildcards 'SDL2-*/include/*.h'; tar xzf "$D/vulkan-headers.tar.gz" -C "$d/inc" --strip-components=2 --wildcards 'Vulkan-Headers-*/include/vulkan' 'Vulkan-Headers-*/include/vk_video'
@@ -50,7 +66,7 @@ cp "$port/x86/launcher/icon.svg" "$d/"; cp "$port"/x86/launcher/hook.{dll,runtim
 "$cc" -shared -s -fPIC -O2 "$port/x86/launcher/video.c" -I"$n/include" "$n"/lib/lib{avformat,avcodec,swresample,avutil}.a -Wl,-Bsymbolic -lm -lpthread -o "$d/launcher/mfplat.dll"; for x in mfreadwrite ole32; do cp "$d/launcher/mfplat.dll" "$d/launcher/$x.dll"; done
 printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/tools/mod.py" "$@"\n' > "$d/bin/mod"; for x in shortcuts saves; do printf '#!/bin/sh\nexec "$SM64DS_DEV/python/bin/python3" "$SM64DS_DEV/src/port/linux/start.py" %s\n' $x > "$d/bin/$x"; done; chmod +x "$d"/bin/*
 # ---- ours
-cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c)
+cp "$port"/x86/*.{c,h,py,txt} "$d/src/port/x86/"; rm -f "$d/src/port/x86/testlib.c"; cp -r "$port/x86/host/." "$d/src/port/x86/host/"; cp "$port"/x86/launcher/unpack.py "$d/src/port/x86/launcher/"; cp "$port"/android/native/*.{c,h} "$d/src/port/android/native/"; (cd "$d/src/port/android/native"; rm -f app.c play.c dn.c link.h video.c sound.c)
 cp -r "$port/third_party/stb" "$d/src/port/third_party/"; cp "$port/wasm/host_linux/vk.h" "$d/src/port/wasm/host_linux/"; cp "$port"/linux/*.{c,h,py} "$d/src/port/linux/"; cp "$port"/linux/tools/cc.py "$port"/android/tools/{fetch,translate,mod}.py "$d/src/port/linux/tools/"
 for x in gx.vert gx.frag full.vert compose.frag; do glslc --target-env=vulkan1.1 -O -mfmt=c -o "$d/spv/$x.inc" "$port/android/native/$x"; done; glslc --target-env=vulkan1.1 -O -DZ -mfmt=c -o "$d/spv/gx_z.frag.inc" "$port/android/native/gx.frag"
 # ---- for an iPhone (start.py, iphone): our app, which only a Mac can build (.github/workflows/ios-app.yml), when it is in dl/, and what makes the game for it

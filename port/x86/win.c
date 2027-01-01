@@ -74,8 +74,10 @@ static int g_held, g_first, g_let, g_main_has;     /* the turn is taken; the mai
 int win_stays; volatile int win_over; static int g_threads, g_code;
 static void count(int by) { __atomic_add_fetch(&g_threads, by, __ATOMIC_SEQ_CST); }
 static void gone(void) __attribute__((noreturn));
+static void signal_stack_end(void);
 static void gone(void)
 {
+    signal_stack_end();
     count(-1);
 #ifdef __APPLE__
     pthread_exit(NULL);
@@ -570,13 +572,24 @@ W(FlsSetValue, 2) { if (a[0] >= 128) return win_error(87); me->fls[a[0]] = a[1];
 static u32 g_tls;                                          /* the image's TLS directory */
 static u32 g_peb;
 static void callbacks(Cpu *c, u32 why) { if (g_tls) for (u32 p = L32(g_tls + 12); p && L32(p); p += 4) CALL(c, L32(p), x86_base, why, 0); }
+static void thread_free(Thread *t)
+{
+    w_VirtualFree(NULL, (const u32[]){L32(t->teb + 8), 0, 0x8000});
+    w_VirtualFree(NULL, (const u32[]){t->teb, 0, 0x8000});
+    free(t);
+}
 static Thread *thread_new(u32 stack)
 {
     Thread *t = calloc(1, sizeof *t);
     static u32 id = 100;
+    if (!t) return NULL;
     stack = (stack + 0xFFFFu) & ~0xFFFFu; if (stack < 0x100000u) stack = 0x100000u;
     const u32 s = win_alloc(0, stack, 0x3000, 4), b = win_alloc(0, 0x10000, 0x3000, 4);
-    if (!t || !s || !b) { free(t); return NULL; }
+    if (!s || !b) {
+        if (s) w_VirtualFree(NULL, (const u32[]){s, 0, 0x8000});
+        if (b) w_VirtualFree(NULL, (const u32[]){b, 0, 0x8000});
+        free(t); return NULL;
+    }
     t->teb = b; t->id = id += 4; t->now = &t->cpu;
     t->cpu.esp = s + stack - 64; t->cpu.fs = b; t->cpu.cw = 0x27F; t->cpu.mxcsr = 0x1F80;
     S32(b, ~0u); S32(b + 4, s + stack); S32(b + 8, s); S32(b + 0x18, b); S32(b + 0x20, (u32)getpid()); S32(b + 0x24, t->id); S32(b + 0x30, g_peb);
@@ -594,9 +607,9 @@ static void thread_end(u32 code)
     callbacks(t->now, 3);
     struct Object *o = OB(t->handle);
     o->code = code; o->on = 1; win_close(t->handle); changed();
-    w_VirtualFree(t->now, (const u32[]){L32(t->teb + 8), 0, 0x8000});
-    w_VirtualFree(t->now, (const u32[]){t->teb, 0, 0x8000});
-    me = NULL; free(t);
+    signal_stack_end();
+    thread_free(t);
+    me = NULL;
     win_leave();
     count(-1);
 }
@@ -622,7 +635,26 @@ enum { STACK = 64 << 20, FIBER_STACK = 16 << 20, MAIN_STACK = 512 << 20 };
 #ifndef MAP_STACK
 #define MAP_STACK 0
 #endif
-static void signal_stack(void) { stack_t s = {.ss_sp = malloc(65536 * 4), .ss_size = 65536 * 4}; sigaltstack(&s, NULL); }
+static _Thread_local stack_t signal_old;
+static _Thread_local void *signal_mem;
+static void signal_stack(void)
+{
+    if (signal_mem) return;
+    const size_t n = 65536 * 4;
+    void *p = malloc(n);
+    if (!p) return;
+    stack_t s = {.ss_sp = p, .ss_size = n};
+    if (sigaltstack(&s, &signal_old)) { free(p); return; }
+    signal_mem = p;
+}
+static void signal_stack_end(void)
+{
+    if (!signal_mem) return;
+    stack_t off = {.ss_flags = SS_DISABLE};
+    if (sigaltstack(&signal_old, NULL) && sigaltstack(&off, NULL)) return;
+    free(signal_mem);
+    signal_mem = NULL;
+}
 static void *thread_main(void *p)
 {
     me = p; signal_stack(); if (host_on()) win_core(5);
@@ -647,7 +679,7 @@ static u32 thread_start(u32 stack, u32 f, u32 arg, u32 id)
     pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, STACK); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     const u32 h = t->handle;
     count(1);
-    if (pthread_create(&t->p, &at, thread_main, t)) { count(-1); win_close(h); return win_error(8); }
+    if (pthread_create(&t->p, &at, thread_main, t)) { count(-1); win_close(h); win_close(h); thread_free(t); return win_error(8); }
     return h;
 }
 u32 win_start(u32 f, u32 arg) { return thread_start(0, f, arg, 0); }
@@ -976,7 +1008,7 @@ void x86_guard(u32 base)
    free: a phone's cores are not equally fast, and in three equal parts the game waited 4 ms of every tick for the slow ones (Oppo Find X9 Pro). */
 enum { HELPERS = 2, PARTS = 12 };
 u64 win_row_wait;
-static struct { Sem go; Thread *t; } g_help[HELPERS]; static u32 g_rows_fn, g_rows_ctx; static int g_rows, g_parts, g_parts_left, g_parts_done;
+static struct { Sem go; Thread *t; pthread_t p; int made; } g_help[HELPERS]; static u32 g_rows_fn, g_rows_ctx; static int g_rows, g_parts, g_parts_left, g_parts_done;
 static void rows_do(Cpu *c)                     /* a part that is left belongs to the rows of now: they can't end without it. A helper that comes late finds none */
 {
     for (int k; (k = __atomic_fetch_sub(&g_parts_left, 1, __ATOMIC_ACQ_REL)) > 0; __atomic_add_fetch(&g_parts_done, 1, __ATOMIC_RELEASE)) {
@@ -988,20 +1020,38 @@ static void *help_main(void *x)
 {
     const long k = (long)x; me = g_help[k].t; me->loose = 1; if (host_on()) win_core(5);
     host_worker();
-    for (;;) { sem_take(&g_help[k].go); if (win_over) gone(); rows_do(&me->cpu); }
+    for (;;) { sem_take(&g_help[k].go); if (win_over) break; rows_do(&me->cpu); }
+    count(-1);
     return NULL;
 }
 static void help_over(void) { for (int k = 0; k < HELPERS; ++k) if (g_help[k].t) sem_give(&g_help[k].go); }
+static void help_join(void)
+{
+    for (int k = 0; k < HELPERS; ++k) if (g_help[k].t) {
+        pthread_join(g_help[k].p, NULL);
+        free(g_help[k].t);
+        g_help[k].t = NULL;
+    }
+    for (int k = 0; k < HELPERS; ++k) if (g_help[k].made) { sem_free(&g_help[k].go); g_help[k].made = 0; }
+}
 void HOOK_parallel_rows(Cpu *c)                 /* (rows, min_rows, fn(ctx, y0, y1), ctx, switch) */
 {
     static int busy, there;
     const int rows = (i32)L32(c->esp + 4), least = (i32)L32(c->esp + 8);
     if (busy || rows < least || rows < 3 || L32(AT_par_serial) || win_loose()) { ORIG_parallel_rows(c); return; }
     if (!there) {
-        there = 1;
-        for (long k = 0; k < HELPERS; ++k) { pthread_t p; sem_make(&g_help[k].go); g_help[k].t = thread_new(1u << 20); if (!g_help[k].t || pthread_create(&p, NULL, help_main, (void *)k)) there = 0; else count(1); }
+        int ok = 1;
+        for (long k = 0; k < HELPERS; ++k) {
+            if (sem_make(&g_help[k].go)) { ok = 0; break; }
+            g_help[k].made = 1;
+            g_help[k].t = thread_new(1u << 20);
+            if (!g_help[k].t) { ok = 0; break; }
+            count(1);
+            if (pthread_create(&g_help[k].p, NULL, help_main, (void *)k)) { count(-1); thread_free(g_help[k].t); g_help[k].t = NULL; ok = 0; break; }
+        }
+        there = ok ? 1 : -1;
     }
-    if (!there) { ORIG_parallel_rows(c); return; }
+    if (there < 0) { ORIG_parallel_rows(c); return; }
     busy = 1; g_rows_fn = L32(c->esp + 12); g_rows_ctx = L32(c->esp + 16); g_rows = rows; g_parts = rows < PARTS ? rows : PARTS; g_parts_done = 0;
     __atomic_store_n(&g_parts_left, g_parts, __ATOMIC_RELEASE);
     for (int k = 0; k < HELPERS; ++k) sem_give(&g_help[k].go);
@@ -1093,7 +1143,7 @@ static __attribute__((noinline)) int start(char **argv, int argc)        /* on i
     sigaction(SIGSEGV, &sa, &g_before[0]); sigaction(SIGBUS, &sa, &g_before[1]); signal(SIGPIPE, SIG_IGN);
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, MAIN_STACK);
     count(1);
-    if (pthread_create(&t, &at, run, NULL)) { perror("thread"); return 1; }
+    if (pthread_create(&t, &at, run, NULL)) { count(-1); perror("thread"); return 1; }
     pthread_join(t, NULL);
     /* only with win_stays: a program that ends otherwise takes the process with it */
     int left = 0; for (int k = 0; (left = __atomic_load_n(&g_threads, __ATOMIC_SEQ_CST)) > 0 && k < 500; ++k) nanosleep(&(struct timespec){0, 10000000}, NULL);
@@ -1101,7 +1151,7 @@ static __attribute__((noinline)) int start(char **argv, int argc)        /* on i
     win_files_close(); win_net_close(1);
     sigaction(SIGSEGV, &g_before[0], NULL); sigaction(SIGBUS, &g_before[1], NULL);
     if (!left) for (u32 k = 1; k < 1024; ++k) if (g_fiber[k]) { if (g_fiber[k]->stack) munmap(g_fiber[k]->stack, FIBER_STACK); free(g_fiber[k]); }
-    if (left) fprintf(stderr, "[win] %d threads did not come home: their memory stays\n", left); else munmap(AT(0), 1ull << 32);
+    if (left) fprintf(stderr, "[win] %d threads did not come home: their memory stays\n", left); else { help_join(); munmap(AT(0), 1ull << 32); }
     fflush(NULL);
     return g_code;
 }

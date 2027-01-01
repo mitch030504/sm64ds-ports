@@ -7,11 +7,12 @@ on:
   push:
     branches: [main, ios]
     tags: ['v*']
-    paths: ['port/ios/**', 'port/android/native/**', '.github/workflows/ios.yml']
+    paths: ['port/ios/**', 'port/android/native/**', '.github/workflows/ios.yml', '.github/check-tag.sh']
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -25,6 +26,8 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      skip-mac: ${{ steps.release-tag.outputs.skip-mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -37,9 +40,15 @@ jobs:
           port/ios/build.sh shaders out/spv; port/ios/build.sh reference out/reference.ppm; port/ios/build.sh lib out/lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: parts, path: out, if-no-files-found: error, retention-days: 3}
+      - name: Check for a simultaneous release tag
+        id: release-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/check-tag.sh ios.yml
 
   mac:
     needs: linux
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.linux.outputs.skip-mac != 'true'
     runs-on: macos-26
     timeout-minutes: 30
     env:

@@ -67,8 +67,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.1.tar.gz | tar xz
-cd sm64ds-ports-0.7.1
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.2.tar.gz | tar xz
+cd sm64ds-ports-0.7.2
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -284,6 +284,7 @@ launcher. They start from the finished PC release instead.
 | `port/linux/` | the desktop: its window, the starter, and what builds the AppImage. The rest it shares with the phone |
 
 [GitHub Actions](https://github.com/mitch030504/sm64ds-ports/actions/workflows/ports.yml) runs quick tests on pushes to main and on pull requests. The ports workflow builds packages affected by the changed files. Release tags and manual runs build all five ports. The iPhone app also has a separate workflow for changes on main. Android and Quest test builds use test keys and cannot install over a released app.
+On main, CI skips duplicate Mac work when the matching release tag points to the same commit and its workflow has succeeded or its Mac job is running or has succeeded. A queued Mac job gets up to a minute to start. On lookup failure or timeout, the main build proceeds. Run the packaging checks with `bash port/x86/ci/packaging.sh`.
 `port/x86/ci/check.sh DIR` checks on your own PC in seconds that all C code compiles and links, without the game.
 
 `port/x86/x86c.py` turns the machine code of `walk_window.exe` into C, function by function, and clang makes a program of that on the device.

@@ -32,9 +32,8 @@ final class App {
     static native void begin(AssetManager assets, String outside, String inside, String programs, int width, int height, int hz, boolean game);
     /** What Java has to do next, or null: "open ADDRESS", "pick mod", "play", "back", "end". */
     static native String order();
-    static native String said();
-    /** 0 to 100, -1 nobody knows, -2 the ROM is asked for, -3 it failed. */
-    static native int far();
+    /** The status text; to[0] receives 0 to 100, -1 nobody knows, -2 the ROM is asked for, -3 it failed. */
+    static native String said(int[] to);
     /** 0 the launcher is not there yet, 1 as before, 2 a new picture is in the bitmap. */
     static native int picture(Bitmap b);
     /** Something is to be written in the launcher, so far down in its picture; 0 not. */

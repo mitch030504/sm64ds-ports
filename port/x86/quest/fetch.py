@@ -1,12 +1,13 @@
 """port/x86/quest/fetch.py KIT OUTSIDE: Tango's newest release from tangos.dev, checked, as the folder KIT, if there is none yet; and the player's own cartridge dump (.nds, European) out of
 the folder OUTSIDE, which a PC can reach, into KIT. 3: there is no dump. As launcher/install.sh on the Frame"""
-import hashlib, json, os, shutil, sys, urllib.request, zipfile
+import os, sys                                                            # the others where they are used: this runs at every start, nearly always with nothing to do
 
 kit, outside = sys.argv[1:3]
 new, got = kit + ".new", kit + ".zip"
 
 
 def get(url, f=None):
+    import urllib.request
     with urllib.request.urlopen(url, timeout=60) as r:
         if not f: return r.read()
         size, have = int(r.headers.get("Content-Length") or 0), 0
@@ -17,6 +18,7 @@ def get(url, f=None):
 
 
 def release():
+    import hashlib, json, shutil, zipfile
     m = json.loads(get("https://tangos.dev/port/manifest.json"))
     if not m["zipUrl"].startswith("https://tangos.dev/"): sys.exit("the release is not on tangos.dev?")
     with open(got, "w+b") as f:
@@ -45,6 +47,7 @@ place = kit + "/PLACE YOUR ROM HERE"
 if os.path.isdir(kit + "/extracted/dsd") or os.path.isdir(place) and any(n.lower().endswith(".nds") for n in os.listdir(place)): sys.exit()
 for n in sorted(os.listdir(outside)):
     if n.lower().endswith(".nds") and european(os.path.join(outside, n)):
+        import shutil
         os.makedirs(place, exist_ok=True)
         shutil.copyfile(os.path.join(outside, n), place + "/part"); os.replace(place + "/part", place + "/" + n)
         sys.exit()

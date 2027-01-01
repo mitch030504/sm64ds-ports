@@ -59,6 +59,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private LinearLayout failed;
     private boolean shown;
     private String lastSaid = "";
+    private final int[] progress = new int[1];
     private int frames;
 
     private FileObserver downloads;                          // Android stops one that nobody holds
@@ -122,7 +123,11 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     }
     @Override protected void onDestroy() { super.onDestroy(); if (isFinishing()) { stopService(new Intent(this, Stay.class)); System.exit(0); } }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) App.whole(this); }
-    private boolean busy() { return desk.getVisibility() != View.VISIBLE && App.far() > -2; }
+    private boolean busy() {
+        if (desk.getVisibility() == View.VISIBLE) return false;
+        App.said(progress);
+        return progress[0] > -2;
+    }
 
     @Override public void doFrame(long t) {
         if (!shown) return;
@@ -133,8 +138,8 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
         if (p != 0) desk.steer(t);
         show(desk, p != 0); show(words, p == 0); place();
         if (p == 0 && frames++ % 10 == 0) {
-            int far = App.far();
-            String now = App.said();
+            String now = App.said(progress);
+            int far = progress[0];
             if (!now.equals(lastSaid)) say.setText(lastSaid = now);
             show(bar, far >= -1); show(choose, far == -2); show(failed, far == -3);
             bar.setIndeterminate(far < 0);

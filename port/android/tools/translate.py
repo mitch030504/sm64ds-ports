@@ -96,7 +96,10 @@ if not repeat and same and installed and old_native == native_id:
 reusable = complete and os.path.isfile(out + "/base.o")
 if hasattr(cc, "maker"): reusable = reusable and os.path.isfile(out + "/base/table.o")
 if not repeat and reusable and same:
-    shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
+    if made(out + "/obj") != stamp + "\n" + content:
+        shutil.rmtree(out + "/obj", ignore_errors=True); os.mkdir(out + "/obj")
+        write(out + "/obj", stamp + "\n" + content)
+    _, jobs = tune(cc, out, base, BASE, trial=False)
     finish(out, compile_all(ours(out), build, jobs))
     with open(out + "/inputs", "w") as f: f.write(content)
     write(out, stamp)

@@ -448,16 +448,17 @@ static jstring orders(JNIEnv *e, jclass c)
     for (char *p = s; *p; ++p) if (*p & 0x80) *p = '?';              /* JNI wants its own kind of UTF-8; addresses and paths are plain */
     return any ? (*e)->NewStringUTF(e, s) : NULL;
 }
-static jstring said(JNIEnv *e, jclass c)
+static jstring said(JNIEnv *e, jclass c, jintArray to)
 {
     (void)c;
     char s[700]; int left = -1;
     pthread_mutex_lock(&g_lock); snprintf(s, sizeof s, "%s", g_work.say); const int p = g_work.percent; pthread_mutex_unlock(&g_lock);
-    if (p >= 0 && percent(&left) >= 0 && left >= 0) { const size_t n = strlen(s); snprintf(s + n, sizeof s - n, left < 90 ? "\nAbout a minute left." : "\nAbout %d minutes left.", (left + 30) / 60); }
+    const int r = p >= 0 ? percent(&left) : p;
+    if (p >= 0 && r >= 0 && left >= 0) { const size_t n = strlen(s); snprintf(s + n, sizeof s - n, left < 90 ? "\nAbout a minute left." : "\nAbout %d minutes left.", (left + 30) / 60); }
     if (left == -2) snprintf(s, sizeof s, "Testing compiler settings. About half a minute.");
+    (*e)->SetIntArrayRegion(e, to, 0, 1, (const jint[]){r});
     return (*e)->NewStringUTF(e, s);
 }
-static jint far(JNIEnv *e, jclass c) { (void)e; (void)c; pthread_mutex_lock(&g_lock); const int p = g_work.percent; pthread_mutex_unlock(&g_lock); int left; return p >= 0 ? percent(&left) : p; }
 /* the launcher's picture. 0: none yet, 1: as before, 2: a new one is in the bitmap */
 static jint picture(JNIEnv *e, jclass c, jobject bitmap)
 {
@@ -551,7 +552,7 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *none)
 
     if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6)) return -1;
     static const JNINativeMethod it[] = {
-        {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "()Ljava/lang/String;", (void *)said}, {"far", "()I", (void *)far},
+        {"begin", "(Landroid/content/res/AssetManager;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIZ)V", (void *)begin}, {"order", "()Ljava/lang/String;", (void *)orders}, {"said", "([I)Ljava/lang/String;", (void *)said},
         {"picture", "(Landroid/graphics/Bitmap;)I", (void *)picture}, {"writing", "()I", (void *)writing}, {"aim", "([I)I", (void *)aim}, {"retry", "()V", (void *)retry}, {"home", "()Z", (void *)home}, {"event", "(III)V", (void *)event}, {"pad", "(IZIFFFFFF)V", (void *)pad}, {"asked", "()Z", (void *)pad_asked}, {"surface", "(Landroid/view/Surface;II)V", (void *)surface},
         {"secondSurface", "(Landroid/view/Surface;II)V", (void *)second_surface}, {"second", "(FFZ)V", (void *)second},
         {"press", "(IZ)V", (void *)press}, {"letter", "(I)V", (void *)letter}, {"mouse", "(IIIZ)V", (void *)mouse}, {"mouseBy", "(II)V", (void *)mouse_by}, {"wheel", "(I)V", (void *)wheel}, {"three", "(I)V", (void *)three}, {"away", "(Z)V", (void *)away}, {"quit", "()V", (void *)quit}, {"pasted", "(Ljava/lang/String;)V", (void *)pasted}, {"state", "()I", (void *)state}};

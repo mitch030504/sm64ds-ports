@@ -1,5 +1,5 @@
 """Resumption and first-error behavior with a synthetic compiler. No game or SDK."""
-import contextlib, io, os, runpy, subprocess, sys, tempfile
+import contextlib, io, json, os, runpy, subprocess, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -38,6 +38,7 @@ def check():
                 Path(args[3]).touch()
 
         def link(objs, target, more):
+            if fail == 'final-link': raise SystemExit('final link failed')
             Path(target).write_text(Path(objs[-1]).read_text())
 
         cc = SimpleNamespace(BASE=[], GAME=[], clang=['cc'], dev=tmp, jobs=1, lib=tmp, link=link,
@@ -45,9 +46,23 @@ def check():
                              FILES=[str(d/'native.c')])
         script = str(port / 'android/tools/translate.py')
 
-        def build(error=None):
-            seen.clear()
-            with patch.dict(sys.modules, cc=cc), patch.object(tune, 'tune', return_value=('-O2', 1)), \
+        workers = []
+        compile_all, real_tune, real_limit = tune.compile_all, tune.tune, tune.limit
+
+        def recording_compile_all(todo, builder, jobs):
+            workers.append(jobs)
+            return compile_all(todo, builder, jobs)
+
+        def profile_tune(cc, part, key, flags, trial=True):
+            if Path(part) != out: return '-O2', 1
+            return real_tune(cc, part, key, flags, trial)
+
+        def build(error=None, cap=None):
+            seen.clear(); workers.clear()
+            with patch.dict(sys.modules, cc=cc), patch.object(tune, 'tune', side_effect=profile_tune), \
+                 patch.object(tune, 'compile_all', recording_compile_all), \
+                 patch.object(tune, 'measure', side_effect=AssertionError('unexpected compiler trial')), \
+                 patch.object(tune, 'limit', side_effect=lambda n: cap or real_limit(n)), \
                  patch.object(sys, 'argv', [script, tmp, str(kit), str(out)]), contextlib.redirect_stdout(io.StringIO()):
                 try: runpy.run_path(script, run_name='__main__')
                 except SystemExit as e: assert e.code == error, e.code
@@ -69,11 +84,41 @@ def check():
         build()
         assert not seen
         (d/'game.id').write_text('v3')
+        fail = 'final-link'
+        build('final link failed')
+        assert seen == ['native.c'] and (out/'game.so').read_text() == 'new'
+        build('final link failed')
+        assert not seen
+        (d/'native.h').write_text('newer')
+        (d/'game.id').write_text('v4')
+        build('final link failed')
+        assert seen == ['native.c'] and (out/'game.so').read_text() == 'new'
+        assert (out/'made').read_text().splitlines()[1] == 'v2'
+        fail = None
         build()
-        assert seen == ['native.c']
+        assert not seen and (out/'game.so').read_text() == 'newer'
         out.rename(d/'game.previous')
         build()
-        assert not seen and (out/'game.so').read_text() == 'new'
+        assert not seen and (out/'game.so').read_text() == 'newer'
+
+        # Relink uses only a compatible saved profile and the current worker cap.
+        cc.jobs = 6
+        base = (out/'made').read_text().splitlines()[0]
+        profile = dict(version=1, build=base, opt='-O2', jobs=1)
+        (out/'compiler.json').write_text(json.dumps(profile))
+        (d/'game.id').write_text('v5')
+        build(cap=3)
+        assert workers == [1], workers
+        profile['jobs'] = 6
+        (out/'compiler.json').write_text(json.dumps(profile))
+        (d/'game.id').write_text('v6')
+        build(cap=2)
+        assert workers == [2], workers
+        profile.update(build='incompatible', jobs=1)
+        (out/'compiler.json').write_text(json.dumps(profile))
+        (d/'game.id').write_text('v7')
+        build(cap=2)
+        assert workers == [2], workers
 
         # Official 0.7.0 bases are reusable only with their matching new keys.
         for key, old in [('ed4ea9002403e619', 'f9d66a74c5d7041d'), ('e722b5118f69f2f5', '661223b1386c9540'),

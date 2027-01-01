@@ -34,13 +34,16 @@ P
         l/Avalonia.{Base,Controls,Desktop,Dialogs,HarfBuzz,Headless,Markup,Markup.Xaml,OpenGL,Skia,Themes.Fluent,X11} l/{HarfBuzzSharp,SkiaSharp,MicroCom.Runtime,hook} > cross/list
     sed 's#.*/##' cross/list > net/names; while read -r x; do [ -e "net/$x.dll" ] || { echo "$x is not there"; exit 1; }; done < cross/list; du -sh net lib cross;;
 native)
-    mkdir -p o; chmod +x cross/mono-aot-cross
+    mkdir -p o; [ -s cross/list ] || { echo "cross/list is empty"; exit 1; }
+    sed 's#.*/##' cross/list > o/names; cmp -s o/names net/names || { echo "net/names does not match cross/list"; exit 1; }
+    chmod +x cross/mono-aot-cross
     one() { n=${1#*/}; [ -s "o/$n.o" ] || { MONO_PATH=net/bcl:net/l:net/w cross/mono-aot-cross "--aot=asmonly,full,interp,static,nodebug,outfile=o/$n.s" "net/$1.dll" && xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -c "o/$n.s" -o "o/$n.part" && mv "o/$n.part" "o/$n.o" && rm "o/$n.s"; } > "o/$n.log" 2>&1 || { tail -5 "o/$n.log"; exit 255; }; }
     export -f one; xargs -P "$(sysctl -n hw.ncpu)" -I{} bash -c 'one {}' < cross/list
     link() { xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -dynamiclib -nostdlib++ -Wl,-undefined,dynamic_lookup -Wl,-x -install_name "@rpath/$1" -o "lib/$1" "${@:2}"; }
-    link net.dylib o/*.o
+    objs=(); while read -r x; do n=${x#*/}; [ -s "o/$n.o" ] || { echo "$n.o is not there"; exit 1; }; objs+=("o/$n.o"); done < cross/list
+    link net.dylib "${objs[@]}"
     # Microsoft's libmonosgen-2.0.dylib has only the empty part marshal-ilgen, which what is compiled here needs
     link libmonosgen-2.0.dylib -Wl,-force_load,cross/libmonosgen-2.0.a -Wl,-force_load,cross/libmono-component-marshal-ilgen-static.a cross/libmono-component-*-stub-static.a -framework Foundation -lobjc -lz -liconv
-    while read -r x; do s=$(tr '.-' '__' <<< "$x"); xcrun nm -gU lib/net.dylib | grep "_mono_aot_module_${s}_info$" > /dev/null || { echo "$x is not in net.dylib"; exit 1; }; done < net/names; ls -la lib;;
+    xcrun nm -gU lib/net.dylib > o/net.nm; while read -r x; do s=$(tr '.-' '__' <<< "$x"); grep "_mono_aot_module_${s}_info$" o/net.nm > /dev/null || { echo "$x is not in net.dylib"; exit 1; }; done < net/names; ls -la lib;;
 *) echo "$1?"; exit 2;;
 esac

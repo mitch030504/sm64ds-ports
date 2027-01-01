@@ -67,6 +67,7 @@ jobs:
         run: |
           python3 port/x86/ci/translation.py
           python3 port/x86/ci/setup_test.py
+          bash port/x86/ci/packaging.sh
       - name: Benchmark decisions and settings preservation
         run: python3 port/x86/ci/benchmark.py
       - name: Tests of the Android app
@@ -89,6 +90,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      - id: netrecipe
+        run: |
+          recipe=$(port/linux/build.sh --net-recipe)
+          echo "key=linux-net-1-$recipe" >> "$GITHUB_OUTPUT"
+      - id: netcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: {path: '${{ runner.temp }}/out/net/out', key: '${{ steps.netrecipe.outputs.key }}'}
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends glslc squashfs-tools > /dev/null
       - run: J=4 port/linux/build.sh "$RUNNER_TEMP/out" "${{ needs.check.outputs.version }}"
       - if: failure()
@@ -100,6 +108,9 @@ jobs:
           "$d/python/bin/python3" -I -c 'import capstone, ssl, tkinter'
           "$d/dotnet/dotnet" --list-runtimes | grep Microsoft.NETCore.App
           "$GITHUB_WORKSPACE/port/x86/ci/check.sh" "$RUNNER_TEMP/check" linux "$d"
+      - if: steps.netcache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mitch030504/sm64ds-ports'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: {path: '${{ runner.temp }}/out/net/out', key: '${{ steps.netcache.outputs.cache-primary-key }}'}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: linux, path: '${{ runner.temp }}/out/SM64DS-linux-x86_64.AppImage', if-no-files-found: error, retention-days: 14}
 

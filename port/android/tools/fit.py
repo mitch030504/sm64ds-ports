@@ -5,7 +5,11 @@ import os, sys
 dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
 here, new = dev + "/src/port/x86/launcher", out + ".new"
 exe = kit + "/SM64DSLauncher.exe"
-stamp = "%s %d %d" % (sys.argv[4].strip(), os.stat(exe).st_size, os.stat(exe).st_mtime_ns)
+try:
+    key = open(dev + "/launcher.id").read().strip()
+except OSError:
+    key = sys.argv[4].strip()                                         # dev trees before launcher.id used the whole archive's ID
+stamp = "%s %d %d" % (key, os.stat(exe).st_size, os.stat(exe).st_mtime_ns)
 try:
     if open(out + "/made").read() == stamp: sys.exit()
 except OSError: pass

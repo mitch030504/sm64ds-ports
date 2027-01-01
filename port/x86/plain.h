@@ -44,7 +44,13 @@ static inline int cond_by(pthread_cond_t *c, pthread_mutex_t *m, const struct ti
 #ifdef PLAIN
 /* a count to wait for, instead of semaphore.h */
 typedef struct { pthread_mutex_t m; pthread_cond_t c; unsigned n; } Sem;
-static inline void sem_make(Sem *s) { pthread_mutex_init(&s->m, NULL); pthread_cond_init(&s->c, NULL); s->n = 0; }
+static inline int sem_make(Sem *s)
+{
+    if (pthread_mutex_init(&s->m, NULL)) return -1;
+    if (pthread_cond_init(&s->c, NULL)) { pthread_mutex_destroy(&s->m); return -1; }
+    s->n = 0; return 0;
+}
+static inline void sem_free(Sem *s) { pthread_cond_destroy(&s->c); pthread_mutex_destroy(&s->m); }
 static inline void sem_give(Sem *s) { pthread_mutex_lock(&s->m); ++s->n; pthread_cond_signal(&s->c); pthread_mutex_unlock(&s->m); }
 static inline void sem_take(Sem *s) { pthread_mutex_lock(&s->m); while (!s->n) pthread_cond_wait(&s->c, &s->m); --s->n; pthread_mutex_unlock(&s->m); }
 
@@ -60,7 +66,8 @@ static inline int page_level(const uint8_t want[IN_ONE], const uint8_t watch[IN_
 #else
 #include <semaphore.h>
 typedef sem_t Sem;
-static inline void sem_make(Sem *s) { sem_init(s, 0, 0); }
+static inline int sem_make(Sem *s) { return sem_init(s, 0, 0); }
+static inline void sem_free(Sem *s) { sem_destroy(s); }
 static inline void sem_give(Sem *s) { sem_post(s); }
 static inline void sem_take(Sem *s) { while (sem_wait(s)) { } }
 #endif

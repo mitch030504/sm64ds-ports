@@ -125,7 +125,7 @@ def measure(cc, part, tmp, flags, jobs, budget=35):
     return dict(opt=select(*runs.values()), jobs=fastest, profiles=runs, units_per_second=speeds)
 
 
-def tune(cc, part, key, flags):
+def tune(cc, part, key, flags, trial=True):
     path = part + '/compiler.json'
     jobs = limit(cc.jobs)
     try:
@@ -133,6 +133,7 @@ def tune(cc, part, key, flags):
         if r['version'] == 1 and r['build'] == key and r['opt'] in ('-O2', '-O3') and type(r['jobs']) is int:
             return r['opt'], max(1, min(jobs, r['jobs']))
     except (OSError, ValueError, TypeError, KeyError): pass
+    if not trial: return '-O2', jobs
     def save(data):
         with open(path + '.new', 'w') as f: json.dump(dict(version=1, build=key, **data), f)
         os.replace(path + '.new', path)
