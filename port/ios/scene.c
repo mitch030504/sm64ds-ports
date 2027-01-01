@@ -23,6 +23,7 @@ uint64_t host_clock_ns(int real) { struct timespec t; clock_gettime(real ? CLOCK
 void host_sleep_ns(uint64_t ns) { struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)}; nanosleep(&t, NULL); }
 int aid_wants(void) { return 0; }
 void bench_present(int a, int b, double c, double d, int e, int f, int g, int h, int i) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; }      /* Apple's linker wants it there, weak or not */
+void bench_gpu_sample(double ms, int status) { (void)ms; (void)status; }
 uint32_t aid_present(const uint32_t *px, int w, int h, int pitch) { (void)px; (void)w; (void)h; (void)pitch; return 0; }
 u32 w2c_port_gpu_ready(void *p);
 u32 w2c_port_gpu_draw(void *p, u32 at);
