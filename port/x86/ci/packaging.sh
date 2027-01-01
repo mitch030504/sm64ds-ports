@@ -137,6 +137,7 @@ mkdir "$t/quest-extracted"; tar -xpf "$t/quest-pack/dev.tgz" -C "$t/quest-extrac
                 jq --argjson id "${2##*/}" '.workflow_runs[] | select(.id == $id) |
                     . + {event:"push",head_repository:{full_name:"owner/repo"},path:(if .id == 13 then ".github/workflows/unrelated.yml" elif .head_branch == "main" then ".github/workflows/ios-app.yml" else ".github/workflows/ios-tools.yml" end)}' <<< "$tool_runs" ;;
             */actions/runs/12/artifacts*) printf '%s\n' "$tool_artifacts_12" ;;
+            */actions/runs/12/jobs*) printf '%s\n' "$tool_jobs" ;;
             */actions/runs/11/artifacts*) printf '%s\n' "$tool_artifacts_11" ;;
             */actions/runs/99/artifacts*) printf '%s\n' "$tool_artifacts_12" ;;
             */actions/runs/99) printf '%s\n' '{"id":99,"event":"push","head_repository":{"full_name":"owner/repo"},"path":".github/workflows/ios-tools.yml","head_branch":"ios-tools","head_sha":"pinned-sha","status":"completed","conclusion":"success"}' ;;
@@ -165,6 +166,11 @@ mkdir "$t/quest-extracted"; tar -xpf "$t/quest-pack/dev.tgz" -C "$t/quest-extrac
     if bash .github/ios-tools.sh select test-sha > /dev/null 2>&1; then exit 1; fi
     export tool_runs='{"workflow_runs":[{"id":12,"head_branch":"main","head_sha":"other-sha","status":"completed","conclusion":"success"}]}'
     [ "$(bash .github/ios-tools.sh select test-sha)" = 12 ]
+    export tool_runs=${tool_runs/success/failure}
+    export tool_jobs='{"jobs":[{"name":"rebuild / tools (iphoneos)","head_sha":"other-sha","conclusion":"success"},{"name":"rebuild / tools (iphonesimulator)","head_sha":"other-sha","conclusion":"success"}]}'
+    [ "$(bash .github/ios-tools.sh select test-sha)" = 12 ]
+    export tool_jobs=${tool_jobs/success/failure}
+    [ "$(IOS_TOOLS_REBUILD=true bash .github/ios-tools.sh select test-sha)" = rebuild ]
     export IOS_TOOLS_RUN=99 IOS_TOOLS_SHA=pinned-sha
     [ "$(bash .github/ios-tools.sh select test-sha)" = 99 ]
 )

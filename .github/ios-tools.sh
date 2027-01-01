@@ -132,12 +132,21 @@ while :; do
         [ -n "$id" ] || continue
         run=$(gh api "repos/$repo/actions/runs/$id") || fail "Could not verify tools run $id"
         sha=$(jq -er --arg sha "$pin_sha" --arg repo "$repo" '
-            select(.status == "completed" and .conclusion == "success" and
+            select(.status == "completed" and
+              (.conclusion == "success" or (.conclusion == "failure" and .path == ".github/workflows/ios-app.yml")) and
               .head_repository.full_name == $repo and (.event == "push" or .event == "workflow_dispatch") and
               (.head_branch == "main" or .head_branch == "ios-tools") and
               (.path == ".github/workflows/ios-tools.yml" or (.head_branch == "main" and .path == ".github/workflows/ios-app.yml")) and
               ($sha == "" or .head_sha == $sha)) | .head_sha
         ' <<< "$run") || continue
+        # A later app build can fail after both compiler jobs succeeded.
+        if [ "$(jq -r .conclusion <<< "$run")" = failure ]; then
+            jobs=$(gh api "repos/$repo/actions/runs/$id/jobs?per_page=100") || continue
+            jq -e --arg sha "$sha" '
+                [.jobs[] | select(.head_sha == $sha and .conclusion == "success") | .name]
+                | contains(["rebuild / tools (iphoneos)", "rebuild / tools (iphonesimulator)"])
+            ' <<< "$jobs" >/dev/null || continue
+        fi
         if selected=$(consider "$id" "$sha"); then
             printf '%s\n' "$selected"
             exit 0

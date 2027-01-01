@@ -161,6 +161,7 @@ jobs:
             sum=$(jq -er '.digest | select(startswith("sha256:")) | split(":")[1]' <<< "$artifact")
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$x.zip"
             echo "$sum  $x.zip" | shasum -a 256 -c -
+            mkdir -p "tools/$x"
             unzip -qo "$x.zip" -d "tools/$x"
             test -s "tools/$x/libmaker.dylib"; test -d "tools/$x/clang"
           done
