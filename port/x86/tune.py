@@ -154,7 +154,7 @@ def tune(cc, part, key, flags, trial=True):
     save(dict(opt='-O2', jobs=1, interrupted=True))
     try:
         print('profile compiler at 0 of 6', flush=True)
-        with tempfile.TemporaryDirectory(dir=part) as tmp:
+        with tempfile.TemporaryDirectory(dir=getattr(cc, "tmp", part)) as tmp:
             r = measure(cc, part, tmp, flags, jobs)
     except (Exception, SystemExit) as e:
         print('Compiler test unavailable:', str(e)[-400:], flush=True)

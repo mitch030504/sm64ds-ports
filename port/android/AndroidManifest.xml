@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />        <!-- a newer version of this app: Install.java -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />         <!-- asked for only when the game is to be built on a USB drive: Drives.java -->
     <!-- only while the game is being built, somebody signs in, or others play along: Stay.java -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

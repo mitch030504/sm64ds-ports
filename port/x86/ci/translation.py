@@ -25,8 +25,8 @@ def check():
 
         def run(args):
             if args[0] == sys.executable:
-                for name in ('image.bin', 'hooks.h', 'funcs.h'): (Path(args[3])/name).touch()
-                for i in range(8): (Path(args[3])/f'x{i}.c').write_text('unit')
+                for name in ('image.bin', 'hooks.h', 'funcs.h'): (Path(args[-3])/name).touch()
+                for i in range(8): (Path(args[-3])/f'x{i}.c').write_text('unit')
             elif '-c' in args:
                 name = Path(args[-3]).name
                 seen.append(name)
@@ -54,6 +54,7 @@ def check():
             return compile_all(todo, builder, jobs)
 
         def profile_tune(cc, part, key, flags, trial=True):
+            if trial: assert Path(getattr(cc, 'tmp', part)) == (d/'game.new' if 'SM64DS_WORK' in os.environ else Path(part))
             if Path(part) != out: return '-O2', 1
             return real_tune(cc, part, key, flags, trial)
 
@@ -163,6 +164,48 @@ def check():
         build()
         assert 'x0.c' in seen and not (out/'benchmark-both').exists()
 
+        # On an SD card or USB drive: only the finished game comes to the phone.
+        drive = d/'drive'
+        drive.mkdir()
+        (d/'game.part').mkdir()
+        (d/'base.id').write_text('drive')
+        was = (out/'made').read_text()
+        with patch.dict(os.environ, SM64DS_WORK=str(drive)):
+            fail = 'link'
+            build('link failed')
+            assert 'x0.c' in seen and (drive/'game.part/obj').is_dir() and not (d/'game.part').exists()
+            assert (out/'made').read_text() == was and (out/'game.so').is_file()
+            fail = None
+            with patch('shutil.copyfile', side_effect=OSError('unplugged')):
+                try: build()
+                except OSError as e: assert str(e) == 'unplugged'
+                else: raise AssertionError('the copy did not fail')
+            assert not seen and (out/'made').read_text() == was
+            build()                                                # only the copy is done again
+            assert not seen and (out/'made').read_text().startswith('drive ')
+            assert all((out/n).is_file() for n in ('game.so', 'base.o', 'image.bin', 'inputs'))
+            assert not list(drive.iterdir()) and not (d/'game.new').exists()
+            (d/'game.id').write_text('v5')
+            build()                                                # a relink stays on the phone
+            assert seen == ['native.c'] and not list(drive.iterdir())
+
+
+def unplugged():
+    """The translator fails while a helper still has much to hand over: it must end, not wait."""
+    script = (port/'android/tools/translate.py').read_text()
+    ends = next(l for l in script.splitlines() if l.startswith('ENDS = '))[7:]
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp)/'fake.py'
+        f.write_text("""import multiprocessing as mp, sys
+if __name__ == '__main__':
+    assert sys.argv[1:] == ['kit', 'out']
+    r, w = mp.Pipe(False)
+    mp.get_context('fork').Process(target=lambda: w.send('x' * (1 << 22))).start()
+    raise OSError('unplugged')
+""")
+        r = subprocess.run([sys.executable, '-c', json.loads(ends), str(f), 'kit', 'out'], capture_output=True, text=True, timeout=20)
+        assert r.returncode == 1 and 'unplugged' in r.stderr, r
+
 
 def ids(platform, cc):
     with tempfile.TemporaryDirectory() as tmp:
@@ -216,6 +259,7 @@ def mod(script):
 
 
 check()
+unplugged()
 for script in ('android/tools/mod.py', 'x86/quest/mod.py'): mod(port/script)
 for platform, cc in [('android', 'android/tools'), ('ios', 'android/tools'), ('quest', 'x86/quest'), ('linux', 'linux/tools')]:
     ids(platform, cc)

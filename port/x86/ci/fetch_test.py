@@ -128,6 +128,23 @@ def test_fetch(path):
         assert_user_files(kit)
 
 
+def test_drive():                                                  # Android: the ZIP on an SD card or USB drive
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d); kit = kit_fixture(root, ("walk_window.exe",)); release = Release()
+        drive = root / "drive"; drive.mkdir(); (root / "kit.zip").write_bytes(b"left on the phone"); real_replace = os.replace
+        def fail(src, dst):
+            if str(src) == str(kit) + ".new": raise OSError("injected publish failure")
+            return real_replace(src, dst)
+        with mock.patch.dict(os.environ, SM64DS_WORK=str(drive)):
+            try: invoke(FETCH[0], (kit, root / "outside"), release, replace=fail)
+            except OSError: pass
+            else: raise AssertionError("fetch publication failure did not fire")
+            assert (drive / "kit.zip").read_bytes() == release.zip
+            assert invoke(FETCH[0], (kit, root / "outside"), release)[0] == 0
+        assert len(release.calls) == 2 and not list(drive.iterdir()) and not (root / "kit.zip").exists()
+        assert_user_files(kit)
+
+
 def fit_fixture(root):
     dev, kit, out = root / "dev", root / "kit", root / "launcher"
     unpack = dev / "src/port/x86/launcher"; unpack.mkdir(parents=True)
@@ -180,5 +197,6 @@ def test_fit(path):
 
 
 for script in FETCH: test_fetch(script)
+test_drive()
 for script in FIT: test_fit(script)
 print("fetch/fit recovery: ok")

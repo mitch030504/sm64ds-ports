@@ -1,10 +1,12 @@
 """port/android/tools/translate.py DEV KIT OUT: on Android: the game for the walk_window.exe in the folder KIT, translated and built in OUT.part; OUT appears when all of it worked.
 DEV is what build/dev.sh packed: usr (clang, lld, Python, capstone), inc, lib, src, spv. DEV/base.id says what the translation is made with: another one, or another walk_window.exe, and the game is made anew.
+SM64DS_WORK: a folder on an SD card or USB drive for OUT.part; what is finished is copied from there, because Android runs nothing from such a drive.
 DEV/game.id is for our own files: when only those are new, they are built and linked with OUT/base.o, the translated game, in seconds. Goes on where it was stopped. A line "at N of M" for each file done."""
 import os, sys, threading, time
 
 dev, kit, out = (os.path.abspath(p) for p in sys.argv[1:4])
-part, previous = out + ".part", out + ".previous"
+work = os.environ.get("SM64DS_WORK")
+part, fresh, previous = (work + "/game" if work else out) + ".part", out + ".new", out + ".previous"
 if not os.path.exists(out) and os.path.isdir(previous): os.replace(previous, out)
 
 
@@ -69,6 +71,8 @@ OURS = ["-std=gnu11", "-O2", "-g1", "-w", "-fPIC", "-D_GNU_SOURCE", "-DCURL_STAT
     x86, x86 + "/host", dev + "/spv", native, native + "/sdl", src + "/third_party/stb")] + getattr(cc, "FLAGS", [])
 
 
+# x86c.py when its drive is pulled out: its helpers must end with it, or it waits for them forever. Not in x86c.py: a change there has every player's game made anew.
+ENDS = "import runpy, sys; from multiprocessing.context import ForkProcess; ForkProcess.daemon = True; del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')"
 at_work, door = set(), threading.Lock()
 
 
@@ -127,30 +131,41 @@ if not repeat and reusable and same:
     with open(out + "/inputs", "w") as f: f.write(content)
     write(out, stamp)
 else:
-    if os.path.isdir(part) and made(part) != stamp + "\n" + content: shutil.rmtree(part)
-    os.makedirs(part + "/obj", exist_ok=True)
-    write(part, stamp + "\n" + content)
-    if not os.path.exists(part + "/translated"):
-        run([sys.executable, x86 + "/x86c.py", kit, part, "-j", str(jobs)])
-        open(part + "/translated", "w").close()
-    if not hasattr(cc, "TARGET"):  # the desktop's cross-build cannot execute iOS code
-        opt, jobs = tune(cc, part, base, BASE)
-        BASE = [opt if f == "-O2" else f for f in BASE]
-    game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
-    objs = compile_all(game + ours(part), build, jobs)
-    run(getattr(cc, "LD", [dev + "/usr/bin/ld.lld"]) + ["-r", "-o", part + "/base.o"] + objs[:len(game)])
-    finish(part, objs[len(game):])
-    os.remove(part + "/translated")
-    for j in game: os.remove(j[0])
-    for f in os.listdir(part):
-        if f[0] == "x" and f.endswith(".h"): os.remove(part + "/" + f)          # what the calls carry (x86c.py)
-    with open(part + "/inputs", "w") as f: f.write(content)
-    write(part, stamp)
+    shutil.rmtree(fresh, ignore_errors=True)
+    if work:
+        shutil.rmtree(out + ".part", ignore_errors=True)
+        os.mkdir(fresh); cc.tmp = fresh                                     # tune.py loads what it makes
+    try:
+        with open(part + "/inputs") as f: ready = made(part) == stamp and f.read() == content
+    except OSError: ready = False
+    if not ready:                                                          # else only the copy to the phone failed
+        if os.path.isdir(part) and made(part) != stamp + "\n" + content: shutil.rmtree(part)
+        os.makedirs(part + "/obj", exist_ok=True)
+        write(part, stamp + "\n" + content)
+        if not os.path.exists(part + "/translated"):
+            run([sys.executable] + (["-c", ENDS] if work else []) + [x86 + "/x86c.py", kit, part, "-j", str(jobs)])
+            open(part + "/translated", "w").close()
+        if not hasattr(cc, "TARGET"):  # the desktop's cross-build cannot execute iOS code
+            opt, jobs = tune(cc, part, base, BASE)
+            BASE = [opt if f == "-O2" else f for f in BASE]
+        game = [(part + "/" + f, BASE + ["-I" + x86, "-I" + part], part) for f in sorted(os.listdir(part)) if f.endswith(".c")]
+        objs = compile_all(game + ours(part), build, jobs)
+        run(getattr(cc, "LD", [dev + "/usr/bin/ld.lld"]) + ["-r", "-o", part + "/base.o"] + objs[:len(game)])
+        finish(part, objs[len(game):])
+        os.remove(part + "/translated")
+        for j in game: os.remove(j[0])
+        for f in os.listdir(part):
+            if f[0] == "x" and f.endswith(".h"): os.remove(part + "/" + f)          # what the calls carry (x86c.py)
+        with open(part + "/inputs", "w") as f: f.write(content)
+        write(part, stamp)
+    if work:
+        for f in os.listdir(part): shutil.copyfile(part + "/" + f, fresh + "/" + f)
     if os.path.isdir(previous): shutil.rmtree(previous)
     if os.path.isdir(out): os.replace(out, previous)
-    try: os.replace(part, out)
+    try: os.replace(fresh if work else part, out)
     except OSError:
         if os.path.isdir(previous): os.replace(previous, out)
         raise
     shutil.rmtree(previous, ignore_errors=True)
+    if work: shutil.rmtree(part, ignore_errors=True)
 print("done", flush=True)

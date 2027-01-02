@@ -310,12 +310,30 @@ static int percent(int *left)
     return r;
 }
 
+/* Drives.java: the drive the player chose for the download and the build, if it is there; else the phone */
+static void work_place(void)
+{
+    char p[700], line[1024] = "";
+    snprintf(p, sizeof p, "%s/build.place", g_in);
+    FILE *f = fopen(p, "r");
+    if (f) { if (!fgets(line, sizeof line, f)) *line = 0; fclose(f); }
+    line[strcspn(line, "\n")] = 0;
+    unsetenv("SM64DS_WORK");
+    if (!*line) return;
+    mkdir(line, 0700);
+    snprintf(p, sizeof p, "%s/.try", line);
+    const int o = open(p, O_WRONLY | O_CREAT, 0600);
+    if (o >= 0) { close(o); unlink(p); setenv("SM64DS_WORK", line, 1); }
+    fprintf(stderr, o >= 0 ? "[app] building on %s\n" : "[app] %s cannot be written: building on the phone\n", line);
+}
+
 /* everything the launcher needs, step by step; what is there already costs nothing. 0: it is all there */
 static int prepare(void)
 {
     char from[600], kit[600], part[620], p[700], q[700], log[600];
     snprintf(from, sizeof from, "%s/kit", g_out); snprintf(kit, sizeof kit, "%s/kit", g_in); snprintf(part, sizeof part, "%s.part", kit); snprintf(log, sizeof log, "%s/translate.log", g_out);
     unlink(log);
+    work_place();
     if (access(kit, F_OK) && errno == ENOENT && have(from, "walk_window.exe")) {
         tell("Copying the game", -1, 0);
         run((char *[]){"/system/bin/rm", "-rf", part, NULL}, log, NULL);
@@ -335,6 +353,7 @@ static int prepare(void)
     tell("Getting the launcher ready", -1, 0);
     snprintf(p, sizeof p, "%s/launcher", g_in);
     if (make("fit.py", kit, p)) { tell("The launcher could not be made ready for Android.", -3, 0); return -1; }
+    work_place();                                                  /* the player may have chosen while the ROM was asked for */
     snprintf(p, sizeof p, "%s/game", g_in);
     tell("Checking the game for this phone. If it needs a rebuild, you can leave the app while it finishes.", 0, 0);
     if (make("translate.py", kit, p)) { tell("The game could not be built.", -3, 0); return -1; }

@@ -14,6 +14,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.FileObserver;
@@ -50,12 +51,12 @@ import java.util.zip.ZipInputStream;
 
 /** Tango's launcher on the screen, and words with a bar as long as there is none. */
 public final class Main extends Activity implements Choreographer.FrameCallback {
-    private static final int ROM = 1, MOD = 2, KEEP = 3, BACK = 4, DRIVER = 5;
+    private static final int ROM = 1, MOD = 2, KEEP = 3, BACK = 4, DRIVER = 5, ALLOW = 6;
     private Desk desk;
     private LinearLayout words;
     private TextView say;
     private ProgressBar bar;
-    private Button choose, menu;
+    private Button choose, menu, build;
     private LinearLayout failed;
     private boolean shown;
     private String lastSaid = "";
@@ -70,7 +71,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             new AlertDialog.Builder(this).setMessage("Save recovery could not finish. Check free space and reopen the app. Your saves have been kept.").setPositiveButton("Close", (x, k) -> finish()).setCancelable(false).show();
             return;
         }
-        App.start(this, false);
+        drives = new Drives(this);
         downloads = App.downloads(this, "reports", "application/zip");
         float d = getResources().getDisplayMetrics().density;
         FrameLayout all = new FrameLayout(this);
@@ -102,12 +103,16 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             failed.addView(b2);
         }
         words.addView(failed, m);
+        build = new Button(this);
+        build.setOnClickListener(v -> where(() -> { }));
+        words.addView(build, m);
         all.addView(words);
         menu = new Button(this, null, android.R.attr.borderlessButtonStyle);
         menu.setText("\u2261"); menu.setTextSize(26); menu.setTextColor(Color.WHITE); menu.setContentDescription("Saves, graphics driver and log");
         menu.setOnClickListener(v -> menu());
         all.addView(menu, new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d)));
         setContentView(all);
+        if (drives.news(drives.find())) where(() -> App.start(this, false)); else App.start(this, false);        // the download begins there
         Keys.hold = () -> { if (desk.getVisibility() == View.VISIBLE) { menu(); View list = open.getListView(); list.post(list::requestFocusFromTouch); } };       // else the first press only wakes the list
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);        // for the note that the game is being built; it is built without, too
@@ -130,7 +135,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     @Override protected void onDestroy() { super.onDestroy(); if (isFinishing()) { stopService(new Intent(this, Stay.class)); System.exit(0); } }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) App.whole(this); }
     private boolean busy() {
-        if (desk.getVisibility() == View.VISIBLE) return false;
+        if (desk.getVisibility() == View.VISIBLE || then != null) return false;
         App.said(progress);
         return progress[0] > -2;
     }
@@ -148,6 +153,12 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             int far = progress[0];
             if (!now.equals(lastSaid)) say.setText(lastSaid = now);
             show(bar, far >= -1); show(choose, far == -2); show(failed, far == -3);
+            if (far > -2) show(build, false);
+            else if (frames % 120 == 1 || build.getVisibility() != View.VISIBLE) {                // a drive may come and go
+                java.util.List<Drives.Drive> found = drives.find();
+                show(build, !found.isEmpty()); build.setText(buildOn(found));
+                if (then == null && drives.news(found)) where(() -> { });
+            }
             bar.setIndeterminate(far < 0);
             if (far >= 0) bar.setProgress(far);
         }
@@ -189,7 +200,8 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     private void menu() {
         if (open != null && open.isShowing()) return;
         boolean undo = saves().undo();
-        java.util.List<String> all = new java.util.ArrayList<>(java.util.Arrays.asList("Back up the saves", "Restore saves", "Undo the last restore", "Second screen: " + (Second.usual(this, Second.OFF) ? "on" : "off"), "Lives and stars: " + (Second.usual(this, Second.UP) ? "lower" : "upper") + " screen", "Graphics driver", "Log"));
+        java.util.List<String> all = new java.util.ArrayList<>(java.util.Arrays.asList("Back up the saves", "Restore saves", "Undo the last restore", "Second screen: " + (Second.usual(this, Second.OFF) ? "on" : "off"), "Lives and stars: " + (Second.usual(this, Second.UP) ? "lower" : "upper") + " screen", buildOn(drives.find()), "Graphics driver", "Log"));
+        if (drives.find().isEmpty()) all.removeIf(s -> s.startsWith("Build on"));
         if (!undo) all.remove(2);
         if (Second.find(this) == null) all.removeIf(s -> s.startsWith("Second"));
         if (Second.find(this) == null || !Second.usual(this, Second.OFF)) all.removeIf(s -> s.startsWith("Lives"));
@@ -198,6 +210,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             if (k == names.length - 1) log();
             else if (k > 0 && new File(getFilesDir(), "run/out").exists()) toast("Quit the game first");
             else if (k == names.length - 2) driver();
+            else if (names[k].startsWith("Build on")) where(() -> { });
             else if (names[k].startsWith("Second")) toast(!Second.usual(this, Second.OFF, !Second.usual(this, Second.OFF)) ? "That did not work; nothing was changed" : Second.usual(this, Second.OFF) ? "The DS's lower screen is on the second one" : "The game uses this screen only");
             else if (names[k].startsWith("Lives")) toast(!Second.usual(this, Second.UP, !Second.usual(this, Second.UP)) ? "That did not work; nothing was changed" : Second.usual(this, Second.UP) ? "Lives and stars are on the lower screen, as on the DS" : "Lives and stars are on the upper screen");
             else if (k == 0) {
@@ -206,6 +219,43 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
             } else if (k == 1) zip(BACK);
             else toast(saves().swap() ? "The saves from before are back" : "The swap did not finish. Both save generations are kept; choose Undo again to finish it");
         }).show();
+    }
+    // ---- where the game is built: Drives.java
+    private Drives drives;
+    private Runnable then;                                   // what waits for the answer
+    private String wanted;                                   // the USB drive that waits for the permission
+    private String buildOn(java.util.List<Drives.Drive> found) { Drives.Drive d = drives.chosen(found); return "Build on: " + (d == null ? "this phone" : d.name); }
+    private void where(Runnable next) {
+        then = next;
+        java.util.List<Drives.Drive> found = drives.find();
+        String[] names = new String[found.size() + 1];
+        names[0] = drives.phone();
+        for (int k = 1; k < names.length; k++) names[k] = drives.line(found.get(k - 1));
+        new AlertDialog.Builder(this).setTitle("Where should the game be built?").setSingleChoiceItems(names, found.indexOf(drives.chosen(found)) + 1, (x, k) -> { x.dismiss(); build(k == 0 ? null : found.get(k - 1), found); })
+            .setOnCancelListener(x -> { try { drives.asked(found); } catch (IOException e) { toast(e.getMessage()); } answered(); }).show();
+    }
+    private void answered() { Runnable now = then; then = null; if (now != null) now.run(); }
+    private void build(Drives.Drive d, java.util.List<Drives.Drive> found) {
+        if (d != null && !d.allowed()) {
+            wanted = d.id;
+            toast("Android asks for this permission before an app may use a USB drive");
+            try { startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())), ALLOW); }
+            catch (ActivityNotFoundException e) { toast("This Android has no page for that permission"); where(then); }
+            return;
+        }
+        try { drives.use(d, found); } catch (IOException e) { toast(e.getMessage()); where(then); return; }
+        if (d != null && d.late()) {                         // the choice is kept: on with it in a new process
+            startActivity(new Intent(this, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            System.exit(0);
+        }
+        if (d != null) toast("Leave the drive in until the game is built. The finished game and your saves stay on this phone.");
+        answered();
+    }
+    private void allowed() {
+        java.util.List<Drives.Drive> found = drives.find();
+        for (Drives.Drive d : found) if (d.id.equals(wanted) && d.allowed()) { build(d, found); return; }
+        toast("Without that permission the app can't use the USB drive");
+        where(then);
     }
     private void zip(int what) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"}), what); }
     private void ask(Intent i, int what) { try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("This Android has no file chooser"); } }
@@ -279,6 +329,7 @@ public final class Main extends Activity implements Choreographer.FrameCallback 
     }
     @Override protected void onActivityResult(int what, int result, Intent i) {
         super.onActivityResult(what, result, i);
+        if (what == ALLOW) { if (then != null) allowed(); return; }            // null: Android started the app anew, and it asks again
         Uri u = result == RESULT_OK && i != null ? i.getData() : null;
         if (u == null) { if (what == MOD) picked(""); return; }
         choose.setEnabled(false);

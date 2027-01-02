@@ -67,8 +67,8 @@ settings stay. In the launcher's settings, "make shortcuts" puts it in the menu 
 <details><summary>Without the AppImage, in a terminal or over SSH</summary>
 
 ```
-curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.3.tar.gz | tar xz
-cd sm64ds-ports-0.7.3
+curl -L https://github.com/mitch030504/sm64ds-ports/archive/refs/tags/v0.7.4.tar.gz | tar xz
+cd sm64ds-ports-0.7.4
 port/x86/launcher/install.sh ~/Downloads/your-game.nds
 ~/sm64ds-vr/src/port/x86/launcher/add-to-steam.sh
 ```
@@ -121,6 +121,10 @@ You need Android 10 or newer, a 64-bit ARM phone with Vulkan 1.1 (nearly every o
 2. The app fetches Tango's release (100 MB) and asks for your `.nds` file.
 3. It builds the game for your phone. That took about 3 minutes on a Galaxy S25 Edge and takes longer on slower phones, once per version of the game. It says how many minutes are left. You can leave the app; it goes on.
 4. When Tango's launcher asks if it may send reports, please choose **Don't send**: a fault in this version is most likely ours. Then press Play.
+
+**Building on an SD card or USB drive.** If the phone has one, the app asks before the download where to build. The download and the build's temporary files then go to the drive, up to about 300 MB, and are removed when the game is ready. The phone needs about 150 MB less at its fullest. The finished game, Tango's files and your saves stay on the phone, because Android runs nothing from such a drive. Leave the drive in until the game is built; without it, **Try again** builds on the phone. You can change the choice under **≡** in the launcher.
+
+An SD card needs no permission. For a USB drive, Android 11 or newer is needed, and the app asks for access to all files once you choose the drive; it uses only its own folder `sm64ds-build` there. Tried on virtual phones with Android 10 and 15, not yet with a real card or drive.
 
 What works:
 

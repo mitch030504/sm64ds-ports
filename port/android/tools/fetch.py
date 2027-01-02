@@ -3,7 +3,8 @@ the folder OUTSIDE, where the app put it, into KIT. 3: there is no dump."""
 import os, sys                                                            # the others where they are used: this runs at every start, nearly always with nothing to do
 
 kit, outside = sys.argv[1:3]
-new, got = kit + ".new", kit + ".zip"
+work = os.environ.get("SM64DS_WORK")                                    # a folder on an SD card or USB drive, for the download
+new, got = kit + ".new", (work + "/kit" if work else kit) + ".zip"
 previous, checked = kit + ".previous", got + ".sha256"
 dev = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
 
@@ -80,7 +81,7 @@ def release():
         if os.path.isdir(previous) and not os.path.exists(kit): os.replace(previous, kit)
         raise
     shutil.rmtree(previous, ignore_errors=True)
-    for p in (got, checked):
+    for p in (got, checked, kit + ".zip", kit + ".zip.part", kit + ".zip.sha256"):
         try: os.remove(p)
         except FileNotFoundError: pass
 
